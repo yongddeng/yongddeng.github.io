@@ -176,7 +176,8 @@
 	}
 	// the length map q ↦ σw² E φ(√q z)² + σb²'s fixed point from q = 1, Infinity
 	// where the length grows without end, as it does more slowly than any test
-	// on its size can catch at linear's σw² = 1 or ReLU's σw² = 2 with a bias
+	// on its size can catch at linear's σw² = 1 or ReLU's σw² = 2 with a bias,
+	// and 0 where with no bias it falls to 0 as slowly, as tanh's does at σw² = 1
 	function qStar(act, w, b) {
 		let q = 1;
 		for (let k = 0; k < 4000; k++) {
@@ -185,7 +186,7 @@
 			if (Math.abs(next - q) < 1e-13 * Math.max(1, q)) return next;
 			q = next;
 		}
-		return w * moments(act, q)[0] + b > q ? Infinity : q;
+		return w * moments(act, q)[0] + b > q ? Infinity : b ? q : 0;
 	}
 	// the correlation map c ↦ (σw² E φ(u)φ(v) + σb²)/q's stable fixed point at
 	// length q, from c = 0.5, with u and v of the variance the activation reads
@@ -427,12 +428,13 @@
 	// Dˡ = diag φ′(hˡ), built a layer at a time, then one-sided Jacobi (Hestenes);
 	// rounding in J leaves any σ under about 10⁻¹² of the largest as noise. As
 	// Pennington et al. (2017) take it, the input is scaled so that the signal
-	// starts at its fixed point q*, where every layer passes back the same χ₁. A
+	// starts at its fixed point q*, where every layer passes back the same χ₁; at
+	// q* = 0 that is the input's limit at 0, where every φ′ is φ′(0). A
 	// norm adds its own Jacobian before each D: (I − 11ᵀ/N − ẑẑᵀ/N) / s for
 	// LayerNorm and (I − ẑẑᵀ/N) / s for RMSNorm, s the scale it divides by
 	function jacobian(qs) {
 		const act = ACTS[S.act], a = Math.sqrt(S.w / N), norm = NORMS[S.norm];
-		const scale = isFinite(qs) && qs > S.b ? Math.sqrt((qs - S.b) / S.w) : 1;
+		const scale = isFinite(qs) && qs > S.b ? Math.sqrt((qs - S.b) / S.w) : qs === 0 ? 0 : 1;
 		let h = affine(0, net.x.map(x => scale * x), 1), J = new Float64Array(N * N);
 		for (let i = 0; i < N; i++) J[i * N + i] = 1;
 		for (let l = 2; l <= S.L; l++) {

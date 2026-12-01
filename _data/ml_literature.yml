@@ -299,7 +299,7 @@ papers:
       note: "Split each attention and MLP weight matrix across GPUs, column-wise then row-wise, so one all-reduce per block suffices. Tensor parallelism; an 8.3B GPT-2 trained with a few hundred lines of PyTorch." }
   - { id: zero, name: "ZeRO", year: 2020, venue: "SC", shelf: sys, sub: dist, builds_on: [megatron, mixedprec],
       title: "ZeRO: Memory Optimizations Toward Training Trillion Parameter Models",
-      note: "Data parallelism keeps a full copy of optimiser state, gradients and weights on every GPU. ZeRO shards each across ranks and gathers on demand; stage 3 is PyTorch's FSDP, and DeepSpeed is built on it." }
+      note: "Data parallelism keeps a full copy of optimiser state, gradients and weights on every GPU. ZeRO shards each across ranks and gathers on demand. It ships in DeepSpeed, and PyTorch's FSDP follows its stage 3." }
   - { id: s4, name: "S4", year: 2022, venue: "ICLR", shelf: arch, sub: attn, builds_on: [lstm, transformer],
       title: "Efficiently Modeling Long Sequences with Structured State Spaces",
       note: "A linear state-space layer whose recurrence is also a convolution, so it trains in parallel and runs as an RNN. Solves Long Range Arena where attention could not; Mamba makes its parameters input-dependent." }

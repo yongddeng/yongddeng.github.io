@@ -211,7 +211,7 @@ models:
     norm: RMS
     pre: true
     ffn: { kind: moe, act: SwiGLU, n: 160, k: 6, sh: 2, ed: 1536 }
-    vocab: { n: 100000, tok: byte-level BPE }
+    vocab: { n: 102400, tok: byte-level BPE }
     ctx: 131072
     params: 236
     active: 21
