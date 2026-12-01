@@ -328,20 +328,6 @@ body {
 			image-rendering: auto;
 		}
 
-		// The blocks fill their 32px bitmap edge to edge; take them down a notch
-		img[src$="defragment.png"] {
-			width: 30px;
-			height: 30px;
-		}
-
-		// The agent's face is 24px inside its 32px bitmap; bring it up a notch,
-		// trimmed of the bitmap's empty margin above and below
-		img[src$="msagent.png"] {
-			width: 36px;
-			height: 36px;
-			margin: -4px auto;
-		}
-
 		// Wide emoji: keep its natural aspect at icon height
 		img[src$="aubergine.png"] {
 			width: auto;
@@ -1013,6 +999,7 @@ input[type="radio"] {
 .task-menu-ic {
 	width: 24px;
 	font-size: 17px;
+	line-height: 16px;
 	text-align: center;
 }
 img.task-menu-ic {

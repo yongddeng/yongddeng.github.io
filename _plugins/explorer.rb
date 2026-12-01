@@ -75,7 +75,7 @@ module Explorer
     when "308"
       d = site.data["ml_literature"]
       ["#{d["papers"].size} papers on #{d["shelves"].size} shelves", "from #{d["venues"].size} venues, with a timeline of lineage"]
-    when "399", "699"
+    when "699"
       rows = post.data["rows"]
       ["#{rows.sum { |r| (r["videos"] || []).size }} clips for #{rows.first["n"]} to #{rows.last["n"]}", "one row a topic, in the series’ order"]
     end

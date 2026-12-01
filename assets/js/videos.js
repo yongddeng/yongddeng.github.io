@@ -1,7 +1,7 @@
 // The videos deck (_includes/videos.html): the screen holds the picked
 // video's thumbnail until it is played, the list cues one and the transport
 // plays, pauses, stops and steps. Each deck is set up once, here or on the
-// run an SPA load repeats, so 399 and 699 can be open together
+// run an SPA load repeats
 (function () {
 	document.querySelectorAll('.vp:not([data-ready])').forEach(function (vp) {
 		vp.dataset.ready = '';

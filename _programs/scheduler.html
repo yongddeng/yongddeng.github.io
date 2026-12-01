@@ -3,8 +3,7 @@ title: "304. scheduler.exe"
 date: 2023-01-04
 tags: cs300
 note: "306"
-icon: scheduler-16.png
-large: scheduler-48.png
+icon: executable-gear.png
 winclass: exe-win sv-win
 description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by a small rewrite of vLLM's scheduler, each step timed by the roofline. In Users, the chats as the people who sent them see them, in English, Korean and other languages, each answer coming in as the engine makes its tokens, the steps, the cache and the latencies under them, and a second server beside the first serving the same chats; in Memory, the chats a line each over the KV cache, block by block, and the cache through the run. From static batches, through prefill first, to chunked prefill, the cache contiguous or paged, prefix caching, bf16 or fp8, and the load.
 ---

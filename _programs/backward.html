@@ -3,8 +3,7 @@ title: "302. backward.exe"
 date: 2023-01-02
 tags: cs300
 note: "307"
-icon: backward-16.png
-large: backward-48.png
+icon: executable-gear.png
 winclass: exe-win grd-win
 description: One backward pass through a small network, x → Linear → φ → Linear → φ → Linear under nn.MSELoss, a batch of 8 in float64, run a node at a time in the order torch.autograd runs it, under tanh or ReLU, with retain_grad(), x.requires_grad or retain_graph=True. Every partial derivative is lit by its role. ∂J/∂W and ∂J/∂b update, kept in .grad; δ and ∂J/∂a back-propagate, handed down one hop and dropped; local derivatives multiply, from what the forward pass saved. Pass draws the derivative tree, the tape of gates and the graph torch records over what the pass costs, each node a vector–Jacobian product against the forward pass; Chain Rule writes the chain rule a line at a time over what is held, step by step.
 ---

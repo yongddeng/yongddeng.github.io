@@ -3,7 +3,7 @@ layout: default
 title: "307. blocks"
 permalink: /20230102/decoder-block
 tags: cs300
-icon: defragment.png
+icon: cardfile.png
 winclass: wb-win
 no_comment: true
 ---

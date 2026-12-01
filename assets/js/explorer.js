@@ -47,8 +47,8 @@
 	const isBox = n => n.kind !== 'file' && n.kind !== 'exe';
 	const TYPE = { drive: 'Local Disk', folder: 'File Folder' };
 	// Windows 98's own icons: 16px drawings, and for the large icons its 48px
-	// ones shown at 24 (_explorer.scss); a leaf keeps its own, a program one
-	// of each size
+	// ones shown at 24 (_explorer.scss); a leaf keeps its own, and a program
+	// with a large one of its own (lil) shows it there
 	const SMALL = { root: 'mycomputer-16.png', drive: 'disk-16.png', folder: 'folder-16.png' };
 	const LARGE = { drive: 'disk-48.png', folder: 'folder-48.png' };
 	const icon = (n, large) => '/assets/img/' + (isBox(n) ? (large ? LARGE : SMALL)[n.kind] : (large && n.large) || n.icon);
