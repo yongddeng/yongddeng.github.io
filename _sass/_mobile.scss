@@ -31,11 +31,10 @@
 	}
 
 	// Windows become the page. The variant selectors are listed because
-	// the window classes (deck-win, dos-win, help-win, wb-win, toy-win, exe-win) outrank a bare .content.
+	// the window classes (deck-win, help-win, wb-win, toy-win, exe-win) outrank a bare .content.
 	.wrapper,
 	.content,
 	.content.deck-win,
-	.content.dos-win,
 	.content.help-win,
 	.content.wb-win,
 	.content.toy-win,
@@ -96,8 +95,7 @@
 		font-size: 12px;
 	}
 
-	.deck-win .post_title h1::after,
-	.dos-win .post_title h1::after {
+	.deck-win .post_title h1::after {
 		content: none;
 	}
 
@@ -308,11 +306,6 @@
 		.post_title .btn_find {
 			display: none;
 		}
-	}
-
-	// me.txt keeps its terminal colours, loses its fixed height
-	.content.dos-win .post_content {
-		height: auto;
 	}
 
 	// Section references are links on touch, since there is no hover card

@@ -662,68 +662,68 @@ html .katex {
 		flex-direction: column;
 	}
 }
-// me.txt: the About page as an MS-DOS prompt that has run `type me.txt`
-.content.dos-win {
-	width: 820px;
+// The About page as a one-page CV, in a note's window and its font
+.post_content .cv {
+	max-width: 600px;
+	margin: 26px auto 30px;
 
-	.topbar { display: none; }
-
-	.post_content {
-		height: 280px;
-		background: #000000;
-		color: #c0c0c0;
-		-webkit-font-smoothing: antialiased;
-		font-family: "Courier New", monospace;
-		font-size: 12.5px;
-
-		p {
-			line-height: 1.65;
-			margin-bottom: 10px;
-		}
-
-		.dos-cmd { color: #ffffff; }
-		.dos-yr { color: #55ffff; }
-
-		// Decade headers (**0-19** on their own line) as [0-19]
-		> p > strong:only-child {
-			color: #ffff55;
-
-			&::before { content: "["; }
-			&::after { content: "]"; }
-		}
-
-		ul {
-			list-style: none;
-			margin: 0 0 14px 8px;
-
-			li {
-				padding: 2px 0;
-				line-height: 1.65;
-
-				&::before {
-					content: "- ";
-				}
-			}
-		}
-
-		a {
-			color: #5555ff;
-			text-decoration: underline;
-		}
-
-		.dos-cursor {
-			display: inline-block;
-			width: 8px;
-			height: 13px;
-			background: #c0c0c0;
-			vertical-align: -2px;
-			animation: dos-blink 1s steps(1) infinite;
-		}
+	h1 {
+		font-size: 26px;
+		font-weight: normal;
+		margin: 0 0 2px;
+		letter-spacing: .01em;
 	}
-}
 
-@keyframes dos-blink {
-	50% { opacity: 0; }
+	.cv-sub {
+		color: #555555;
+		margin-bottom: 18px;
+	}
+
+	h2 {
+		font-size: 12px;
+		text-transform: uppercase;
+		letter-spacing: .12em;
+		margin: 22px 0 6px;
+		padding-bottom: 3px;
+		border-bottom: 1px solid #222222;
+	}
+
+	// a CV's four sections stay open
+	.fold-box {
+		display: none;
+	}
+
+	table, td {
+		border: 0;
+		padding: 0;
+	}
+
+	table {
+		width: 100%;
+		border-collapse: collapse;
+	}
+
+	td {
+		padding: 3px 0;
+		vertical-align: baseline;
+		line-height: 1.45;
+	}
+
+	.cv-when {
+		width: 92px;
+		color: #555555;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.cv-role {
+		display: block;
+		color: #444444;
+	}
+
+	> p:last-child {
+		margin-bottom: 0;
+	}
 }
 // Settings dialog, spawned by Start → Settings
 // a radio button as Windows 98 drew one, System Properties' among them: a
@@ -1199,7 +1199,7 @@ $det-date: 88px;   // 2026-01-01
 		}
 	}
 }
-.content.dos-win .post_total, .content.deck-win .post_total {
+.content.deck-win .post_total {
 	display: none;
 }
 // A window never outgrows the screen: the wide ones (device 1040, help 860)

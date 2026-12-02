@@ -187,8 +187,8 @@
 			<ul class="topbar">
 				<li class="tb-menu"><span class="tb-label">File</span>
 					<div class="tb-drop">
-						<span class="tb-item tb-static">{{ page.date | date: '%B %-d, %Y' }}</span>
-						<div class="tb-sep"></div>
+						{% if page.date %}<span class="tb-item tb-static">{{ page.date | date: '%B %-d, %Y' }}</span>
+						<div class="tb-sep"></div>{% endif %}
 						<button type="button" class="tb-item" data-act="closewin">Close</button>
 					</div>
 				</li>
@@ -282,7 +282,7 @@
 				<div class="task-items">
 					<div class="task-mi has-sub"><span class="task-menu-ic">&#128100;</span>About<span class="task-arrow">&#9654;</span>
 						<div class="task-sub">
-							<a href="/me/"><img class="task-menu-ic" src="/assets/img/msdos.svg" alt="">me.bat</a>
+							<a href="/me/"><img class="task-menu-ic" src="/assets/img/notepad-32.png" alt="">CV</a>
 							<a href="https://www.linkedin.com/in/sung-kim-28b78a7b/" target="_blank"><img class="task-menu-ic" src="/assets/img/linkedin.webp" alt="">LinkedIn</a>
 						</div>
 					</div>
