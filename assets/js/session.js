@@ -56,13 +56,16 @@
 						: [].indexOf.call(win.querySelectorAll('.set-tab'), win.querySelector('.set-tab.on')),
 					geom: geomOf(win),
 					maxed: !!win.dataset.premax,
+					min: !!win.dataset.min,
 					front: win.classList.contains('active-win')
 				});
 			});
 		return {
 			explorer: {
-				hidden: wrapper.style.display === 'none',
+				hidden: wrapper.style.display === 'none' && !wrapper.dataset.min,
 				geom: geomOf(wrapper),
+				maxed: !!wrapper.dataset.premax,
+				min: !!wrapper.dataset.min,
 				at: window.explorer.at(),
 				folders: window.explorer.folders(),
 				front: wrapper.classList.contains('active-win')
@@ -82,26 +85,29 @@
 	// Reopen in saved order so the taskbar buttons come back in that order
 	function restore(state) {
 		restoring = true;
+		// a window saved maximized is maximized again, and one saved
+		// minimized minimized again, by its own buttons
+		var reshape = function (win, w) {
+			if (win && w.maxed) win.querySelector('.btn_max').click();
+			if (win && w.min) win.querySelector('.btn_min').click();
+		};
 		wrapper.style.display = state.explorer.hidden ? 'none' : '';
 		window.explorer.go(state.explorer.at, state.explorer.folders);
 		var g = state.explorer.geom;
 		if (g && !state.explorer.hidden) desktop.applyGeom(wrapper, g);
+		if (!state.explorer.hidden) reshape(wrapper, state.explorer);
 
 		var winOf = function (w) {
 			return document.querySelector(w.kind === 'folder' ? '.folder-win[data-tag="' + w.id + '"]'
 				: w.kind === 'post' ? '.content[data-url="' + w.id + '"]'
 				: '.settings-win');
 		};
-		// a post saved maximized is maximized again, by its own button
-		var remax = function (w) {
-			var win = w.maxed && winOf(w);
-			if (win) win.querySelector('.btn_max').click();
-		};
 		var chain = Promise.resolve();
 		state.windows.forEach(function (w) {
 			chain = chain.then(function () {
 				if (w.kind === 'folder') {
 					desktop.openFolderWindow(w.id, w.geom);
+					reshape(winOf(w), w);
 					return;
 				}
 				// System Properties by its Start menu item, then moved and
@@ -113,7 +119,7 @@
 					return;
 				}
 				// force: the cap counts a session as already-open windows
-				return desktop.loadPost(w.id, { geom: w.geom, force: true }).then(function () { remax(w); });
+				return desktop.loadPost(w.id, { geom: w.geom, force: true }).then(function () { reshape(winOf(w), w); });
 			});
 		});
 
@@ -159,6 +165,8 @@
 		restoring = true;
 		document.querySelectorAll('.content').forEach(function (win) { win.remove(); });
 		wrapper.style.display = 'none';
+		delete wrapper.dataset.premax;
+		delete wrapper.dataset.min;
 		// drop any dragged position so the next open starts fresh
 		wrapper.style.position = '';
 		wrapper.style.margin = '';

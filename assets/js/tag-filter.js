@@ -49,7 +49,9 @@
 		win.setAttribute('data-tag', tagName);
 		win.innerHTML =
 			'<div class="post_title"><img src="/assets/img/folder-16.png" /><h1>' + escapeHtml(tagName) + '</h1>'
-			+ '<a href="/"><div class="btn"><span class="cap-x"></span></div></a></div>'
+			+ '<a href="/"><div class="btn"><span class="cap-x"></span></div></a>'
+			+ '<div class="btn btn_max"><span class="cap-max"></span></div>'
+			+ '<div class="btn btn_min"><span class="cap-min"></span></div></div>'
 			+ '<div class="post_content">' + DET_HEAD + '<ul>' + items + '</ul></div>'
 			+ '<div class="folder-status">' + filtered.length + ' object(s)</div>'
 			+ '<div class="win-grip"></div>';
@@ -124,10 +126,11 @@
 		if (openShortcut(href)) {
 			e.preventDefault();
 		} else if (href === '/') {
-			// My Computer opens at its top, or comes forward where it is
+			// My Computer opens at its top, or comes forward where it is,
+			// minimized included
 			e.preventDefault();
 			var wrapper = document.querySelector('.wrapper');
-			if (wrapper.style.display === 'none') {
+			if (wrapper.style.display === 'none' && !wrapper.dataset.min) {
 				wrapper.style.display = '';
 				window.explorer.home();
 				placeWindow(wrapper);

@@ -10,10 +10,11 @@
 	};
 
 	// The arrangeable set: the explorer plus post and folder windows.
-	// Settings stays put — property sheets are dialogs, not windows.
+	// Settings stays put — property sheets are dialogs, not windows —
+	// and minimized ones stay on the taskbar, as Windows leaves them.
 	function windows() {
 		var wins = Array.prototype.slice.call(document.querySelectorAll('.content'))
-			.filter(function (w) { return !w.classList.contains('settings-win'); });
+			.filter(function (w) { return !w.classList.contains('settings-win') && !w.dataset.min; });
 		var wrapper = document.querySelector('.wrapper');
 		if (wrapper.style.display !== 'none') wins.unshift(wrapper);
 		return wins;

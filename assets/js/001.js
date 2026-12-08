@@ -12,6 +12,7 @@
 	// height and lends the page a scrollbar that clientWidth would be read
 	// short by. The pre-maximize spot is kept for Restore.
 	function maximize (content) {
+		// My Computer has none: its panes stretch on their own
 		var cont = content.querySelector(".post_content");
 		var st = content.style;
 		var pre = content.dataset.premax || JSON.stringify({ position: st.position, margin: st.margin, left: st.left, top: st.top });
@@ -27,13 +28,13 @@
 		content.style.height = (window.innerHeight - barH - frameH) + "px";
 		content.dataset.premax = pre;
 		content.style.width = (document.documentElement.clientWidth - frameW) + "px";
-		cont.style.width = "99.4%";
+		if (cont) cont.style.width = "99.4%";
 	}
 
 	// Restore: back to the stylesheet size, which differs per window
 	// class (750px reader, 860px help, ...), so clear rather than pin;
 	// a maximized window also goes back to where it was
-	function minimize (content) {
+	function restore (content) {
 		var cont = content.querySelector(".post_content");
 		if (content.dataset.premax) {
 			var pre = JSON.parse(content.dataset.premax);
@@ -45,12 +46,31 @@
 		}
 		content.style.width = "";
 		content.style.height = "";
-		cont.style.width = "";
+		if (cont) cont.style.width = "";
+	}
+
+	// Minimize: hide to the taskbar button, keeping size and place;
+	// content:swapped hands the focus to the window behind, as a close does.
+	// The address leaves with it, else F5 would raise it as the one asked for.
+	function minimize (content) {
+		content.dataset.min = "1";
+		content.style.display = "none";
+		content.classList.remove("active-win");
+		if (location.pathname === content.dataset.url) {
+			history.replaceState(null, "", "/");
+			document.title = document.body.dataset.site || "";
+		}
+		document.dispatchEvent(new CustomEvent("content:swapped"));
 	}
 
 	// Click anywhere brings the window to the front; only the front
-	// window's title bar renders navy
+	// window's title bar renders navy. Whatever raises a minimized
+	// window (its taskbar button, its post opened again) shows it.
 	function focusEl (el) {
+		if (el.dataset.min) {
+			delete el.dataset.min;
+			el.style.display = "";
+		}
 		el.style.zIndex = ++zTop;
 		document.querySelectorAll(".wrapper, .content").forEach(function (w) {
 			w.classList.toggle("active-win", w === el);
@@ -75,6 +95,18 @@
 			? el.querySelector(".post_title h1").textContent
 			: document.body.dataset.site;
 	});
+
+	// Maximize toggles: pressed again it restores, its glyph turning to
+	// Restore's while data-premax is set
+	function sizable (el) {
+		var max = el.querySelector(".btn_max");
+		var min = el.querySelector(".btn_min");
+		if (max) max.addEventListener("click", function () {
+			if (el.dataset.premax) restore(el);
+			else maximize(el);
+		});
+		if (min) min.addEventListener("click", function () { minimize(el); });
+	}
 
 	function raisable (el) {
 		el.addEventListener("mousedown", function () {
@@ -145,6 +177,7 @@
 		wrapper.dataset.win = "1";
 		wrapper.style.zIndex = ++zTop;
 		raisable(wrapper);
+		sizable(wrapper);
 		dragify(wrapper, wrapper.querySelector(".default_title"));
 		// The grid layout stretches the tree and file panes on its own
 		resizable(wrapper);
@@ -158,12 +191,8 @@
 		content.style.zIndex = ++zTop;
 
 		var tbar = content.querySelector(".post_title");
-		var max = content.querySelector(".btn_max");
-		var min = content.querySelector(".btn_min");
 		var close = tbar.querySelector("a");
-
-		if (max) max.addEventListener("click", function () { maximize(content); });
-		if (min) min.addEventListener("click", function () { minimize(content); });
+		sizable(content);
 
 		// X closes just this window; when the last one goes, restore the
 		// desktop title and (only off "/") a clean URL

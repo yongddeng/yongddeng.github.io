@@ -47,7 +47,7 @@
 	function syncWindows() {
 		var wins = Array.prototype.slice.call(document.querySelectorAll('.content'))
 			.sort(function(a, b) { return (a.dataset.seq || 0) - (b.dataset.seq || 0); });
-		var explorerOpen = wrapper.style.display !== 'none';
+		var explorerOpen = wrapper.style.display !== 'none' || !!wrapper.dataset.min;
 		postBtns.innerHTML = '';
 		wins.forEach(function (win) {
 			var h1 = win.querySelector('.post_title h1');
@@ -61,9 +61,10 @@
 				b.appendChild(i);
 			}
 			b.appendChild(document.createTextNode(h1.textContent));
+			// raised first, so a minimized window is shown before the scroll
 			b.addEventListener('click', function () {
-				win.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 				win.dispatchEvent(new MouseEvent('mousedown'));
+				win.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 			});
 			postBtns.appendChild(b);
 		});
@@ -74,13 +75,15 @@
 	document.addEventListener('content:swapped', syncWindows);
 	document.addEventListener('window:focused', syncWindows);
 
-	// content:swapped so that 001.js hands the focus to the window behind
+	// content:swapped so that 001.js hands the focus to the window behind;
+	// a maximized one is restored first, so it reopens at its own size
 	document.getElementById('desktop-close').addEventListener('click', function () {
+		if (wrapper.dataset.premax) wrapper.querySelector('.btn_max').click();
 		wrapper.style.display = 'none';
 		document.dispatchEvent(new CustomEvent('content:swapped'));
 	});
 	desktopBtn.addEventListener('click', function () {
-		wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 		wrapper.dispatchEvent(new MouseEvent('mousedown'));
+		wrapper.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 	});
 })();

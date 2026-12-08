@@ -361,6 +361,15 @@ body {
 	.content.note-win {
 		width: calc(750px + (var(--text) - 12px) * 62);
 	}
+	// The profile opens whole: its 600px column and a margin either side,
+	// as tall as it runs, under the screen-fit cap
+	.content.note-win:has(.cv) {
+		width: 664px;
+
+		.post_content {
+			height: auto;
+		}
+	}
 }
 .default_title, .post_title {
 	padding: 2px 4px 3px 4px;
@@ -399,6 +408,16 @@ body {
 .default_title .btn {
 	cursor: pointer;
 }
+// Maximize stands apart from Close, and while maximized (001.js sets
+// data-premax) shows Restore's two windows
+.default_title, .post_title {
+	.btn_max {
+		margin: 0 3px 0 0;
+	}
+	[data-premax] & .btn_max .cap-max {
+		background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='9' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h6v2H2zM7 2h1v4H7zM2 2h1v1H2zM6 5h1v1H6zM0 3h6v2H0zM0 5h1v4H0zM5 5h1v4H5zM1 8h4v1H1z'/%3E%3C/svg%3E") no-repeat 2px 1px;
+	}
+}
 .post_title {
 	h1 {
 		display: inline-block;
@@ -406,10 +425,6 @@ body {
 
 	a {
 		color: #000000;
-	}
-
-	.btn_max {
-		margin: 0 3px 0 0;
 	}
 
 	// Phone-only triggers: reading settings and find (_mobile.scss shows them)

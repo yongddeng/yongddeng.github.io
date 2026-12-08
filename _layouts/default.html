@@ -56,6 +56,8 @@
 		<div class="default_title">
 			<img src="/assets/img/mycomputer-16.png" />
 			<div class="btn" id="desktop-close"><span class="cap-x"></span></div>
+			<div class="btn btn_max"><span class="cap-max"></span></div>
+			<div class="btn btn_min"><span class="cap-min"></span></div>
 			<h1>{{ page.tag | default: 'My Computer' }}</h1>
 		</div>
 		<div class="drive-chips">
@@ -145,9 +147,10 @@
 			};
 			window.deskSess = sess;
 			// The restore this pre-paints is skipped on phones (session.js),
-			// so the pre-paint is skipped with it
+			// so the pre-paint is skipped with it; a minimized explorer is
+			// kept hidden, else it would flash up before session.js runs
 			if (!phone() && sess) {
-				if (sess.explorer.hidden) wrapper.style.display = 'none';
+				if (sess.explorer.hidden || sess.explorer.min) wrapper.style.display = 'none';
 				else preGeom(wrapper, sess.explorer.geom);
 			} else if (!tagged && window.matchMedia('(min-width: 910px)').matches) {
 				wrapper.style.display = 'none';
