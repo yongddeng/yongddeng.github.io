@@ -21,8 +21,18 @@
 	}
 
 	// Pressing the same verb twice undoes it: the first arrange keeps
-	// each window's inline style, the second puts it back
+	// each window's inline style, and what 001.js set to maximize it, the
+	// second puts them back
 	var undo = null;
+
+	// A window's maximized state as 001.js keeps it: the spot to go back to
+	// in data-premax, and its text's width. Arranged, a window has neither
+	function setMax(win, premax, textWidth) {
+		var cont = win.querySelector('.post_content');
+		if (premax) win.dataset.premax = premax;
+		else delete win.dataset.premax;
+		if (cont) cont.style.width = textWidth;
+	}
 
 	function restore() {
 		undo.saved.forEach(function (s) {
@@ -30,6 +40,7 @@
 			// rather than leaving the DOM) — an undo must not reopen it
 			if (!s.win.isConnected || s.win.style.display === 'none') return;
 			s.win.style.cssText = s.css;
+			setMax(s.win, s.premax, s.textWidth);
 		});
 		undo = null;
 	}
@@ -40,7 +51,8 @@
 		if (!undo) {
 			undo = {
 				saved: wins.map(function (win) {
-					return { win: win, css: win.style.cssText };
+					var cont = win.querySelector('.post_content');
+					return { win: win, css: win.style.cssText, premax: win.dataset.premax, textWidth: cont ? cont.style.width : '' };
 				})
 			};
 		}
@@ -56,6 +68,7 @@
 			var cs = getComputedStyle(win);
 			var frameW = win.offsetWidth - parseFloat(cs.width);
 			var frameH = win.offsetHeight - parseFloat(cs.height);
+			setMax(win, null, '');
 			desktop.applyGeom(win, mode === 'cascade' ? {
 				left: 24 + i * 28,
 				top: 18 + i * 28,
