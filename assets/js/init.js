@@ -25,6 +25,7 @@
 	const N = 64;                    // units a layer
 	const K = 96;                    // inputs round the ring
 	const ROWS = 256;                // inputs for the river and the ridges
+	const DRAG_ROWS = 64;            // the first of them, all it takes while a slider is held, to keep up with it
 	const WIDE = 0.95;               // the share of a line's values its dashed span holds
 	const QN = 400;                  // the quantiles a line's values are kept as, for the river
 	const ARCS = 12;                 // the ring drawn in arcs of one hue each
@@ -199,19 +200,18 @@
 		}
 		return c;
 	}
-	// q*, c*, and χ₁ = σw² E φ′(√q z)² at q*: the slope of the correlation map at
+	// q* and χ₁ = σw² E φ′(√q z)² at q*: the slope of the correlation map at
 	// c = 1, and the factor a nearby pair's squared distance gains a layer. A
 	// length that runs off is a linear or ReLU stack's, whose χ does not depend on q.
-	// c = 1 is stable up to χ₁ = 1, which rounding can put a hair above 1. Under a
-	// norm the activation reads ẑ of variance 1 whatever q, so q* is the length
+	// Under a norm the activation reads ẑ of variance 1 whatever q, so q* is the length
 	// map's one step from 1, and χ₁ is over q*, as the norm divides by √q
 	function fixedPoints(act, w, b, normed) {
 		if (normed) {
 			const [ef, ed] = moments(act, 1), q = w * ef + b, chi = q > 0 ? w * ed / q : 0;
-			return { q, chi, c: chi > 1 + 1e-9 ? cStar(act, w, b, q, 1) : 1 };
+			return { q, chi };
 		}
 		const q = qStar(act, w, b), chi = w * moments(act, isFinite(q) ? q : 1)[1];
-		return { q, chi, c: isFinite(q) && chi > 1 + 1e-9 ? cStar(act, w, b, q) : 1 };
+		return { q, chi };
 	}
 
 	// ---- the network ----
@@ -351,17 +351,17 @@
 		for (let l = 2; l <= S.L; l++) H[l] = affine(l - 1, normalise(H[l - 1]).map(act.f), K);
 		return H;
 	}
-	// the river's ROWS inputs, standard normals, each layer's ROWS rows of N. A
+	// the river's first m inputs, standard normals, each layer's m rows of N. A
 	// stack of 64 units strays far from the mean that mean field speaks of,
 	// ReLU's most, and many inputs through it stray together. So each input
 	// meets every layer under signs of its own on what the layer takes in, which
 	// flips the signs of the weights' columns: a draw as likely as the one made,
 	// and the rows pool nearly as if each had a stack of its own
 	const signed = (a, f) => a.map((x, i) => f(x) * net.signs[i]);
-	function pass() {
+	function pass(m) {
 		const act = ACTS[S.act], H = new Array(S.L + 1);
-		H[1] = affine(0, signed(net.rows, ACTS.linear.f), ROWS);
-		for (let l = 2; l <= S.L; l++) H[l] = affine(l - 1, signed(normalise(H[l - 1]), act.f), ROWS);
+		H[1] = affine(0, signed(net.rows.subarray(0, m * N), ACTS.linear.f), m);
+		for (let l = 2; l <= S.L; l++) H[l] = affine(l - 1, signed(normalise(H[l - 1]), act.f), m);
 		return H;
 	}
 	// one input through the stack as it is, with no signs: each layer's N sums
@@ -376,14 +376,14 @@
 	// the forward pass (Schoenholz et al. 2017). Each layer passes it back through the gate, φ′(ẑ) ∂ℓ/∂a,
 	// then the norm's own Jacobian, which is symmetric, to δ = ∂ℓ/∂z, then down W's columns, under the
 	// input's signs, to the layer below's ∂ℓ/∂a. Kept is each layer's E δ²
-	function backward(H) {
+	function backward(H, m) {
 		const act = ACTS[S.act], norm = NORMS[S.norm], m2b = [];
-		let ga = net.top;
+		let ga = net.top.subarray(0, m * N);
 		for (let l = S.L; l >= 1; l--) {
 			const n = normalise(H[l]), g = ga.map((x, i) => act.d(n[i]) * x), d = norm ? normBack(H[l], n, g) : g;
 			m2b[l] = meanSq(d);
 			if (l > 1) {
-				ga = affineT(l - 1, d, ROWS);
+				ga = affineT(l - 1, d, m);
 				for (let i = 0; i < ga.length; i++) ga[i] *= net.signs[i];
 			}
 		}
@@ -621,14 +621,14 @@
 
 	// ---- state, and what it computes ----
 	const S = { act: 'tanh', norm: 'none', w: 1, b: 0, draw: 'gauss', wiring: 'dense', L: 16, layer: 1, view: 'units' };
-	let net = null, data = null;
+	let net = null, data = null, held = false; // held while the pointer has a slider
 	// Units: every layer's sums for the river's inputs and their second moment, the same of their gradients,
 	// and the one input's sums. What a layer hands on, its sums' spread, its weights' ridge and picture are
 	// made when first asked for
 	function pooled() {
-		const H = pass(), m2 = [];
+		const m = held ? DRAG_ROWS : ROWS, H = pass(m), m2 = [];
 		for (let l = 1; l <= S.L; l++) m2[l] = meanSq(H[l]);
-		return { H, m2, m2b: backward(H), one: single(), handed: [], summed: [], levelled: [], entries: [], tiles: [] };
+		return { H, m2, m2b: backward(H, m), rough: held, one: single(), handed: [], summed: [], levelled: [], entries: [], tiles: [] };
 	}
 	// a line's values over the river's inputs, sorted: the span that holds WIDE
 	// of them, the rest left out evenly at its two ends, and QN quantiles
@@ -663,7 +663,9 @@
 		guide[1] = len[1];
 		for (let l = 2; l <= S.L; l++) guide[l] = guide[l - 1] * Math.sqrt(chi[l - 1]);
 		// in chaos, the most K points can span: each step √(2q*(1 − c*)) a unit
-		const ceiling = fp.c < 0.99 ? K * Math.sqrt(2 * fp.q * (1 - fp.c)) : NaN;
+		// c = 1 is stable up to χ₁ = 1, which rounding can put a hair above 1
+		const c = isFinite(fp.q) && fp.chi > 1 + 1e-9 ? cStar(ACTS[S.act], S.w, S.b, fp.q, NORMS[S.norm] ? 1 : fp.q) : 1;
+		const ceiling = c < 0.99 ? K * Math.sqrt(2 * fp.q * (1 - c)) : NaN;
 		// the first layer the drawn length falls a third short of √χ, on its way to that ceiling
 		const bend = isFinite(ceiling) ? len.findIndex((v, l) => l > 1 && v < guide[l] / 1.5) : -1;
 		let reach = 0;
@@ -1500,6 +1502,15 @@
 	}));
 	wIn.addEventListener('input', () => set({ w: wIn.value / 100 }));
 	bIn.addEventListener('input', () => set({ b: bOf(+bIn.value) }));
+	// a held slider's values come from fewer inputs, and all of them once it is let go, wherever that is
+	const letGo = () => {
+		held = false;
+		if (data.rough) update(true);
+	};
+	for (const slider of [wIn, bIn]) slider.addEventListener('pointerdown', () => {
+		held = true;
+		for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, letGo, { once: true });
+	});
 	$('[data-in="L"]').addEventListener('change', e => {
 		S.L = +e.target.value;
 		S.layer = Math.min(S.layer, S.L);
@@ -1559,7 +1570,7 @@
 		else go(STEP[KEYS[e.key]](S.layer, e.shiftKey ? 10 : 1));
 	});
 	root.addEventListener('pointerdown', e => {
-		if (!e.target.closest('input')) setTimeout(() => root.focus({ preventScroll: true }));
+		if (!e.target.closest('input, select')) setTimeout(() => root.focus({ preventScroll: true }));
 	});
 
 	// ---- the main pane turns under one pointer's drag, each view its own way

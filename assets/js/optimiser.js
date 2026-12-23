@@ -1532,7 +1532,7 @@
 		ACTS[KEYS[e.key]](e.shiftKey ? 10 : 1);
 	});
 	root.addEventListener('pointerdown', e => {
-		if (!e.target.closest('input')) setTimeout(() => root.focus({ preventScroll: true }));
+		if (!e.target.closest('input, select')) setTimeout(() => root.focus({ preventScroll: true }));
 	});
 	buttons.surface.forEach(b => b.addEventListener('click', () => pick(b.dataset.surface)));
 	buttons.view.forEach(b => b.addEventListener('click', () => {
