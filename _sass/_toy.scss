@@ -1,21 +1,15 @@
 // 306. toy: one Mixtral layer in the post window (assets/js/toy.js). The cubes
-// scroll in the pane on the left; the maths, one section per component, is the
-// pane on the right. Toolbar, buttons and panes reuse the WinHelp chrome from
-// _literature.scss; KaTeX typesets the maths.
+// scroll in the pane on the left; the current step's maths, a page of a textbook,
+// is the pane on the right. Toolbar, buttons and panes reuse the WinHelp chrome
+// from _literature.scss; KaTeX typesets the maths.
 @use "sass:math";
 @use "main";
-@use "maths";
 
-$toy-rule: #ebe8ee;
-$toy-gold: #c8a000;
 $toy-scale: 0.9;
-
-// the reading text as the maths posts set it, following System Properties' Font and Text size
-@mixin reading {
-	font-family: var(--font, main.$serif);
-	font-size: var(--text, 12px);
-	line-height: 1.5;
-}
+// the page's own faces, KaTeX's, as its equations are set
+$toy-serif: KaTeX_Main, "Times New Roman", main.$serif;
+$toy-ink: #111111;
+$toy-grey: #444444;
 
 .toy-win {
 	width: 960px;
@@ -68,14 +62,6 @@ $toy-scale: 0.9;
 	display: grid;
 	grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
 	gap: 4px;
-
-	&.nomaths {
-		grid-template-columns: 1fr;
-
-		.toy-side {
-			display: none;
-		}
-	}
 }
 
 // the cube pane: a sticky stage over a spacer, so the pane's own scroll is the clock
@@ -112,182 +98,283 @@ $toy-scale: 0.9;
 	font-variant-numeric: tabular-nums;
 }
 
-// the maths pane: a sticky step map and component nav, then one section per component
+// over the canvas: the matrices' names and the line of working
+.toy-over {
+	position: absolute;
+	inset: 0;
+	display: none;
+	pointer-events: none;
+	font: 13.5px/1.2 $toy-serif;
+	color: $toy-ink;
+
+	small { margin-left: 7px; font-size: 10.5px; color: #5b6b95; }
+}
+.toy-name {
+	position: absolute;
+	white-space: nowrap;
+}
+.toy-work {
+	position: absolute;
+	inset: auto 14px 0 24px;
+	height: 34px;
+	font-size: 12.5px;
+}
+.toy.matrices {
+	.toy-over { display: block; }
+	.toy-cube { cursor: default; }
+}
+
+// the maths pane: a sticky map of the steps, then the page
 // It is read, so it stays out of the toy's scale, at the maths posts' own sizes
 .toy-side {
 	zoom: math.div(1, $toy-scale);
-	font-size: var(--text, 12px);
 	position: relative;
 	overflow-y: auto;
 	overflow-anchor: none;
-	padding: 0 14px 18px;
+	padding: 0 16px 18px;
 }
-.toy-sidehead {
+.toy-map {
 	position: sticky;
 	top: 0;
 	z-index: 3;
 	display: grid;
-	gap: 6px;
-	margin: 0 -14px;
-	padding: 8px 14px 6px;
+	grid-template-rows: repeat(5, 13px);
+	gap: 2px;
+	margin: 0 -16px;
+	padding: 7px 14px 8px;
 	background: var(--paper, #fbfafb);
 	border-bottom: 1px solid #d6d2da;
 	box-shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.2);
-}
-.toy-map {
-	display: grid;
-	gap: 2px;
-	align-items: end;
 
 	.grp {
 		grid-row: 1;
-		font: bold 10px main.$ui;
-		color: main.$mute;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
+		font: italic 12px/12px $toy-serif;
+		white-space: nowrap;
+	}
+	// what a lane carries past a step
+	i {
+		align-self: center;
+		margin: 0 -2px;
+		border-top: 1px solid #9a949f;
 	}
 	button {
-		grid-row: 2;
-		height: 12px;
+		z-index: 1;
 		padding: 0;
-		border: 1px solid main.$shade;
+		overflow: hidden;
+		border: 1px solid #555555;
 		background: #ffffff;
-		cursor: pointer;
-
-		&.done { background: #8b8bc4; }
-		&.on { background: main.$navy; border-color: main.$navy; }
-		&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
-	}
-}
-.toy-nav {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 3px;
-
-	button {
-		font: 11px main.$ui;
 		color: #000000;
-		background: main.$face;
-		border: 1px solid;
-		border-color: #ffffff main.$shade main.$shade #ffffff;
-		padding: 1px 6px;
+		font: 11px/1 $toy-serif;
 		cursor: pointer;
 
-		span { color: main.$navy; }
-		&.on {
-			background: #ffffff;
-			border-color: main.$shade #ffffff #ffffff main.$shade;
-			font-weight: bold;
-		}
+		&.done:not(.setup) { background: #e3e3ea; border-color: #777777; }
+		&.on { background: main.$navy; border-color: main.$navy; color: #ffffff; }
 		&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
 	}
+	.setup {
+		grid-area: 2 / 1 / 6 / 2;
+		margin-right: 4px;
+	}
+	.katex { font-size: 1em; line-height: 1; }
 }
 
-// a component: heading, its line, prerequisites, then the steps of its forward pass
-.toy-cp {
-	padding-bottom: 10px;
-	border-bottom: 2px solid #d6d2da;
+// the page, sized by System Properties' Text size
+.toy-page {
+	padding-top: 6px;
+	font: calc(var(--text, 13px) + 0.5px)/1.5 $toy-serif;
+	color: $toy-ink;
 
-	&:last-child {
-		border-bottom: 0;
-	}
-	.toy-cph {
+	b { font-weight: bold; }
+	i { font-style: italic; }
+	sub { font-size: 0.72em; line-height: 0; vertical-align: -0.25em; }
+	> p { margin-bottom: 5px; }
+	> header {
 		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 2px 8px;
-		margin: 18px 0 2px;
-		@include reading;
-		font-size: calc(var(--text, 12px) * 1.5);
-		line-height: 1.3;
+		justify-content: space-between;
+		margin-bottom: 5px;
+		padding-bottom: 2px;
+		border-bottom: 0.8px solid $toy-ink;
+		font-size: 0.9em;
+		font-style: italic;
+	}
+	h3 {
+		margin: 0 0 3px;
+		font: bold 1.33em/1.25 $toy-serif;
+
+		span { margin-right: 10px; }
+	}
+	h4 {
+		margin: 12px 0 4px;
+		font: bold 1em/1.4 $toy-serif;
+	}
+	summary {
+		cursor: pointer;
 		font-weight: bold;
 
-		.num { color: main.$navy; min-width: 14px; }
-		small {
-			flex-basis: 100%;
-			padding-left: 22px;
-			font: 11px main.$ui;
-			color: main.$mute;
-		}
+		&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
 	}
-	&.here .toy-cph .num {
-		background: main.$navy;
-		color: #ffffff;
-		padding: 0 5px;
-		min-width: 0;
-	}
+	.lit-btn { margin-top: 10px; }
 }
-.toy .toy-intro {
-	margin: 8px 0 4px 22px;
-	@include reading;
-	color: #2b2830;
+.toy .katex {
+	color: inherit;
+	font-size: 1em;
 }
-.toy-cpeq {
-	margin: 2px 0 2px 22px;
+// a line of TeX, scrolling sideways on its own if it must
+.toy-mx {
+	overflow-x: auto;
+	overflow-y: hidden;
+
+	.katex-display { margin: 2px 0; }
+	.katex-display.fleqn > .katex { padding-left: 0; }
+	&.tight .arraycolsep { width: 0.24em !important; }
 }
-.toy-sub {
-	margin: 12px 0 2px;
-	padding-bottom: 3px;
-	border-bottom: 1px solid $toy-rule;
-	font: bold 10px main.$ui;
-	text-transform: uppercase;
-	letter-spacing: 0.07em;
+.toy-ref {
+	padding: 0 1px;
+	border: 0;
+	background: none;
+	font: inherit;
 	color: main.$navy;
-}
-.toy-tok {
-	margin-left: 4px;
-	font: normal 12px main.$ui;
-	text-transform: none;
-	letter-spacing: 0;
-	color: main.$mute;
+	cursor: pointer;
 
-	i { font: italic bold 13px main.$serif; color: main.$navy; }
-	sub { font-size: 9px; }
+	&:hover { text-decoration: underline; }
+	&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
 }
-.toy .toy-also {
-	margin: 4px 0 0;
-	font: 11px/1.5 main.$ui;
-	color: main.$mute;
+
+// the notation a step opens with: a heading, with whose sizes the page shows, over two columns of symbols
+.toy-nh {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	padding: 1px 0;
+	border-top: 1.4px solid $toy-ink;
+	border-bottom: 0.8px solid $toy-ink;
+	font-size: 0.93em;
+
+	span { font-style: italic; color: $toy-grey; }
+	button {
+		padding: 0 1px;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: main.$navy;
+		cursor: pointer;
+
+		&[aria-pressed="true"] { color: $toy-ink; text-decoration: underline; text-underline-offset: 2px; }
+		&:focus-visible { outline: 1px dotted #000000; }
+	}
 }
-// a prerequisite folds to its title and defining line, behind Win98's tree-view box;
-// `now` when the current step uses it, `flash` when a reference opens it
+.toy-nt {
+	columns: 2;
+	column-gap: 12px;
+	margin-bottom: 8px;
+	padding: 3px 0;
+	border-bottom: 1.4px solid $toy-ink;
+	font-size: 0.89em;
+	line-height: 1.3;
+
+	> div {
+		display: grid;
+		grid-template-columns: minmax(34px, auto) 1fr;
+		gap: 7px;
+		align-items: baseline;
+		break-inside: avoid;
+		padding: 1px 0;
+	}
+	.katex { line-height: 1.2; white-space: nowrap; }
+}
+// Setup's table of every symbol. A row is a grid of its own, so that the few long sizes
+// take their room from their own rows and not from every meaning
+.toy-all {
+	margin: 6px 0;
+	border-bottom: 1.4px solid $toy-ink;
+	font-size: 0.89em;
+	line-height: 1.25;
+
+	&, thead, tbody { display: block; }
+	tr {
+		display: grid;
+		grid-template-columns: 4.4em 1fr minmax(3.8em, auto) minmax(7em, auto);
+		align-items: baseline;
+	}
+	thead th { border-top: 1.4px solid $toy-ink; font-weight: bold; }
+	tbody th { border-top: 0.8px solid #888888; padding-top: 4px; font-weight: normal; font-style: italic; color: $toy-grey; }
+	th { padding: 2px 0; text-align: right; }
+	th:first-child { grid-column: span 2; text-align: left; }
+	tbody th:first-child { grid-column: 1 / -1; }
+	td { padding: 1px 0 1px 8px; text-align: right; white-space: nowrap; }
+	td:first-child { padding-left: 0; text-align: left; }
+	td:nth-child(2) { text-align: left; white-space: normal; }
+}
+
+// a line of the step: its equation, numbered at the right
+.toy-eq {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 6px;
+	margin: 4px 0 10px 20px;
+}
+
+// the figure, a picture of the entry worked
+.toy-pic {
+	margin-top: 10px;
+
+	canvas {
+		display: block;
+		width: 100%;
+		max-width: 440px;
+		aspect-ratio: 1.7;
+		margin: 0 auto 4px;
+
+		&.plane { aspect-ratio: 1.3; }
+	}
+}
+.toy .toy-cap {
+	margin: 1px 0 10px;
+	font-size: 0.93em;
+	text-align: center;
+}
+.toy-ex {
+	margin: 8px 0;
+
+	.toy-mx { padding-left: 14px; }
+	.katex-display { font-size: 0.92em; }
+}
+.toy .toy-mnote {
+	margin: 2px 0 6px;
+
+	i { font-style: normal; font-weight: bold; color: main.$navy; }
+}
+
+// something worth knowing, ruled off at the foot of a page
+.toy .toy-aside {
+	margin-top: 11px;
+	padding-top: 6px;
+	border-top: 0.8px solid $toy-ink;
+	font-size: 0.93em;
+}
+
+// a prerequisite: its number, title and source over its defining line, and Win98's tree-view box, which opens the rest
 .toy-pre {
-	display: block;
-	margin: 0 -14px 3px;
-	padding: 6px 14px 6px 11px;
-	border-left: 3px solid transparent;
-	background: maths.$tint-def;
+	padding: 2px 0 3px;
 
-	&.now {
-		border-left-color: main.$navy;
-		background: #dfe6f5;
-	}
-	&.flash {
-		animation: toy-flash 1.4s ease-out;
-	}
 	> summary {
 		display: block;
 		list-style: none;
-		cursor: pointer;
+		font-weight: normal;
 
 		&::-webkit-details-marker { display: none; }
 		&:hover .toy-preh { color: main.$navy; }
-		&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
-		// the defining line may run into the gutter, as an open section's text does not
-		.toy-mx { padding-left: 19px; margin-right: -9px; }
+		.toy-mx { padding-left: 24px; }
+		.katex-display { font-size: 0.95em; }
 	}
-	&[open] > summary { margin-bottom: 4px; }
-	> :not(summary) { margin-left: 19px; }
+	> :not(summary) { margin-left: 24px; }
 	.toy-preh {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 2px 8px;
-		margin: 0;
-		@include reading;
-		font-weight: bold;
+		gap: 6px;
 
-		&::before {
+		&::after {
 			content: "+";
 			flex: none;
 			align-self: center;
@@ -295,266 +382,44 @@ $toy-scale: 0.9;
 			place-items: center;
 			width: 9px;
 			height: 9px;
-			margin-right: -2px;
+			margin-left: auto;
 			border: 1px solid main.$shade;
 			background: #ffffff;
 			font: 9px/1 main.$ui;
 			color: #000000;
 		}
-		.num { color: main.$navy; font-weight: normal; }
-		em { font: italic 11px main.$serif; color: main.$mute; }
+		.num { color: main.$navy; }
+		em { margin-left: 4px; font: italic 0.9em $toy-serif; color: $toy-grey; }
 	}
-	&[open] .toy-preh::before { content: "−"; }
-	p {
-		margin: 4px 0;
-		@include reading;
-	}
+	&[open] .toy-preh::after { content: "−"; }
 }
-// a prerequisite's points, and a step's notes: a bold lead, then a sentence or two
-.toy .toy-pts,
-.toy .toy-notes {
+// a step's own, under its title
+.toy-pres {
+	margin: 3px 0 8px;
+	font-size: 0.9em;
+}
+// its points: a bold lead, then a sentence or two
+.toy .toy-pts {
 	display: grid;
 	gap: 3px;
+	margin: 2px 0 4px 11px;
 	padding-left: 13px;
-	@include reading;
 
-	li { list-style: disc; }
-	b { font-weight: bold; }
-	code {
-		font: 10px main.$mono;
-		background: #efedf1;
-		padding: 0 3px;
-	}
-}
-.toy .toy-pts {
-	margin: 2px 0 4px;
-}
-@keyframes toy-flash {
-	from { background: #fff3b0; }
+	li { padding: 0; list-style: disc; }
 }
 .toy-used {
-	margin-top: 4px;
-	font: 11px main.$ui;
-	color: main.$mute;
+	font-size: 0.85em;
+	color: $toy-grey;
 }
-.toy-ref {
-	font: 11px main.$ui;
-	color: main.$navy;
-	background: none;
-	border: 0;
-	padding: 0 1px;
-	cursor: pointer;
-	text-decoration: underline;
-	text-decoration-color: #9a9ad0;
-	text-underline-offset: 2px;
-
-	&:hover { color: #b00000; }
-	&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
-}
-.toy-dims {
-	border-collapse: collapse;
-	font: 11px main.$ui;
-	font-variant-numeric: tabular-nums;
-	margin: 2px 0;
-
-	th {
-		font: bold 10px main.$ui;
-		text-transform: uppercase;
-		letter-spacing: 0.06em;
-		color: main.$mute;
-		text-align: right;
-		padding: 0 0 2px 12px;
-	}
-	td {
-		padding: 1px 0 1px 12px;
-		border-top: 1px solid $toy-rule;
-		text-align: right;
-		white-space: nowrap;
-	}
-	td:first-child { padding-left: 0; text-align: left; }
-	td:nth-child(2) { text-align: left; color: #45404a; white-space: normal; }
-}
-
-// the forward pass: one row per step; the current one holds the detail block
-.toy-fp {
-	margin: 0 -14px;
-	padding: 0 14px 0 11px;
-	border-top: 1px solid $toy-rule;
-	border-left: 3px solid transparent;
-
-	&.future .toy-fph { opacity: 0.45; }
-	&.cur {
-		border-left-color: main.$navy;
-
-		.toy-fph b { color: main.$navy; font-size: calc(var(--text, 12px) + 2px); }
-		.toy-fph .n { color: main.$navy; font-weight: bold; }
-	}
-}
-.toy-fph {
-	display: grid;
-	grid-template-columns: 30px minmax(0, 1fr);
-	gap: 0 4px;
-	width: 100%;
-	margin: 0;
-	padding: 5px 0 4px;
-	text-align: left;
-	background: none;
-	border: 0;
-	color: inherit;
-	font: inherit;
-	cursor: pointer;
-
-	.n { font: 11px/1.6 main.$ui; color: main.$mute; font-variant-numeric: tabular-nums; }
-	b { @include reading; font-weight: bold; }
-	.eq {
-		grid-column: 2;
-		overflow-x: auto;
-		overflow-y: hidden;
-		padding: 1px 0 2px;
-	}
-	&:hover b { color: main.$navy; }
-	&:focus-visible { outline: 1px dotted #000000; outline-offset: 1px; }
-}
-// a step: a line or two on the cubes, then its parts in a fixed order
-.toy-detail {
-	display: grid;
-	gap: 9px;
-	padding: 0 0 12px;
-	min-width: 0;
-
-	> * { min-width: 0; }
-}
-.toy-part {
-	display: grid;
-	gap: 3px;
-	min-width: 0;
-
-	> * { min-width: 0; }
-}
-// the maths as a definition is tinted and the worked numbers as an example, the
-// bands reaching into the gutter so that what is in them keeps its width
-.toy-pm, .toy-ph {
-	margin: 0 -9px;
-	padding: 7px 9px;
-}
-.toy-pm { background: maths.$tint-def; }
-.toy-ph { background: maths.$tint-ex; }
-.toy-pm > .toy-lab { color: main.$navy; }
-.toy-lab {
-	font: bold 10px main.$ui;
-	text-transform: uppercase;
-	letter-spacing: 0.07em;
-	color: main.$mute;
-
-	span { font-weight: normal; text-transform: none; letter-spacing: 0; margin-left: 4px; }
-	.toy-ref { font-size: 10.5px; }
-}
-.toy .toy-cap {
-	@include reading;
-
-	i { font-style: normal; font-weight: bold; color: main.$navy; }
-}
-// PyTorch: the lines, then what they print for the token
-.toy-code,
-.toy-out {
-	margin: 0;
-	padding: 4px 8px;
-	font: 10px/1.45 main.$mono;
-	white-space: pre;
-	overflow-x: auto;
-}
-.toy-code {
-	background: #ffffff;
-	border: 1px solid #d6d2da;
-	border-left: 3px solid main.$shade;
-	color: #000000;
-
-	.cm { color: #6a6470; }
-	.toy-pre & { margin-top: 4px; }
-}
-.toy-out {
-	background: #f1eff3;
-	border: 1px solid #d6d2da;
-	border-top: 0;
-	border-left: 3px solid #b7b2ba;
-	color: #2b2830;
-
-	&::before {
-		content: "out · " attr(data-t);
-		display: block;
-		padding-bottom: 1px;
-		font: bold 9px main.$ui;
-		text-transform: uppercase;
-		letter-spacing: 0.07em;
-		color: main.$mute;
-	}
-}
-// the toy against Mixtral: the Sizes table's look, the numbers right
+// the toy against Mixtral, a row a quantity
 .toy-scale {
-	width: 100%;
+	width: calc(100% - 24px);
+	border-collapse: collapse;
+	font-size: 0.85em;
 
-	th { white-space: nowrap; }
-	th:first-child { width: 100%; }
-	td:first-child { white-space: normal; color: #45404a; }
-	td:nth-child(2) { text-align: right; color: #000000; white-space: nowrap; }
-}
-.toy .toy-notes {
-	color: #2b2830;
-}
-.toy-end {
-	padding-top: 4px;
-}
-
-// the maths: KaTeX lines, each scrolling sideways on its own if it must
-.toy-mx {
-	overflow-x: auto;
-	overflow-y: hidden;
-	padding: 1px 0;
-
-	.katex-display { margin: 4px 0; }
-	.katex-display.fleqn > .katex { padding-left: 0; }
-	&.tight .arraycolsep { width: 0.24em !important; }
-}
-.toy .toy-mnote {
-	margin: 2px 0 6px;
-	@include reading;
-	color: #2b2830;
-
-	i { font-style: normal; font-weight: bold; color: main.$navy; }
-}
-// its size is every page's maths (_main.scss)
-.toy .katex {
-	color: inherit;
-}
-
-// the cells: the step's numbers as an SVG, each cell keyed to a cube
-.toy-panel {
-	svg {
-		display: block;
-		width: 100%;
-		max-width: 440px;
-		height: auto;
-	}
-	text { font-family: main.$ui; }
-	[data-k].on rect { stroke: $toy-gold; stroke-width: 2.5; }
-	.cl { stroke: #ffffff; stroke-width: 1; }
-	.cv { font-size: 10px; font-variant-numeric: tabular-nums; }
-	.cv9 { font-size: 8.5px; font-variant-numeric: tabular-nums; }
-	.pl { font-size: 11px; fill: main.$mute; }
-	.pv { font: italic bold 14px main.$serif; fill: #000000; }
-	.ps { font-size: 10.5px; fill: main.$mute; }
-	.po { font-size: 11.5px; fill: #000000; }
-	.hl { font-size: 9px; font-weight: bold; fill: main.$mute; }
-	.hb { stroke: main.$mute; stroke-width: 1; fill: none; }
-	.rl { font-size: 11px; fill: #000000; }
-	.rl.cur { font-weight: bold; fill: main.$navy; }
-	.wb { fill: main.$navy; }
-	.wv { font-size: 9.5px; fill: #000000; font-variant-numeric: tabular-nums; }
-	.new { fill: none; stroke: main.$navy; stroke-width: 2; }
-	.dl { fill: #ffffff; stroke: #b8b8b8; }
-	.dax { stroke: #e2e2e2; }
-	.dbe { stroke: #9a9a9a; stroke-dasharray: 2 2; fill: none; }
-	.darc { fill: none; stroke: #b00000; stroke-width: 1; }
+	th { padding: 0 0 2px 8px; font-weight: normal; font-style: italic; text-align: right; white-space: nowrap; }
+	td { padding: 1px 0 1px 8px; border-top: 0.5px solid #bbbbbb; text-align: right; white-space: nowrap; }
+	td:first-child { padding-left: 0; text-align: left; white-space: normal; }
 }
 
 // On a phone the toy is hidden behind a one-line notice (.toy-phone)
@@ -568,7 +433,4 @@ $toy-scale: 0.9;
 	.toy-phone {
 		display: block;
 	}
-}
-@media (prefers-reduced-motion: reduce) {
-	.toy-pre.flash { animation: none; }
 }
