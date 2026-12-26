@@ -27,7 +27,7 @@ components:
     n: 2
     name: Attention
     nav: Attention
-    eq: h_t = x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_t)\big).
+    eq: h_t = x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_{\le t})\big).
     pre: [lin, rms, soft, attn, mh, gqa, rope, res]
     steps: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
   - id: moe
@@ -117,7 +117,7 @@ notation:
       - { id: kr, sym: 'k''_t', means: 'keys, rotated', toy: '2 × 4', mixtral: '8 × 128', step: 3 }
       - { id: old, sym: 'K''_{<t}, V_{<t}', means: 'cache before $t$', toy: '$t$ × 2 × 4', mixtral: '$t$ × 8 × 128' }
       - { id: K, sym: 'K''_{\le t}, V_{\le t}', means: 'cache up to $t$', toy: '$(t{+}1)$ × 2 × 4', mixtral: '$(t{+}1)$ × 8 × 128', step: 4 }
-      - { id: Kn, sym: 'K''^{(\bar n)}, V^{(\bar n)}', means: 'copied cache', toy: '$(t{+}1)$ × 4 × 4', mixtral: '$(t{+}1)$ × 32 × 128', step: 5 }
+      - { id: Kn, sym: 'K''^{(\bar n)}, V^{(\bar n)}', means: 'cache for head $n$', toy: '$(t{+}1)$ × 4', mixtral: '$(t{+}1)$ × 128', step: 5 }
       - { id: qn, sym: 'q''^{(n)}_t', means: 'query of head $n$', toy: '1 × 4', mixtral: '1 × 128', step: 3 }
       - { id: kj, sym: 'k''^{(\bar n)}_j', means: 'key of $j$ in $\bar n$', toy: '1 × 4', mixtral: '1 × 128', step: 5 }
       - { id: vj, sym: 'v^{(\bar n)}_j', means: 'value of $j$ in $\bar n$', toy: '1 × 4', mixtral: '1 × 128', step: 5 }
@@ -164,7 +164,7 @@ prerequisites:
   - id: layer
     title: The model in four lines
     def: >-
-      \begin{aligned} x_t &= E_{w_t} && \text{1 Embedding} \\ h_t &= x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_t)\big) && \text{2 Attention} \\ y_t &= h_t + \operatorname{MoE}\big(\operatorname{RMSNorm}(h_t)\big) && \text{3 Experts} \\ p_t &= \operatorname{softmax}\big(\operatorname{RMSNorm}(y_t)\, W_U\big) && \text{4 LM head} \end{aligned}
+      \begin{aligned} x_t &= E_{w_t} && \text{1 Embedding} \\ h_t &= x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_{\le t})\big) && \text{2 Attention} \\ y_t &= h_t + \operatorname{MoE}\big(\operatorname{RMSNorm}(h_t)\big) && \text{3 Experts} \\ p_t &= \operatorname{softmax}\big(\operatorname{RMSNorm}(y_t)\, W_U\big) && \text{4 LM head} \end{aligned}
     points:
       - >-
         **One layer** is the middle two lines. Mixtral 8x7B stacks 32, each with its own
@@ -177,8 +177,8 @@ prerequisites:
     def: \mathbf{1}_w E = E_w, \qquad \mathbf{1}_w \in \{0,1\}^{1\times |V|},\ (\mathbf{1}_w)_v = [\,v = w\,]
     points:
       - >-
-        **Vocabulary.** A fixed list of tokens. Mixtral cuts text into 32,000 sub-word pieces
-        with a byte-pair encoder; here one word is one token.
+        **Vocabulary.** A fixed list of tokens. Mixtral’s has 32,000 sub-word pieces, into
+        which a byte-pair encoder cuts the text; here one word is one token.
       - >-
         **A lookup.** A one-hot row times $E$ picks out row $w$, so code indexes the table
         instead of multiplying.
@@ -220,8 +220,8 @@ prerequisites:
         **One query, one head.** $K_{\le t}$ and $V_{\le t}$ stack the key and value rows of
         positions $0, \dots, t$.
       - >-
-        **Why $\sqrt{d_h}$.** If $q$ and $k$ have entries of variance 1, $q \cdot k$ has variance
-        $d_h$; dividing brings it back to 1, so the softmax does not saturate.
+        **Why $\sqrt{d_h}$.** If the entries of $q$ and $k$ are independent, of mean 0 and variance 1,
+        $q \cdot k$ has variance $d_h$; dividing brings it back to 1, so the softmax does not saturate.
       - >-
         **Causal.** Rows after $t$ are never read. When generating they don’t exist yet, and the
         rows before $t$ come from the cache instead of being recomputed.
@@ -316,22 +316,22 @@ prerequisites:
     title: Sparse mixture of experts
     cite: Shazeer et al., 2017; Jiang et al., 2024
     def: >-
-      \begin{aligned} r &= u\, W_g, \qquad G = \operatorname{softmax}\big(\operatorname{top}_k(r)\big) \\ \operatorname{MoE}(u) &= \textstyle\sum_{e \in \operatorname{top}_k(r)} G_e\, \operatorname{FFN}^{[e]}(u) \end{aligned}
+      \begin{aligned} r &= u\, W_g, \qquad G = \operatorname{softmax}\big((r_e)_{e \in \operatorname{top}_k(r)}\big) \\ \operatorname{MoE}(u) &= \textstyle\sum_{e \in \operatorname{top}_k(r)} G_e\, \operatorname{FFN}^{[e]}(u) \end{aligned}
     points:
       - >-
         **Route.** The one FFN becomes $N$ experts, and a router $W_g$ scores all $N$ for each
-        token. Only the $k$ best run: $\operatorname{top}_k$ keeps their scores and sets the
-        rest to $-\infty$, so the softmax shares the weight between those $k$ alone.
+        token. Only the $k$ best run, and the softmax is over their scores alone, as if the rest
+        were $-\infty$.
       - >-
-        **Same weights, other order.** Mixtral’s code softmaxes all $N$ scores, keeps the top
-        $k$ and divides them by their sum. That gives the same $G$.
+        **Same weights, other order.** Hugging Face’s code softmaxes all $N$ scores, keeps the
+        top $k$ and divides them by their sum. That gives the same $G$.
       - >-
         **Per token, per layer.** Which experts run is decided afresh for each; attention, the
         norms and the embeddings stay shared.
     scale:
       - ['experts, run a token', '8, 2', '8, 2']
-      - ['expert weights a layer', '576 of 1,024', '1.41 B of 1.45 B']
-      - ['weights a token runs, a layer', '592', '394 M']
+      - ['expert weights a layer', '576 of 1,040', '1.41 B of 1.45 B']
+      - ['weights a token runs, a layer', '608', '394 M']
       - ['the whole model', '–', '46.7 B, 12.9 B run']
   - id: unemb
     title: Unembedding
@@ -401,7 +401,7 @@ steps:
       - say: Division by it, then the learned gain, gives
         eq: \sz{\hat x_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(x_t)}\; \sz{x_t}{1 \times \nd} \odot \sz{\gamma_1}{1 \times \nd}.
     picture: >-
-      The vector slides to length $\sqrt d$ and keeps its direction.
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
     remarks:
       - >-
         Normalisation is applied on the branch alone, the arrangement called pre-norm. The
@@ -463,9 +463,9 @@ steps:
     notation: [t, K, H, Hkv, 'n', nb, Kn]
     lines:
       - say: Each key head is repeated for the heads that share it,
-        eq: \sz{K'^{(\bar n)}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{K'_{\le t}}{\nt \times \nK \times \nh}, \quad \bar n = \lfloor n H_{kv} / H \rfloor,
+        eq: \sz{\big[K'^{(\bar n)}\big]_{n=0}^{\lastH}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{K'_{\le t}}{\nt \times \nK \times \nh}, \quad \bar n = \lfloor n H_{kv} / H \rfloor,
       - say: and each value head likewise,
-        eq: \sz{V^{(\bar n)}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{V_{\le t}}{\nt \times \nK \times \nh}.
+        eq: \sz{\big[V^{(\bar n)}\big]_{n=0}^{\lastH}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{V_{\le t}}{\nt \times \nK \times \nh}.
     remarks:
       - >-
         The copies exist for the current pass only. The cache stores $H_{kv}$ heads rather than
@@ -506,7 +506,7 @@ steps:
       - say: and normalised over the positions $j \le t,$
         eq: a^{(n)}_{t,j} = e^{s^{(n)}_{t,j}} \big/ \textstyle\sum_{i \le t} e^{s^{(n)}_{t,i}}, \qquad \sz{a_t}{\nH \times \nt}.
     picture: >-
-      The scores are lifted onto $e^s,$ the heights laid end to end, and the whole shrunk to 1.
+      The scores are lifted onto $e^s,$ the heights laid end to end, and the whole scaled to 1.
     remarks:
       - >-
         Row $t$ of $A^{(n)}$ holds $t + 1$ weights, so the rows of successive positions form a lower
@@ -561,8 +561,8 @@ steps:
       - >-
         The sum $h_t$ is the input to the second half of the layer.
     aside: >-
-      Residual connections let He et al. (2015) train 152 layers and win that year’s ImageNet
-      contest with a top-5 error of 3.57%.
+      Residual connections let He et al. (2015) train 152 layers, and an ensemble of such networks
+      won that year’s ImageNet contest with a top-5 error of 3.57%.
   - title: RMSNorm again
     name: RMS normalisation
     uses: [rms, res]
@@ -573,7 +573,7 @@ steps:
       - say: Division by it, then the learned gain, gives
         eq: \sz{\hat h_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(h_t)}\; \sz{h_t}{1 \times \nd} \odot \sz{\gamma_2}{1 \times \nd}.
     picture: >-
-      The vector slides to length $\sqrt d$ and keeps its direction.
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
     remarks:
       - >-
         The router and every expert read the same row $\hat h_t,$ whereas the residual stream
@@ -591,7 +591,7 @@ steps:
       - say: The two largest scores select the experts,
         eq: \operatorname{top}_2(r_t) = \{\picks\},
       - say: and their softmax gives the mixture weights,
-        eq: \sz{G_t}{1 \times 2} = \operatorname{softmax}\big(\operatorname{top}_2(r_t)\big).
+        eq: \sz{G_t}{1 \times 2} = \operatorname{softmax}\big((r_{t,e})_{e \in \operatorname{top}_2(r_t)}\big).
     remarks:
       - >-
         The router here is random, so its choices carry no meaning. Training usually adds a
@@ -676,7 +676,7 @@ steps:
       - say: Division by it, then the learned gain, gives
         eq: \sz{z_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(y_t)}\; \sz{y_t}{1 \times \nd} \odot \sz{\gamma_f}{1 \times \nd}.
     picture: >-
-      The vector slides to length $\sqrt d$ and keeps its direction.
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
     remarks:
       - >-
         This normalisation is applied once, after the last layer.
@@ -706,7 +706,7 @@ steps:
       - say: Greedy decoding selects the most probable token,
         eq: \hat w_{t+1} = \arg\max_w\, p_{t,w} = \pick.
     picture: >-
-      The logits are lifted onto $e^s,$ the heights laid end to end, and the whole shrunk to 1.
+      The logits are lifted onto $e^s,$ the heights laid end to end, and the whole scaled to 1.
     remarks:
       - >-
         The weights are random, so the choice carries no meaning, although the operations are

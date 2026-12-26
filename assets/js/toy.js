@@ -562,7 +562,7 @@
 
 	// ---- drawing ---------------------------------------------------------------------
 	const FACE = 'KaTeX_Main, "Times New Roman", serif'; // the page's own face, so the drawing reads as one of its figures
-	let cur = 0, tau = SETUP, lastStep = null, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
+	let cur = 0, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
 
 	// text with a paper-coloured halo, so it reads over edges and cubes
 	function write(str, x, y, font, colour, align = 'left', baseline = 'middle', halo = true) {
@@ -665,6 +665,7 @@
 			clearTimeout(explainTimer);
 			explainTimer = setTimeout(() => explain(lastStep), 60);
 		}
+		if (atEnd() !== ended) { ended = !ended; tell(); }
 	}
 	// the cubes; returns the step its labels follow, the nearer one
 	function drawScene(s, k) {
@@ -1166,10 +1167,10 @@
 	// the name over each wall, with its formula and its Mixtral size; some change with the step
 	const wallLabel = (b, s) => ({
 		x: s === ST.norm ? ['x̂', 'RMSNorm(x), this step', '4,096'] : ['x · input', 'the residual stream, into the layer', '4,096 a token'],
-		q: ['q′', 'RoPE(x̂ Wq)', '32 × 128'],
-		k: ['K′ cache', 'RoPE(x̂ Wk)', '8 × t × 128'],
-		v: ['V cache', 'x̂ Wv', '8 × t × 128'],
-		a: s === ST.scores ? ['scores', 'q′K′ᵀ ÷ √dₕ', '32 × t'] : ['a', 'softmax(q′K′ᵀ ÷ √dₕ)', '32 × t'],
+		q: s === ST.qkv ? ['q', 'x̂ Wq', '32 × 128'] : ['q′', 'RoPE(x̂ Wq)', '32 × 128'],
+		k: s === ST.qkv ? ['k', 'x̂ Wk', '8 × 128'] : ['K′ cache', 'RoPE(x̂ Wk)', '8 × (t+1) × 128'],
+		v: ['V cache', 'x̂ Wv', '8 × (t+1) × 128'],
+		a: s === ST.scores ? ['scores', 'q′K′ᵀ ÷ √dₕ', '32 × (t+1)'] : ['a', 'softmax(q′K′ᵀ ÷ √dₕ)', '32 × (t+1)'],
 		o: ['o', 'a V', '32 × 128'],
 		h: s === ST.wo ? ['o Wo', 'concat(o) Wo, leaving attention', '4,096'] : s === ST.norm2 ? ['ĥ', 'RMSNorm(h), this step', '4,096'] : ['h · intermediate', 'x + attention', '4,096'],
 		y: ['y · output', 'h + f, to layer 2', '4,096'],
@@ -1250,13 +1251,13 @@
 			[ST.arrive]: () => {
 				const i = WORDS.indexOf(WORDS[p]);
 				return mx(aligned([[`x_{${p}}`, R`= E_{${word(WORDS[p])}}`], ['', '= ' + rowv(t.x, 1)]]))
-					+ (i < p ? note(`${tex(`x_{${p}} = x_{${i}}`)}: same word, same row. The embedding knows the word, not the position; position enters only through RoPE, in step (4).`) : '');
+					+ (i < p ? note(`${tex(`x_{${p}} = x_{${i}}`)}: same word, same row. The embedding knows the word, not the position; position enters later, through RoPE, in step (4).`) : '');
 			},
 			[ST.norm]: () => rmsRows('x', p, t.x, 1, t.rms, R`\hat x`, R`\gamma_1`),
 			[ST.qkv]: () => {
 				const c = argabs(t.q);
 				return mx(aligned(sumRows(`q_{${p},${c}}`, R`\textstyle\sum_i \hat x_{${p},i}\,(W_q)_{i,${c}}`, prods(t.xn, model.Wq.map(r => r[c])), 3, t.q[c])))
-					+ note(`Entry ${c} of ${tex(`q_{${p}}`)}, its largest. Every entry of ${tex('q')}, ${tex('k')} and ${tex('v')} is such a sum over all 8 entries of ${tex(R`\hat x`)}, 32 sums in all. The fold then puts entry ${c} in head ${Math.floor(c / DH)}, as its entry ${c % DH}.`);
+					+ note(`Entry ${c} of ${tex(`q_{${p}}`)}, its largest in magnitude. Every entry of ${tex('q')}, ${tex('k')} and ${tex('v')} is such a sum over all 8 entries of ${tex(R`\hat x`)}, 32 sums in all. The fold then puts entry ${c} in head ${Math.floor(c / DH)}, as its entry ${c % DH}.`);
 			},
 			[ST.rope]: () => {
 				const c = Math.cos(p), sn = Math.sin(p), [a, b] = t.q, [a2, b2] = t.qr, slow = p * THETA[1];
@@ -1307,7 +1308,7 @@
 			[ST.wo]: () => {
 				const c = argabs(t.att);
 				return mx(aligned(sumRows(`(o_{${p}}W_o)_{${c}}`, R`\textstyle\sum_i o_{${p},i}\,(W_o)_{i,${c}}`, prods(t.cat, model.Wo.map(r => r[c])), 3, t.att[c])))
-					+ note(`Entry ${c}, the largest. Every entry is a sum of 16 products, four from each head.`);
+					+ note(`Entry ${c}, the largest in magnitude. Every entry is a sum of 16 products, four from each head.`);
 			},
 			[ST.add]: () => colAdd([`x_{${p}}`, '=', t.x, 2], [`o_{${p}}W_o`, R`\approx`, t.att, 2], [`h_{${p}}`, R`\approx`, t.out]),
 			[ST.norm2]: () => rmsRows('h', p, t.out, 2, t.hrms, R`\hat h`, R`\gamma_2`),
@@ -1325,7 +1326,7 @@
 				return mx(aligned([
 					...sumRows(`g${ex}_{${p},${c}}`, R`\textstyle\sum_i \hat h_{${p},i}\,(W${ex}_1)_{i,${c}}`, prods(t.hn, model.EX[x.e].W1.map(r => r[c])), 3, x.g[c]),
 					[`u${ex}_{${p},${c}}`, R`= \textstyle\sum_i \hat h_{${p},i}\,(W${ex}_3)_{i,${c}} \approx ${num(x.u[c])}`],
-				])) + note(`Expert ${x.e}’s neuron ${c}, the one with its largest gate. The 18 neurons of the other six experts stay idle.`);
+				])) + note(`Expert ${x.e}’s neuron ${c}, the one with its largest gate in magnitude. The 18 neurons of the other six experts stay idle.`);
 			},
 			[ST.swiglu]: () => {
 				const x = t.ex[0], c = argabs(x.g), ex = R`^{[${x.e}]}`, all = t.ex.flatMap(y => y.g.map((g, i) => [g, y, i]));
@@ -1344,7 +1345,7 @@
 					[R`(m${eb}_{${p}} W${eb}_2)_{${i}}`, R`\approx ${num(b.f[i])}`],
 					[`f_{${p},${i}}`, R`= G${ea}\,(m${ea}_{${p}} W${ea}_2)_{${i}} + G${eb}\,(m${eb}_{${p}} W${eb}_2)_{${i}}`],
 					['', R`= ${num(Ga)}\cdot ${par(a.f[i])} + ${num(Gb)}\cdot ${par(b.f[i])} \approx ${num(t.f[i])}`],
-				])) + note(`Entry ${i}, the largest of ${tex(`f_{${p}}`)}. Each expert’s output is scaled by its weight before the two are added.`);
+				])) + note(`Entry ${i}, the largest of ${tex(`f_{${p}}`)} in magnitude. Each expert’s output is scaled by its weight before the two are added.`);
 			},
 			[ST.add2]: () => colAdd([`h_{${p}}`, R`\approx`, t.out, 2], [`f_{${p}}`, R`\approx`, t.f, 2], [`y_{${p}}`, R`\approx`, t.y]),
 			[ST.finalNorm]: () => rmsRows('y', p, t.y, 2, t.zrms, 'z', R`\gamma_f`),
@@ -1360,7 +1361,7 @@
 					[`p_{${p},${wp}}`, R`= e^{\ell_{${p},${wp}}} \big/ \textstyle\sum_{w} e^{\ell_{${p},w}}`],
 					['', R`= ${num(Math.exp(t.logits[t.pick]))} / ${num(Z)} \approx ${num(t.probs[t.pick], 3)}`],
 					[R`\hat w_{${p + 1}}`, R`= \arg\max_w\, p_{${p},w} = ${wp}`],
-					...(nr >= 0 ? [[R`\mathcal{L}_{${p}}`, R`= -\log p_{${p},${wn}} = -\log ${num(t.probs[nr], 3)} \approx ${num(-Math.log(t.probs[nr]))}`]] : []),
+					...(nr >= 0 ? [[R`\mathcal{L}_{${p}}`, R`= -\log p_{${p},${wn}} = -\log ${t.probs[nr].toPrecision(4)} \approx ${num(-Math.log(t.probs[nr]))}`]] : []),
 				])) + (nr >= 0 ? '' : note(`The sentence ends here; in generation <i>${esc(V[t.pick])}</i> would become position ${p + 1}.`))
 					+ mx(R`\mathcal{L} = \tfrac{1}{5}\textstyle\sum_{t=0}^{4} \mathcal{L}_t \approx ${num(mean)}`)
 					+ note(`The loss over the sentence: one prediction per position, all from one prefill. Guessing uniformly gives ${tex(R`\log 16 \approx 2.77`)}${mean > Math.log(16) ? ', so the random toy does worse than guessing' : ''}.`);
@@ -1606,11 +1607,11 @@
 	// another step, the working for another entry or beat, which the page's picture follows
 	let laid = null, pointed = null; // the working on the pane and its cells, the entry pointed at
 	let named = '', said = null, worked = null; // what the names are of, what the line says, the entry it is about
-	function setNames(key, html) {
+	function setNames(key, names) {
 		if (key === named) return;
 		named = key;
 		said = worked = null;
-		nameBox.innerHTML = html;
+		nameBox.innerHTML = names();
 		workBox.innerHTML = '';
 	}
 	function setWork(key, work, entry) {
@@ -1652,7 +1653,7 @@
 			outline([x0 + c * cw, yx, cw, 24], C.navy, 2);
 		}
 		line([20, H - FOOT], [W - 20, H - FOOT], C.ink, 1, 0.8);
-		setNames(`lookup${cur},${W},${H}`, nameAt(`left:${x0}px;top:${y0 - 21}px`, 'E', `${NV} × ${D}, a row a word`) + nameAt(`left:${hot}px;top:${y0 - 22}px`, R`\mathbf{1}_w`)
+		setNames(`lookup${cur},${W},${H}`, () => nameAt(`left:${x0}px;top:${y0 - 21}px`, 'E', `${NV} × ${D}, a row a word`) + nameAt(`left:${hot}px;top:${y0 - 22}px`, R`\mathbf{1}_w`)
 			+ nameAt(`right:${W - x0 + 9}px;top:${yx + 3}px`, `x_{${cur}}`, `1 × ${D}`));
 		setWork(u < 1 ? 'index' : now, u < 1 ? () => `w_{${cur}} = ${id}` : w.entries[now].work, w.entries[now]);
 	}
@@ -1744,11 +1745,11 @@
 		}
 		line([20, H - FOOT], [W - 20, H - FOOT], C.ink, 1, 0.8);
 
-		setNames([cur, step, W, H].join(), w.mats.map(m => {
+		setNames([cur, step, W, H].join(), () => w.mats.map(m => {
 			const x = X(m.x), y = Y(m.y);
 			if (m.beside) return nameAt(`right:${W - x + 7}px;top:${m.colNames ? y - 20 : y + m.down * ch / 2 - 9}px`, m.name);
 			if (m.under) return nameAt(`left:${x}px;top:${y + ch + 4}px`, m.name);
-			return nameAt(`left:${m.onEnd ? x - 3 : x}px;top:${y - (m.colNames ? 33 : 21)}px`, m.name, m.onEnd || m.h * m.w === 1 ? '' : m.size || `${m.h} × ${m.w}`);
+			return nameAt(`left:${m.onEnd ? x - 3 : x}px;top:${y - (m.colNames ? 33 : 21)}px`, m.name, m.onEnd || m.h * m.w === 1 ? '' : `${m.h} × ${m.w}`);
 		}).join(''));
 		if (working.length) { // the largest of the entries being made
 			const e = working.reduce((most, q) => Math.abs(q.m.rows[q.r][q.c]) > Math.abs(most.m.rows[most.r][most.c]) ? q : most);
@@ -1849,7 +1850,12 @@
 			+ `</table><h4>The model</h4>${c.pre.map(prerequisite).join('')}`;
 	}
 	// an equation too wide for the page is set smaller, to fit; one inside a fold, once that opens
-	const fitMaths = from => $$('.toy-mx', from).forEach(e => { if (e.scrollWidth > e.clientWidth) e.style.fontSize = `${0.96 * e.clientWidth / e.scrollWidth}em`; });
+	function fitMaths(from) {
+		const all = $$('.toy-mx', from);
+		all.forEach(e => { e.style.fontSize = ''; });
+		const room = all.map(e => e.clientWidth / e.scrollWidth);
+		all.forEach((e, i) => { if (room[i] < 1) e.style.fontSize = `${0.96 * room[i]}em`; });
+	}
 	page.addEventListener('toggle', e => { if (e.target.open) fitMaths(e.target); }, true);
 	function explain(s) {
 		const moved = s !== shown;
@@ -1857,13 +1863,17 @@
 		setMacros();
 		// the same step in another token or size keeps its place and its open folds
 		const open = $$('details[open]', page).map(d => d.dataset.id);
+		const focused = page.contains(document.activeElement) && document.activeElement;
 		page.innerHTML = s === SETUP ? setupPage() : stepPage(s);
 		if (moved) side.scrollTop = 0;
 		else $$('details', page).forEach(d => { d.open = open.includes(d.dataset.id); });
+		// the button pressed went with the old page: the focus goes to the same size's, or else back to the pass
+		if (focused) ($(`[data-size="${focused.dataset.size}"]`, page) ?? scroller).focus({ preventScroll: true });
 		fitMaths(page);
 		follow();
 		$$('[data-step]', map).forEach(b => {
 			b.classList.toggle('on', +b.dataset.step === s);
+			b.setAttribute('aria-current', +b.dataset.step === s ? 'step' : 'false');
 			b.classList.toggle('done', +b.dataset.step < s);
 		});
 		place.textContent = s === SETUP ? 'setup' : `step ${s + 1} of ${NST} · ${WORDS[cur]}`;
@@ -1955,7 +1965,7 @@
 			for (let v = 1; v <= reach; v++) [v, -v].forEach(q => {
 				this.path([X(q), oy - 2.5, X(q), oy + 2.5], C.faint);
 				this.path([ox - 2.5, Y(q), ox + 2.5, Y(q)], C.faint);
-				this.text(fmt(q, 0), X(q), oy + 10, C.dim, { size: 9 });
+				this.text(fmt(q, 0), X(q), oy + 10, C.mute, { size: 9 });
 			});
 			this.text(`entry ${i}`, ox + wide + 5, oy, C.mute, { align: 'left', style: 'italic' });
 			this.text(`entry ${i + 1}`, ox, oy - half - 7, C.mute, { style: 'italic' });
@@ -2014,7 +2024,7 @@
 			const all = products(w).flatMap(tips), keys = tips(e.m), ox = pic.w / 2, oy = pic.h - 20;
 			const S = Math.min((ox - 34) / Math.max(1, ...all.map(q => Math.abs(q[0]))), (oy - 20) / Math.max(...all.map(q => q[1]))), reach = (ox - 24) / S, R0 = Math.min(oy - 18, ox - 30);
 			pic.path(arcOf(ox, oy, R0, 0, Math.PI), SOFT);
-			[30, 60, 90, 120, 150].forEach(d => { const a = d * Math.PI / 180; pic.text(`${d}°`, ox + (R0 + 10) * Math.cos(a), oy - (R0 + 9) * Math.sin(a), C.dim, { size: 9 }); });
+			[30, 60, 90, 120, 150].forEach(d => { const a = d * Math.PI / 180; pic.text(`${d}°`, ox + (R0 + 10) * Math.cos(a), oy - (R0 + 9) * Math.sin(a), C.mute, { size: 9 }); });
 			pic.arrow([ox - reach * S, oy, ox + reach * S, oy], C.ink, 1);
 			pic.ticks(-reach, reach, oy, v => ox + v * S, reach > 6 ? 2 : 1);
 			pic.symbol(`q′^{(${products(w).indexOf(e.m)})}_${cur}`, pic.w - 2, oy - 13, C.ink, 'right');
@@ -2088,20 +2098,20 @@
 		},
 		// an expert's three gates on SiLU's curve, then the one worked and its value as the sides of a rectangle
 		swiglu(pic, w, e) {
-			const [g, sg, u] = w.mats.slice(w.mats.indexOf(e.m) > 3 ? 4 : 0).map(m => m.rows[0]), c = e.c, REACH = 2.6;
+			const [g, sg, u] = w.mats.slice(w.mats.indexOf(e.m) > 3 ? 4 : 0).map(m => m.rows[0]), c = e.c, REACH = 2.6, top = Math.max(REACH, ...g);
 			const S = Math.min(pic.w * 0.095, (pic.h - 40) / 3.5), ox = pic.w * 0.27, bx = pic.w * 0.76, oy = pic.h / 2 + REACH * S * 0.6;
 			pic.path([ox - REACH * S, oy, ox + REACH * S, oy], C.faint);
 			pic.path([ox, oy - REACH * S, ox, oy + 0.6 * S], C.faint);
 			pic.ticks(-2, 2, oy, v => ox + v * S, 2);
-			pic.path(range(49).flatMap(i => { const v = REACH * (i / 24 - 1); return [ox + v * S, oy - silu(v) * S]; }), C.gold, 1.6);
-			pic.symbol('SiLU(g)', ox, oy - REACH * S - 12, OCHRE, 'center');
+			pic.path(range(49).flatMap(i => { const v = -REACH + (REACH + top) * i / 48; return [ox + v * S, oy - silu(v) * S]; }), C.gold, 1.6);
+			pic.symbol('SiLU(g)', ox, oy - top * S - 12, OCHRE, 'center');
 			pic.drop([ox + g[c] * S, oy, ox + g[c] * S, oy - sg[c] * S]);
 			g.forEach((v, j) => pic.dot(ox + v * S, oy - sg[j] * S, j === c ? 4.5 : 3, j === c ? C.navy : C.dim));
 			const x = bx + u[c] * S * 0.8, y = oy - sg[c] * S;
 			pic.path([bx - 2.2 * S, oy, bx + 2.2 * S, oy], C.faint);
 			pic.path([bx, oy - 2.2 * S, bx, oy + S], C.faint);
 			pic.area([bx, oy, x, oy, x, y, bx, y], sg[c] * u[c] < 0 ? 'rgba(200,70,65,0.4)' : 'rgba(74,75,158,0.4)', C.navy);
-			pic.symbol('area = m', bx, oy - REACH * S - 12, C.navy, 'center');
+			pic.symbol('area = m', bx, oy - top * S - 12, C.navy, 'center');
 			pic.text(`u = ${fmt(u[c])}`, (bx + x) / 2, oy + (sg[c] < 0 ? -9 : 10), C.ink, { size: 11 });
 			pic.text(fmt(sg[c]), bx + (u[c] < 0 ? 5 : -5), (oy + y) / 2, C.ink, { size: 11, align: u[c] < 0 ? 'left' : 'right' });
 		},
@@ -2165,8 +2175,8 @@
 	// ---- scroll --------------------------------------------------------------------------
 	// The scroll lives inside the pane: a sticky stage over a spacer as long as the moves. Its stops are Setup and
 	// the steps. LONG[i] is how many STEPs of scroll the move into stop i takes, and MARK[i] where it ends. The cubes'
-	// moves are as long as their MOVE; the matrices' as long as their beats, with the last stop held for LEAD before
-	// them and the new one for REST after
+	// moves are as long as their MOVE; the matrices' as long as their beats for the last token, which has the most,
+	// with the last stop held for LEAD before them and the new one for REST after
 	const LEAD = 0.14, REST = 0.45;
 	let STEP = 400, ticking = false, LONG = [], MARK = [];
 	function layout() {
@@ -2178,13 +2188,16 @@
 		STEP = Math.max(160, Math.round(h * 0.6));
 		spacer.style.height = (MARK.at(-1) * STEP) + 'px';
 	}
-	// laid out again, with the token kept where it is in its pass
+	// laid out again, with the token kept where it is in its pass, and a glide under way aimed again
 	function relayout() {
 		const at = tau;
 		layout();
 		scroller.scrollTop = topOf(at);
 		readTau();
+		if (navTarget !== null) navTo(navTarget);
 	}
+	// minimised, or resized and not laid out again yet, the pane's scroll says nothing of the token
+	const unsettled = () => scroller.clientHeight + 'px' !== stage.style.height;
 	const readTau = () => {
 		const y = clamp(scroller.scrollTop / STEP, 0, MARK.at(-1)), i = MARK.findLastIndex(m => m <= y); // an overscroll can read below 0
 		tau = SETUP + (i < MARK.length - 1 ? i + (y - MARK[i]) / LONG[i + 1] : i);
@@ -2195,12 +2208,18 @@
 		const i = Math.floor(tau - SETUP), k = tau - SETUP - i, long = LONG[i + 1], gone = k && k * long;
 		return gone > LEAD ? [SETUP + i + 1, clamp((gone - LEAD) / (long - LEAD - REST))] : [SETUP + i, 1];
 	}
+	const atEnd = () => tau >= NST - 1.001;
 	const shareOf = tau => (tau - SETUP) / (NST - 1 - SETUP);
 	const scrollToTau = (t, smooth) => scroller.scrollTo({ top: topOf(t), behavior: smooth && !REDUCED ? 'smooth' : 'auto' });
 	scroller.addEventListener('scroll', () => {
 		if (ticking) return;
 		ticking = true;
-		requestAnimationFrame(() => { ticking = false; readTau(); draw(); });
+		requestAnimationFrame(() => {
+			ticking = false;
+			if (unsettled()) return;
+			readTau();
+			draw();
+		});
 	}, { passive: true });
 
 	// ---- controls ------------------------------------------------------------------------
@@ -2210,15 +2229,15 @@
 		cur = p;
 		lastStep = null;
 		sceneCache.clear();
-		$$('[data-tok]', tool).forEach(b => b.classList.toggle('on', +b.dataset.tok === p));
+		$$('[data-tok]', tool).forEach(b => exePress(b, +b.dataset.tok === p));
 		draw();
 	}
 	let playing = false, lastT = 0, holdT = 0, rafPlay = 0, speed = 1;
 	exeSpeed($('[data-in="speed"]', tool), speed, v => { speed = v; });
-	// the status bar: whether Run plays, Finished at the last token's last step, then the step and its words;
+	// the status bar: whether Run plays, Finished at the end of the last token's last step, then the step and its words;
 	// told again when the play starts or stops, and the transport greyed at the run's two ends
 	function tell() {
-		const stop = lastStep ?? SETUP, s = Math.max(0, stop), last = cur >= T - 1 && s >= NST - 1;
+		const stop = lastStep ?? SETUP, s = Math.max(0, stop), last = cur >= T - 1 && atEnd();
 		$('.left', status).textContent = `${exeState(playing, last)} · ${stop === SETUP ? 'setup' : `step ${s + 1} of ${NST} · ${COMP_OF[s].nav} · ${DATA.steps[s].title}`}`;
 		ends(cur === 0 && stop === SETUP, last);
 	}
@@ -2232,18 +2251,20 @@
 	function startPlay() {
 		stopGlide();
 		readTau();
-		if (tau >= NST - 1.001) scrollToTau(0, false);
+		if (atEnd()) scrollToTau(0, false);
 		playing = true;
 		lastT = performance.now();
 		holdT = 0;
+		let at = scroller.scrollTop; // with its fraction, which a slow speed needs and the pane may round off
 		exeRunning(playBtn, true);
 		tell();
 		const tick = now => {
-			if (!playing) return;
+			rafPlay = requestAnimationFrame(tick);
 			const dt = Math.min(64, now - lastT);
 			lastT = now;
+			if (unsettled()) return;
 			readTau();
-			if (tau >= NST - 1.001) {
+			if (atEnd()) {
 				holdT += dt;
 				if (holdT > 1800 / speed) {
 					if (cur >= T - 1) return stopPlay();
@@ -2252,9 +2273,10 @@
 					holdT = 0;
 				}
 			} else {
-				scroller.scrollTop += Math.max(1, STEP * dt * speed / (REDUCED ? 3200 : 2100));
+				if (Math.abs(scroller.scrollTop - at) > 1) at = scroller.scrollTop; // the next token, or another layout
+				at += STEP * dt * speed / (REDUCED ? 3200 : 2100);
+				scroller.scrollTop = at;
 			}
-			rafPlay = requestAnimationFrame(tick);
 		};
 		rafPlay = requestAnimationFrame(tick);
 	}
@@ -2282,7 +2304,7 @@
 		matrices = view === 'matrices';
 		[yaw, pitch] = TURNED;
 		root.classList.toggle('matrices', matrices);
-		$$('[data-view]', tool).forEach(b => b.classList.toggle('on', b.dataset.view === view));
+		$$('[data-view]', tool).forEach(b => exePress(b, b.dataset.view === view));
 		$$('[data-note][data-for]').forEach(n => { n.hidden = n.dataset.for !== view; });
 		relayout();
 		draw();
@@ -2293,7 +2315,7 @@
 		end() { setTok(T - 1); stopGlide(); scrollToTau(NST - 1, false); },
 		back() {
 			const base = navTarget ?? Math.ceil(tau - 0.02);
-			if (base === 0 && cur > 0) { setTok(cur - 1); stopGlide(); scrollToTau(NST - 1, false); }
+			if (base <= 0 && cur > 0) { setTok(cur - 1); stopGlide(); scrollToTau(NST - 1, false); }
 			else if (base > SETUP) navTo(base - 1);
 		},
 		next() {
@@ -2356,12 +2378,13 @@
 			if (!x) return `expert ${e}, neuron ${j}: not run for ${WORDS[cur]}`;
 			return `expert ${e}, ` + { g: `gate g, neuron ${j} = ${v} · SiLU ${fmt(x.sg[j], 3)}`, u: `value u, neuron ${j} = ${v}`, m: `neuron ${j}: SiLU(g) × u = ${v}` }[n.kind] + wait;
 		}
-		// named for the step its value comes from: mid-move a carried cube already holds the next step's
+		// named for the step its value comes from: mid-move a carried cube already holds the next step's, and an
+		// earlier token's were left by its whole pass
 		if (c.hollow) return `empty: the ${c.b === 'kd' ? 'key' : 'value'} head multi-head attention would keep for head ${c.h * GRP + 1}, ${tokName(c.t)}, ${c.i}`;
 		if (c.b in COPY) return `${c.b === 'kc' ? 'K′' : 'V'} copy[kv head ${c.h}, for head ${c.h * GRP + 1}, ${tokName(c.t)}, ${c.i}] = ${fmt(c.val, 3)} · not cached`;
-		const s = c.st, name = wallLabel(c.b, s)[0], who = tokName(c.t);
+		const s = c.t === cur ? c.st : NST - 1, name = wallLabel(c.b, s)[0], who = tokName(c.t);
 		const past = c.t < cur ? ' · from an earlier pass' : '';
-		const v = c.b === 'a' && !(s === ST.scores && c.t === cur) ? c.val.toFixed(3) : fmt(c.val, 3);
+		const v = c.b === 'a' && s !== ST.scores ? c.val.toFixed(3) : fmt(c.val, 3);
 		if (c.b === 'a') return `${name}[head ${c.h}, query ${who}, key ${tokName(c.i)}] = ${v}${past}`;
 		if (c.b === 'k' || c.b === 'v') return `${name}[kv head ${c.h}, for heads ${c.h * GRP} and ${c.h * GRP + 1}, ${who}, ${c.i}] = ${v}`;
 		if (c.b === 'q' || c.b === 'o') return `${name}[head ${c.h}, ${who}, ${c.i}] = ${v}${past}`;
@@ -2426,11 +2449,12 @@
 		started = true;
 		const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: KATEX + '.css', integrity: SRI.css, crossOrigin: 'anonymous' });
 		// the canvas draws in KaTeX's face too, and has to be told when it is there
-		css.onload = () => Promise.all(['', 'bold ', 'italic '].map(f => document.fonts.load(`${f}12px KaTeX_Main`))).then(draw);
+		css.onload = () => Promise.all(['', 'bold ', 'italic '].map(f => document.fonts.load(`${f}12px KaTeX_Main`))).then(() => { fitMaths(page); draw(); });
 		root.append(css);
 		const run = () => {
 			buildMap();
 			layout();
+			readTau();
 			fit();
 			setTok(cur);
 		};
@@ -2441,11 +2465,11 @@
 	const resized = new ResizeObserver(() => {
 		if (!scroller.clientHeight) return;
 		if (!started) start();
-		else if (W) { relayout(); fit(); draw(); }
+		else if (W) { relayout(); fit(); draw(); fitMaths(page); follow(); }
 	});
 	resized.observe(scroller);
-	// a new paper from System Properties: the cached scenes faded to the old one go
-	const repaper = () => { readPaper(); sceneCache.clear(); draw(); if (seen) paint(); };
+	// a new paper or text size from System Properties: the cached scenes faded to the old paper go
+	const repaper = () => { readPaper(); sceneCache.clear(); draw(); fitMaths(page); if (seen) paint(); };
 	document.addEventListener('settings:changed', repaper);
 	// a closed window lets go of everything, so it can be freed
 	document.addEventListener('content:swapped', function closed() {
