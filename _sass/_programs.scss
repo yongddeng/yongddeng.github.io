@@ -1577,11 +1577,21 @@ $grd-scale: 1.1;
 // frame; inside it the editor is VS Code's Dark+ as a debugger shows it, the
 // device's memory is charted through the run in its panel, and the render goes
 // as far as the renderer goes. ----
+$trn-scale: 0.95;
 .trn-win {
-	width: 1040px;
+	width: 988px;
 
 	.post_content {
-		height: 640px;
+		// the code to the end of train.py's line 29, no line cut across
+		height: min(589px, calc(100vh - 150px));
+	}
+	// drawn a little smaller, as the toy is, not by zoom, under which offsetX comes back short
+	.trn {
+		flex: none;
+		width: calc(100% / #{$trn-scale});
+		height: calc(100% / #{$trn-scale});
+		transform: scale($trn-scale);
+		transform-origin: 0 0;
 	}
 }
 .trn {
@@ -1705,9 +1715,9 @@ $grd-scale: 1.1;
 	// shaded as Dark+ shades the top stack frame
 	li {
 		display: grid;
-		grid-template-columns: 18px 26px 12px minmax(0, 1fr);
+		grid-template-columns: 15px 24px 10px minmax(0, 1fr);
 		margin: 0;
-		padding: 0 10px 0 0;
+		padding: 0 6px 0 0;
 	}
 	li[data-stop],
 	li.trn-switch {
@@ -2082,6 +2092,7 @@ $grd-scale: 1.1;
 }
 // a column's lines, as VS Code shows a hover
 .trn-mtip {
+	top: 4px;
 	min-width: 200px;
 	padding: 5px 8px 6px;
 	font: 11px/1.45 var(--ui);
@@ -2132,14 +2143,14 @@ $grd-scale: 1.1;
 // ---- the render: the machine on a dark stage, sunken as a pane ----
 .trn-view {
 	// the band the timeline floats in
-	--foot: 150px;
+	--foot: 128px;
 	position: relative;
 	flex: 1;
 	min-height: 0;
 	overflow: hidden;
 	// a still of the render as it opens, standing in while its shaders compile
 	// (_tools/poster.py)
-	background: #08090b url("/assets/img/device-poster.webp") center / contain no-repeat;
+	background: #08090b url("/assets/img/device-poster.webp") center / cover no-repeat;
 	cursor: grab;
 	touch-action: none;
 
@@ -2159,51 +2170,113 @@ $grd-scale: 1.1;
 	inset: 0;
 	pointer-events: none;
 }
+// the lines from the labels to their parts
+.trn-wires {
+	width: 100%;
+	height: 100%;
+}
 .trn-tag {
 	position: absolute;
-	transform: translate(-50%, calc(-100% - 10px - var(--rise, 0px)));
+	width: max-content;
+	max-width: 200px;
 	padding: 2px 7px 3px;
-	background: rgba(9, 11, 13, 0.78);
-	border: 1px solid rgba(232, 235, 231, 0.18);
+	background: rgba(15, 18, 22, 0.35);
+	border: 1px solid transparent;
 	border-radius: 2px;
-	color: #e8ebe7;
-	white-space: nowrap;
+	color: #c6cbc8;
 	font: 500 11.5px/1.25 main.$ui;
 
+	// how much of what it is
+	em {
+		margin-left: 7px;
+		color: #9fd0ff;
+		font-style: normal;
+		white-space: nowrap;
+	}
+	em:empty {
+		display: none;
+	}
+	// what it is, wrapped short so that the label stays off its part
 	span {
-		display: block;
+		display: none;
+		max-width: 120px;
 		color: #8e9792;
 		font: 10px/1.4 var(--mono);
+		text-wrap: balance;
 	}
-	&::after {
-		content: "";
-		position: absolute;
-		left: calc(50% + var(--shift, 0px));
-		top: 100%;
-		width: 1px;
-		height: calc(10px + var(--rise, 0px));
-		background: rgba(232, 235, 231, 0.18);
-	}
+	// a part the line works: numbered in the order the bytes pass, and what it is
 	&.lit {
+		// 308's own .lit is a column
+		display: block;
+		padding-left: 29px;
+		background: rgba(15, 18, 22, 0.72);
 		border-color: var(--role);
+		color: #e8ebe7;
 	}
-	&.lit::after {
+	&.lit span {
+		display: block;
+	}
+	&.lit::before {
+		content: attr(data-n);
+		position: absolute;
+		left: 7px;
+		top: 4px;
+		width: 15px;
+		height: 15px;
+		border-radius: 50%;
 		background: var(--role);
+		color: #0b0d10;
+		font: bold 10.5px/15px main.$ui;
+		text-align: center;
+	}
+	&.slow {
+		outline: 1px solid var(--role);
+	}
+	&.slow span::after {
+		content: "the slowest link";
+		display: block;
+		color: #ffd58a;
 	}
 }
-// along the render's foot, over the timeline: the line in play at the left,
-// the scales at the right, the line's panel, opened, narrower when they would
-// meet; a view too narrow for both puts the scales over the panel
+// what the memories hold, a colour a kind, over the render
+.trn .trn-legend {
+	position: absolute;
+	left: 10px;
+	top: 8px;
+	right: 170px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 12px;
+	color: #dfe3e0;
+	font: 11.5px/1.5 main.$ui;
+	pointer-events: none;
+
+	b {
+		font-weight: 600;
+	}
+	i {
+		display: inline-block;
+		width: 9px;
+		height: 9px;
+		margin-right: 5px;
+	}
+}
+// along the render's foot, over the timeline: the line in play at the left, its
+// name cut short where the two would meet, and the scales at the right, over the
+// line's panel once it is open
 .trn-over {
 	position: absolute;
 	left: 8px;
 	right: 8px;
 	bottom: calc(var(--foot) + 8px);
 	display: flex;
-	flex-wrap: wrap-reverse;
 	align-items: flex-end;
 	gap: 8px;
 	pointer-events: none;
+
+	&:has(.open) {
+		flex-wrap: wrap-reverse;
+	}
 
 	> * {
 		pointer-events: auto;
@@ -2217,7 +2290,7 @@ $grd-scale: 1.1;
 
 	button {
 		height: 20px;
-		padding: 0 7px;
+		padding: 0 5px;
 		background: rgba(9, 11, 13, 0.72);
 		border: 1px solid rgba(232, 235, 231, 0.18);
 		border-radius: 2px;
@@ -2236,7 +2309,7 @@ $grd-scale: 1.1;
 // when the GPU works, and what the line does
 .trn-hud {
 	box-sizing: border-box;
-	min-width: 190px;
+	min-width: 0;
 	max-width: 300px;
 	padding: 7px 9px 8px;
 	background: rgba(9, 11, 13, 0.8);
@@ -2266,7 +2339,6 @@ $grd-scale: 1.1;
 	span {
 		flex: none;
 		margin-left: auto;
-		padding-left: 10px;
 		font: 11px var(--mono);
 		white-space: nowrap;
 	}
@@ -2301,11 +2373,19 @@ $grd-scale: 1.1;
 .trn-why {
 	display: none;
 }
+// explained, along the foot in two columns, one height for every line, so that
+// the render over it stays put
 .trn-hud.open {
-	flex: 1 1 190px;
+	flex: 1 0 100%;
+	max-width: none;
+	height: 170px;
+	overflow-y: auto;
 
 	.trn-why {
 		display: block;
+		columns: 2;
+		column-gap: 28px;
+		column-rule: 1px solid rgba(232, 235, 231, 0.14);
 	}
 }
 // the meters only while the GPU works
@@ -2324,6 +2404,7 @@ $grd-scale: 1.1;
 	align-items: center;
 	gap: 8px;
 	margin-top: 3px;
+	break-inside: avoid;
 
 	span {
 		color: #8e9792;
@@ -2346,15 +2427,13 @@ $grd-scale: 1.1;
 	}
 }
 .trn .trn-note {
-	margin-top: 5px;
-	padding-top: 5px;
-	border-top: 1px solid rgba(232, 235, 231, 0.14);
+	margin-top: 4px;
 	color: #b9c0bc;
 }
 .trn .trn-hint {
 	position: absolute;
-	left: 10px;
-	top: 10px;
+	right: 10px;
+	top: 8px;
 	color: rgba(232, 235, 231, 0.4);
 	pointer-events: none;
 }

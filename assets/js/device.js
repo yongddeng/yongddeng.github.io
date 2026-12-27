@@ -104,7 +104,7 @@
 	root.dataset.ready = '1';
 	const $ = sel => root.querySelector(sel), $$ = sel => [...root.querySelectorAll(sel)];
 	const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-	const view = $('.trn-view'), canvas = $('.trn-gl');
+	const view = $('.trn-view'), canvas = $('.trn-gl'), hudPanel = $('.trn-hud');
 
 	// ---- the stage ----
 	let renderer;
@@ -116,14 +116,13 @@
 	}
 	renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 	renderer.toneMapping = THREE.ACESFilmicToneMapping;
-	renderer.toneMappingExposure = 0.8;
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 	// drawn again only as the camera or the line changes, the frame says when:
 	// nothing else moves what casts a shadow
 	renderer.shadowMap.autoUpdate = false;
 	const scene = new THREE.Scene();
-	scene.background = new THREE.Color('#08090b');
+	scene.background = new THREE.Color('#23272d');
 	const pmrem = new THREE.PMREMGenerator(renderer);
 	scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 	const camera = new THREE.PerspectiveCamera(30, 1, 0.001, 10);
@@ -144,14 +143,20 @@
 	root.style.setProperty('--lit-tc', ROLE['Tensor cores']);
 	root.style.setProperty('--lit-hbm', ROLE.HBM);
 
-	// ---- where things are, in metres: the board's top at y = 0 ----
-	const BOARD = { w: 0.62, d: 0.44 };
-	const CPU = new THREE.Vector3(-0.17, 0, 0);
-	const MODS = [new THREE.Vector3(0.13, 0, -0.1), new THREE.Vector3(0.13, 0, 0.1)];
-	const PKG = MODS.map(m => new THREE.Vector3(m.x - 0.015, 0, m.z));
-	const SWITCH = new THREE.Vector3(0.262, 0, 0);
-	const SSD = new THREE.Vector3(0.03, 0, 0.183); // a 2.5-inch U.3 drive along x, its connector at the left end
-	const PSW = new THREE.Vector3(-0.04, 0, 0.13); // the PCIe switch
+	// ---- where things are, in metres: the boards' tops at y = 0. Two boards, as a DGX has them, the host's and the
+	// GPUs', with a gap between them that only PCIe crosses; each named on its silkscreen at label ----
+	const HOST_BOARD = { x: -0.1325, z: 0.05, w: 0.345, d: 0.365, name: 'HOST', label: [-0.297, -0.1125],
+		mask: '#0d3524', plane: '#10402b', trace: '#174f37',
+		finish: { roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.32, envMapIntensity: 0.2 } };
+	const GPU_BOARD = { x: 0.1975, z: 0, w: 0.275, d: 0.34, name: 'GPU BOARD', label: [0.068, -0.036],
+		mask: '#10141c', plane: '#141a25', trace: '#2a3850',
+		finish: { roughness: 0.7, clearcoat: 0.1, clearcoatRoughness: 0.5, envMapIntensity: 0.1 } };
+	const CPU = new THREE.Vector3(-0.17, 0, -0.04);
+	const MODS = [new THREE.Vector3(0.167, 0, -0.088), new THREE.Vector3(0.167, 0, 0.088)];
+	const PKG = MODS; // the package at the middle of its module
+	const SWITCH = new THREE.Vector3(0.287, 0, 0);
+	const SSD = new THREE.Vector3(-0.026, 0, 0.183); // a 2.5-inch U.3 drive along x, its connector at the left end
+	const PSW = new THREE.Vector3(-0.1, 0, 0.13); // the PCIe switch
 	const Y = { mod: 0.0061, sub: 0.0077, int: 0.0081, die: 0.0089 };
 	const DIE = { w: 0.026, d: 0.031 }; // 806 mm², GH100's 814 near enough
 	const HBM = { w: 0.0105, d: 0.0099, x: 0.01945, z: [-0.0105, 0, 0.0105] };
@@ -181,12 +186,13 @@
 
 	// the buses on the board, as polylines in x and z
 	const BUS = {
-		cpuSw: [[CPU.x + 0.01, 0.03], [CPU.x + 0.01, 0.13], [PSW.x - 0.017, 0.13]],
+		cpuSw: [[CPU.x + 0.01, -0.01], [CPU.x + 0.01, 0.13], [PSW.x - 0.017, 0.13]],
 		swSsd: [[PSW.x, 0.147], [PSW.x, SSD.z], [SSD.x - 0.058, SSD.z]],
-		swGpu0: [[PSW.x + 0.017, 0.122], [0.02, 0.122], [0.02, -0.06], [0.04, -0.1], [0.06, -0.1]],
-		swGpu1: [[PSW.x + 0.017, 0.14], [0.022, 0.14], [0.048, 0.114], [0.048, 0.1], [0.06, 0.1]],
-		nvlink: [[0.2, -0.1], [0.236, -0.1], [SWITCH.x, -0.074], [SWITCH.x, -0.022]],
-		nvlink2: [[SWITCH.x, 0.022], [SWITCH.x, 0.074], [0.236, 0.1], [0.2, 0.1]],
+		swGpu0: [[PSW.x + 0.017, 0.122], [-0.005, 0.122], [-0.005, -0.08], [0.003, -0.088], [0.119, -0.088]],
+		swGpu1: [[PSW.x + 0.017, 0.136], [0.004, 0.136], [0.024, 0.116], [0.024, 0.096], [0.032, 0.088],
+			[0.119, 0.088]],
+		nvlink: [[0.215, -0.088], [0.261, -0.088], [SWITCH.x, -0.062], [SWITCH.x, -0.022]],
+		nvlink2: [[SWITCH.x, 0.022], [SWITCH.x, 0.062], [0.261, 0.088], [0.215, 0.088]],
 	};
 
 	// ---- the textures, drawn on canvases ----
@@ -215,22 +221,20 @@
 			cx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
 		}
 	}
-	// the board under its solder mask: buses in 45° runs, vias, the planes,
-	// and the silkscreen
-	const PCB = texture(2480, Math.round(2480 * BOARD.d / BOARD.w), (cx, W, Hh) => {
-		const X = x => (x / BOARD.w + 0.5) * W, Z = z => (z / BOARD.d + 0.5) * Hh, S = m => m / BOARD.w * W;
-		cx.fillStyle = '#0d3524';
+	// a board under its solder mask: buses in 45° runs, vias, the planes, and the silkscreen
+	const pcb = B => texture(1500, Math.round(1500 * B.d / B.w), (cx, W, Hh) => {
+		const X = x => ((x - B.x) / B.w + 0.5) * W, Z = z => ((z - B.z) / B.d + 0.5) * Hh, S = m => m / B.w * W;
+		cx.fillStyle = B.mask;
 		cx.fillRect(0, 0, W, Hh);
 		// copper planes a shade lighter under the mask
-		cx.fillStyle = '#10402b';
-		for (const [x, z, w, d] of [[-0.29, -0.2, 0.2, 0.08], [0.02, -0.21, 0.27, 0.05],
-			[0.02, 0.16, 0.27, 0.05], [-0.06, -0.05, 0.05, 0.1]]) {
+		cx.fillStyle = B.plane;
+		for (const [x, z, w, d] of [[0.12, -0.03, 0.2, 0.06], [-0.06, -0.05, 0.04, 0.12]]) {
 			cx.fillRect(X(x), Z(z), S(w), S(d));
 		}
 		grain(cx, W, Hh, 26000, 'rgba(80,150,110,0.05)', 'rgba(0,0,0,0.08)');
 		cx.lineCap = 'round';
 		cx.lineJoin = 'round';
-		const run = (pts, colour = '#174f37', width = 2.2) => {
+		const run = (pts, colour = B.trace, width = 2.6) => {
 			cx.strokeStyle = colour;
 			cx.lineWidth = width;
 			cx.beginPath();
@@ -242,8 +246,8 @@
 		for (const side of [-1, 1]) for (let s = 0; s < 4; s++) {
 			const sx = CPU.x + side * (0.062 + s * 0.0105);
 			for (let k = 0; k < 14; k++) {
-				const z = -0.06 + k * 0.0092, x0 = CPU.x + side * 0.04;
-				run([[x0, z * 0.4], [x0 + side * 0.008, z * 0.4], [sx - side * 0.004, z], [sx, z]]);
+				const dz = -0.06 + k * 0.0092, z = CPU.z + dz, z0 = CPU.z + dz * 0.4, x0 = CPU.x + side * 0.04;
+				run([[x0, z0], [x0 + side * 0.008, z0], [sx - side * 0.004, z], [sx, z]]);
 			}
 		}
 		// buses, a bundle of traces each
@@ -262,19 +266,20 @@
 		bundle(BUS.nvlink, 30, 0.001);
 		bundle(BUS.nvlink2, 30, 0.001);
 		// short meanders and stubs in the free board
-		for (let i = 0; i < 260; i++) {
-			const x = -0.3 + rand() * 0.6, z = -0.21 + rand() * 0.42, L = 0.008 + rand() * 0.03, up = rand() < 0.5;
+		for (let i = 0; i < 130; i++) {
+			const x = B.x + (rand() - 0.5) * B.w, z = B.z + (rand() - 0.5) * B.d, L = 0.008 + rand() * 0.03,
+				up = rand() < 0.5;
 			run(up ? [[x, z], [x + L, z], [x + L + 0.004, z + 0.004]]
-					: [[x, z], [x, z + L], [x + 0.004, z + L + 0.004]], '#13462f', 1.6);
+					: [[x, z], [x, z + L], [x + 0.004, z + L + 0.004]], B.plane, 1.8);
 		}
 		// vias
-		for (let i = 0; i < 2600; i++) {
+		for (let i = 0; i < 1300; i++) {
 			const x = rand() * W, z = rand() * Hh, r = 1.6 + rand() * 1.4;
-			cx.fillStyle = '#0a2a1c';
+			cx.fillStyle = 'rgba(0, 0, 0, 0.35)';
 			cx.beginPath();
 			cx.arc(x, z, r + 1.2, 0, 7);
 			cx.fill();
-			cx.fillStyle = '#1d5a40';
+			cx.fillStyle = B.trace;
 			cx.beginPath();
 			cx.arc(x, z, r * 0.55, 0, 7);
 			cx.fill();
@@ -289,18 +294,28 @@
 			cx.fillText(text, X(x - w / 2), Z(z - d / 2) - 8);
 		};
 		mark(CPU.x, CPU.z, 0.094, 0.074, 'U1  CPU0');
-		MODS.forEach((m, g) => mark(m.x, m.z, 0.146, 0.101, 'J' + (20 + g) + '  GPU' + g));
+		MODS.forEach((m, g) => mark(m.x, m.z, 0.101, 0.146, 'J' + (20 + g) + '  GPU' + g));
 		mark(SWITCH.x, SWITCH.z, 0.044, 0.044, 'U40 NVSW');
 		mark(SSD.x - 0.004, SSD.z, 0.112, 0.078, 'J9 U.3');
 		mark(PSW.x, PSW.z, 0.04, 0.04, 'U30 PCIe SW');
+		cx.fillText('IN DRAM', X(-0.292), Z(0.0855));
+		// the board's name, along the edge nearest as it opens
+		cx.save();
+		cx.font = '700 58px Arial, sans-serif';
+		cx.translate(X(B.label[0]), Z(B.label[1]));
+		cx.rotate(Math.PI / 2);
+		cx.fillText(B.name, 0, 0);
+		cx.restore();
 		cx.font = '600 15px Arial, sans-serif';
 		for (const side of [-1, 1]) {
 			for (let s = 0; s < 4; s++) {
 				cx.fillText('DIMM ' + 'ABCDEFGH'[(side > 0 ? 4 : 0) + s] + '1',
-					X(CPU.x + side * (0.062 + s * 0.0105)) - 22, Z(0.082));
+					X(CPU.x + side * (0.062 + s * 0.0105)) - 22, Z(CPU.z + 0.082));
 			}
 		}
-		for (let i = 0; i < 14; i++) cx.fillText('C' + (300 + i * 7), X(-0.29 + rand() * 0.55), Z(-0.2 + rand() * 0.4));
+		for (let i = 0; i < 14; i++) {
+			cx.fillText('C' + (300 + i * 7), X(B.x + (rand() - 0.5) * B.w * 0.9), Z(B.z + (rand() - 0.5) * B.d * 0.9));
+		}
 	});
 	// silicon as a die shot shows it: PHYs down the sides, I/O top and foot,
 	// L2's SRAM across the middle, and the GPCs' SMs, each four partitions over
@@ -391,9 +406,11 @@
 	// ---- materials ----
 	const std = o => new THREE.MeshStandardMaterial(o), phys = o => new THREE.MeshPhysicalMaterial(o);
 	const MAT = {
-		mask: phys({ map: PCB, roughness: 0.5, clearcoat: 0.35, clearcoatRoughness: 0.32, envMapIntensity: 0.2 }),
 		edge: std({ color: '#0a1f15', roughness: 0.8 }),
-		modMask: phys({ color: '#123a2a', roughness: 0.5, clearcoat: 0.6, clearcoatRoughness: 0.3 }),
+		module: phys({ color: '#0d0e10', roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.35 }),
+		stage: std({ color: '#55564f', roughness: 0.6, metalness: 0.25 }),
+		bezel: std({ color: '#7f8078', roughness: 0.75, metalness: 0.2 }),
+		lid: std({ color: '#b9a37c', metalness: 0.75, roughness: 0.42 }),
 		epoxy: std({ color: '#141519', roughness: 0.5 }),
 		plastic: std({ color: '#1e2024', roughness: 0.62 }),
 		gold: std({ color: '#d8ab4e', metalness: 1, roughness: 0.24 }),
@@ -402,8 +419,9 @@
 		alu: std({ color: '#cdd1d7', metalness: 1, roughness: 0.45 }),
 		substrate: phys({ color: '#2a3329', roughness: 0.46, clearcoat: 0.5, clearcoatRoughness: 0.3 }),
 		interposer: phys({ color: '#3d4049', metalness: 0.55, roughness: 0.26 }),
+		// so little of the studio's lamps, as their glare whitened an SM up close
 		die: phys({ map: DIE_TEX, metalness: 0.45, roughness: 0.16, clearcoat: 0.5, clearcoatRoughness: 0.08,
-			iridescence: 0.85, iridescenceIOR: 1.7, iridescenceThicknessRange: [180, 560] }),
+			envMapIntensity: 0.06, iridescence: 0.85, iridescenceIOR: 1.7, iridescenceThicknessRange: [180, 560] }),
 		dieSide: std({ color: '#2b2d34', metalness: 0.5, roughness: 0.35 }),
 		hbmTop: phys({ color: '#4a4d58', metalness: 0.6, roughness: 0.2, iridescence: 0.5,
 			iridescenceIOR: 1.6, emissive: ROLE.HBM, emissiveIntensity: 0 }),
@@ -435,6 +453,14 @@
 		(o.to || scene).add(m);
 		return m;
 	}
+	// silicon: one material on top, another round its sides, in three draws rather than a box's six
+	function chip(w, h, d, side, top, x, y, z) {
+		const { geometry } = box(w, h, d, [side, top], x, y, z);
+		geometry.clearGroups();
+		geometry.addGroup(0, 12, 0);
+		geometry.addGroup(12, 6, 1);
+		geometry.addGroup(18, 18, 0);
+	}
 	function many(geo, mat, places, o = {}) {
 		const m = new THREE.InstancedMesh(geo, mat, places.length), q = new THREE.Matrix4(),
 			r = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
@@ -446,17 +472,20 @@
 		return m;
 	}
 
-	// ---- the server board ----
-	{
-		const top = new THREE.Mesh(new THREE.PlaneGeometry(BOARD.w, BOARD.d), MAT.mask);
+	// ---- the two boards, their mounting holes plated, and a PCIe ribbon over the gap to each GPU ----
+	for (const B of [HOST_BOARD, GPU_BOARD]) {
+		const top = new THREE.Mesh(new THREE.PlaneGeometry(B.w, B.d), phys({ map: pcb(B), ...B.finish }));
 		top.rotation.x = -Math.PI / 2;
+		top.position.set(B.x, 0, B.z);
 		top.receiveShadow = true;
 		scene.add(top);
-		box(BOARD.w, 0.0016, BOARD.d, MAT.edge, 0, -0.00162, 0, { cast: false });
-		// mounting holes, plated
-		many(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0002, 24), MAT.gold,
-			[[-0.3, 0.0001, -0.21], [0.3, 0.0001, -0.21], [-0.3, 0.0001, 0.21],
-				[0.3, 0.0001, 0.21], [0, 0.0001, -0.21], [0, 0.0001, 0.21]], { cast: false });
+		box(B.w, 0.004, B.d, MAT.edge, B.x, -0.00402, B.z);
+		many(new THREE.CylinderGeometry(0.0032, 0.0032, 0.0002, 24), MAT.gold, [-1, 1].flatMap(s =>
+			[-1, 1].map(q => [B.x + s * (B.w / 2 - 0.01), 0.0001, B.z + q * (B.d / 2 - 0.01)])), { cast: false });
+	}
+	for (const m of MODS) {
+		box(0.05, 0.0016, 0.022, MAT.epoxy, 0.055, -0.0016, m.z);
+		for (const x of [0.034, 0.076]) box(0.008, 0.005, 0.026, MAT.plastic, x, 0, m.z);
 	}
 	// the CPU: socket, package, lid, retention frame, and its power stages
 	box(0.094, 0.003, 0.074, MAT.plastic, CPU.x, 0, CPU.z);
@@ -507,7 +536,7 @@
 	box(0.034, 0.002, 0.034, MAT.copper, SWITCH.x, 0.0024, SWITCH.z);
 	many(new THREE.BoxGeometry(0.0006, 0.018, 0.034), MAT.alu,
 		[...Array(14)].map((_, i) => [SWITCH.x - 0.0156 + i * 0.0024, 0.0134, SWITCH.z]));
-	// a dark floor under the board, to cast onto
+	// a dark floor under the boards, to cast onto
 	{
 		const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8),
 			std({ color: '#060708', roughness: 0.95, envMapIntensity: 0.1 }));
@@ -516,14 +545,13 @@
 		floor.receiveShadow = true;
 		scene.add(floor);
 	}
-	// small parts strewn as a board has them
+	// small parts strewn over the host's board, where nothing else stands
 	{
 		const caps = [];
-		for (let i = 0; i < 420; i++) {
-			const x = -0.3 + rand() * 0.6, z = -0.21 + rand() * 0.42;
+		for (let i = 0; i < 200; i++) {
+			const x = -0.3 + rand() * 0.33, z = -0.125 + rand() * 0.35;
 			if (Math.abs(x - CPU.x) < 0.11 && Math.abs(z - CPU.z) < 0.08) continue;
-			if (x > 0.05 && x < 0.21 && Math.abs(Math.abs(z) - 0.1) < 0.055) continue;
-			if (Math.abs(x - SWITCH.x) < 0.03 && Math.abs(z) < 0.03) continue;
+			if (x < -0.17 && z > 0.05) continue;
 			if (Math.abs(x - PSW.x) < 0.03 && Math.abs(z - PSW.z) < 0.03) continue;
 			if (Math.abs(x - SSD.x + 0.004) < 0.06 && Math.abs(z - SSD.z) < 0.042) continue;
 			caps.push([x, 0.0003, z, rand() < 0.5 ? 0 : Math.PI / 2]);
@@ -531,46 +559,58 @@
 		many(new THREE.BoxGeometry(0.0016, 0.0008, 0.0008), MAT.cap, caps, { cast: false });
 	}
 
-	// ---- the modules: SXM5 boards on mezzanine connectors, the package
-	// toward one end, power stages along the other, and a heatsink that lifts
-	// away as the camera comes in ----
-	const sinks = [];
-	MODS.forEach((m, g) => {
-		for (const s of [-1, 1]) box(0.06, 0.0045, 0.012, MAT.plastic, m.x + s * 0.03, 0, m.z + 0.03);
-		box(0.14, 0.0016, 0.095, MAT.modMask, m.x, Y.mod - 0.0016, m.z);
-		many(new RoundedBoxGeometry(0.0065, 0.0045, 0.0065, 2, 0.0006), MAT.inductor,
-			[...Array(7)].map((_, i) => [m.x + 0.05, Y.mod + 0.00225, m.z - 0.039 + i * 0.013]));
-		many(new THREE.BoxGeometry(0.0016, 0.0008, 0.0008), MAT.cap,
-			[...Array(60)].map((_, i) => [m.x + 0.034 + (i % 4) * 0.0035, Y.mod + 0.0004,
-					m.z - 0.04 + Math.floor(i / 4) * 0.0055]), { cast: false });
-		const p = PKG[g];
-		box(0.068, 0.0016, 0.056, MAT.substrate, p.x, Y.mod, p.z);
-		// the substrate's capacitors in rings about the interposer
-		const caps = [];
-		for (let i = 0; i < 46; i++) {
-			for (const s of [-1, 1]) caps.push([p.x - 0.03 + i * 0.0013, Y.sub + 0.0003, p.z + s * 0.0245]);
+	// ---- the modules, as an SXM5 board is: black, on mezzanine connectors, the package framed at its middle, power
+	// stages at both ends and copper round the screw holes; over it a heatsink, its lid named, that lifts away as the
+	// camera comes in ----
+	const LID = texture(512, 128, (cx, W, Hh) => {
+		cx.fillStyle = '#2a2419';
+		cx.font = '700 104px Arial, sans-serif';
+		cx.textAlign = 'center';
+		cx.fillText('H100', W / 2, Hh * 0.82);
+	});
+	const lidName = new THREE.MeshBasicMaterial({ map: LID, transparent: true, polygonOffset: true,
+		polygonOffsetFactor: -3 });
+	const SIDES = [-1, 1];
+	const sinks = MODS.map((m, g) => {
+		for (const s of SIDES) box(0.05, 0.0045, 0.012, MAT.plastic, m.x, 0, m.z + s * 0.05);
+		box(0.095, 0.0016, 0.14, MAT.module, m.x, Y.mod - 0.0016, m.z);
+		many(new RoundedBoxGeometry(0.0092, 0.005, 0.0092, 2, 0.0008), MAT.stage, [-0.062, -0.049, 0.049, 0.062]
+			.flatMap(z => [...Array(7)].map((_, i) => [m.x - 0.033 + i * 0.011, Y.mod + 0.0025, m.z + z])));
+		many(new RoundedBoxGeometry(0.0055, 0.0045, 0.008, 2, 0.0006), MAT.stage, SIDES
+			.flatMap(s => [-0.022, -0.012, 0.012, 0.022].map(z => [m.x + s * 0.042, Y.mod + 0.0022, m.z + z])));
+		const holes = SIDES.flatMap(s => [-0.039, -0.031, 0.031, 0.039]
+			.map(z => [m.x + s * 0.0425, Y.mod + 0.0002, m.z + z]));
+		many(new THREE.CylinderGeometry(0.0038, 0.0038, 0.0003, 28), MAT.copper, holes);
+		many(new THREE.CylinderGeometry(0.0017, 0.0017, 0.0006, 20), MAT.module, holes);
+		many(new THREE.BoxGeometry(0.0016, 0.0008, 0.0008), MAT.cap, SIDES.flatMap(s => [...Array(36)].map((_, i) =>
+			[m.x - 0.03 + (i % 18) * 0.0035, Y.mod + 0.0004, m.z + s * (0.0385 + Math.floor(i / 18) * 0.0025)])),
+			{ cast: false });
+		box(0.068, 0.0016, 0.056, MAT.substrate, m.x, Y.mod, m.z);
+		for (const s of SIDES) {
+			box(0.068, 0.0012, 0.003, MAT.bezel, m.x, Y.sub, m.z + s * 0.0268);
+			box(0.003, 0.0012, 0.056, MAT.bezel, m.x + s * 0.0328, Y.sub, m.z);
 		}
-		for (let i = 0; i < 30; i++) {
-			for (const s of [-1, 1]) {
-				caps.push([p.x + s * 0.031, Y.sub + 0.0003, p.z - 0.019 + i * 0.0013, Math.PI / 2]);
-			}
-		}
-		many(new THREE.BoxGeometry(0.001, 0.0006, 0.0005), MAT.cap, caps, { cast: false });
-		box(0.054, 0.0004, 0.036, MAT.interposer, p.x, Y.sub, p.z);
-		box(DIE.w, Y.die - Y.int, DIE.d,
-			[MAT.dieSide, MAT.dieSide, MAT.die, MAT.dieSide, MAT.dieSide, MAT.dieSide], p.x, Y.int, p.z);
+		// the substrate's capacitors in a row either side of the interposer
+		many(new THREE.BoxGeometry(0.001, 0.0006, 0.0005), MAT.cap, SIDES.flatMap(s => [...Array(40)].map((_, i) =>
+			[m.x - 0.0254 + i * 0.0013, Y.sub + 0.0003, m.z + s * 0.0222])), { cast: false });
+		box(0.054, 0.0004, 0.036, MAT.interposer, m.x, Y.sub, m.z);
+		chip(DIE.w, Y.die - Y.int, DIE.d, MAT.dieSide, MAT.die, m.x, Y.int, m.z);
 		STACKS.forEach(([s, i], k) => {
 			const top = k === 5 ? MAT.hbmIdle : g ? MAT.hbmTop1 : MAT.hbmTop;
-			box(HBM.w, Y.die - Y.int, HBM.d, [MAT.hbmSide, MAT.hbmSide, top, MAT.hbmSide, MAT.hbmSide, MAT.hbmSide],
-				p.x + s * HBM.x, Y.int, p.z + HBM.z[i]);
+			chip(HBM.w, Y.die - Y.int, HBM.d, MAT.hbmSide, top, m.x + s * HBM.x, Y.int, m.z + HBM.z[i]);
 		});
-		// the heatsink: a copper vapour chamber, fins over it
+		// the heatsink: a copper vapour chamber, fins over it, and the lid
 		const sink = new THREE.Group();
-		box(0.13, 0.004, 0.09, MAT.copper, m.x, Y.die, m.z, { to: sink });
-		many(new THREE.BoxGeometry(0.0007, 0.046, 0.088), MAT.alu,
-			[...Array(44)].map((_, i) => [m.x - 0.0625 + i * 0.0029, Y.die + 0.004 + 0.023, m.z]), { to: sink });
+		box(0.088, 0.003, 0.13, MAT.copper, m.x, Y.die, m.z, { to: sink });
+		many(new THREE.BoxGeometry(0.0007, 0.042, 0.128), MAT.alu,
+			[...Array(30)].map((_, i) => [m.x - 0.0421 + i * 0.0029, Y.die + 0.024, m.z]), { to: sink });
+		box(0.09, 0.0018, 0.132, MAT.lid, m.x, Y.die + 0.045, m.z, { to: sink, round: 0.0008 });
+		const name = new THREE.Mesh(new THREE.PlaneGeometry(0.05, 0.0125).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2),
+			lidName);
+		name.position.set(m.x, Y.die + 0.0469, m.z);
+		sink.add(name);
 		scene.add(sink);
-		sinks.push(sink);
+		return sink;
 	});
 
 	// ---- one SM in relief over its place on the die: four partitions, each
@@ -618,6 +658,142 @@
 			smGlow.setColorAt(g * SMS.length + i, new THREE.Color(0, 0, 0));
 		}));
 		scene.add(smGlow);
+	}
+
+	// ---- what each memory holds after the line in play. From the server, a tray beside the memory, a cube a GiB in its
+	// kind's colour, column by column. Up close GPU 0's tray gives way to the memory opened: over each of its five
+	// stacks' base dies the eight DRAM dies stood apart, a die in four slabs, 160 of half a GiB. Every stack takes a
+	// like share of what is stored, as the interleaving gives it, so that the five fill together ----
+	const GIB = 2 ** 30, CELL = 0.0078, TRAY = 0.0014, SLABS = 160, BARE = '#39404e';
+	let spread = 0; // how far the stacks stand open, 0 to 1
+	const AT = new THREE.Vector3(), SIZE = new THREE.Vector3();
+	// a pile of cubes, or of slabs, each put in its place at its size, k of a whole one
+	function pile(n, put) {
+		const mesh = new THREE.InstancedMesh(new RoundedBoxGeometry(1, 1, 1, 1, 0.08), std({ roughness: 0.5 }), n);
+		mesh.castShadow = mesh.receiveShadow = true;
+		mesh.frustumCulled = false;
+		mesh.setColorAt(0, new THREE.Color(BARE));
+		mesh.count = 0;
+		scene.add(mesh);
+		return { mesh, n, put, now: [], was: [], turn: [], turns: 0 };
+	}
+	const trayMat = std({ color: '#0b0d11', roughness: 0.7 }),
+		ruleMat = new THREE.LineBasicMaterial({ color: '#5a6274' });
+	function tray(x, z, cols, rows) {
+		const w = cols * CELL, d = rows * CELL, near = z + d / 2, rules = [];
+		box(w + 0.003, 0.0012, d + 0.003, trayMat, x + w / 2, 0, z);
+		for (let i = 0; i <= cols; i++) rules.push(x + i * CELL, TRAY, near, x + i * CELL, TRAY, near - d);
+		for (let i = 0; i <= rows; i++) rules.push(x, TRAY, near - i * CELL, x + w, TRAY, near - i * CELL);
+		scene.add(new THREE.LineSegments(new THREE.BufferGeometry()
+			.setAttribute('position', new THREE.Float32BufferAttribute(rules, 3)), ruleMat));
+		return pile(cols * rows, (i, k) => {
+			SIZE.setScalar(0.86 * CELL * k);
+			AT.set(x + (Math.floor(i / rows) + 0.5) * CELL, TRAY + SIZE.y / 2, near - (i % rows + 0.5) * CELL);
+		});
+	}
+	const PILES = { hbm: tray(0.0845, MODS[0].z, 4, 20), hbm1: tray(0.0845, MODS[1].z, 4, 20),
+		dram: tray(-0.292, 0.118, 14, 7),
+		dies: pile(SLABS, i => {
+			const [s, z] = STACKS[Math.floor(i / 4) % 5], q = i % 4, layer = Math.floor(i / 20);
+			SIZE.set(0.00505, 0.00005 + 0.00155 * spread, 0.0047);
+			AT.set(PKG[0].x + s * HBM.x + (q % 2 ? 1 : -1) * 0.00264, Y.die + (0.0009 + (layer + 0.5) * 0.0031) * spread,
+				PKG[0].z + HBM.z[z] + (q > 1 ? -1 : 1) * 0.00247);
+		}) };
+	// the through-silicon vias, a few posts down each open stack
+	const vias = new THREE.Group();
+	many(new THREE.BoxGeometry(0.00022, 1, 0.00022), MAT.gold, STACKS.slice(0, 5).flatMap(([s, z]) =>
+		[-3, -2, -1, 1, 2, 3].map(j => [PKG[0].x + s * HBM.x + j * 0.0006, 0.5, PKG[0].z + HBM.z[z]])),
+		{ to: vias, cast: false });
+	vias.position.y = Y.die;
+	scene.add(vias);
+	// what a place holds, as [colour, bytes, label] a kind
+	const PALE = { cache: '#c3cad4', data: '#dfe3e8' }; // kinds the charts draw too dark for the render
+	function holding(where) {
+		if (where === 'hbm1' && kind !== 'dist' && !serving()) return [];
+		if (serving()) {
+			return where === 'dram' ? [] : [['#2a78d6', SE.WEIGHTS, 'Weights'],
+				...serveMemory().keys.map(x => [x.hatched ? '#b9c4c0' : x.colour, x.n, x.label])];
+		}
+		const held = where === 'dram' ? [...inPlace(R.stops[k], 'pinned'), ...inPlace(R.stops[k], 'dram')]
+			: inPlace(R.stops[k], 'hbm');
+		return KINDS.map(([kd, label, colour]) =>
+			[PALE[kd] || colour, total(held.filter(v => KIND[v.key] === kd)), label]).filter(x => x[1] > 0);
+	}
+	// its cubes as [colour, size], a kind's last as large as what is left over; or its slabs, all 160, the rest bare
+	function cubes(where) {
+		const list = [], n = PILES[where].n;
+		if (where === 'dies') {
+			let sum = 0;
+			for (const [colour, bytes] of holding('hbm')) {
+				sum += bytes;
+				while (list.length < Math.min(n, Math.round(sum / HBM_CAP * n))) list.push([colour, 1]);
+			}
+			while (list.length < n) list.push([BARE, 1]);
+			return list;
+		}
+		for (const [colour, bytes] of holding(where)) {
+			const whole = Math.floor(bytes / GIB), left = bytes / GIB - whole;
+			for (let i = 0; i < whole; i++) list.push([colour, 1]);
+			if (left > 1e-9) list.push([colour, Math.max(0.3, Math.cbrt(left))]);
+		}
+		return list.slice(0, n);
+	}
+	let filled = 1, drawnSpread = -1; // how far the piles have changed over, and the opening they were drawn at
+	function store() {
+		for (const [where, p] of Object.entries(PILES)) {
+			Object.assign(p, { was: p.now, now: cubes(where), turn: [], turns: 0 });
+			// the changes in turn, -1 a cube that stays
+			for (let i = 0; i < Math.max(p.now.length, p.was.length); i++) {
+				p.turn.push(String(p.now[i]) === String(p.was[i]) ? -1 : p.turns++);
+			}
+		}
+		// nothing to change, so drawn once as it stands
+		filled = Object.values(PILES).some(p => p.turns) ? 0 : 1;
+		drawnSpread = -1;
+		amounts();
+	}
+	// the cubes that change shrink away and their next grow, one after another
+	const M4 = new THREE.Matrix4(), STILL = new THREE.Quaternion(), TINT = new THREE.Color();
+	function settle(dt) {
+		if (filled === 1 && spread === drawnSpread) return;
+		filled = REDUCED ? 1 : Math.min(1, filled + dt / 1.1);
+		if (spread > 0.5 !== drawnSpread > 0.5) amounts();
+		drawnSpread = spread;
+		dirty = true;
+		vias.visible = PILES.dies.mesh.visible = spread > 0.02;
+		vias.scale.y = 0.0001 + 0.0258 * spread;
+		for (const p of Object.values(PILES)) {
+			p.turn.forEach((turn, i) => {
+				let q = p.now[i], size = 1;
+				if (turn >= 0) {
+					const u = Math.min(1, Math.max(0, filled * 1.8 - 0.8 * turn / p.turns));
+					if (u < 0.4) q = p.was[i];
+					size = u < 0.4 ? 1 - u / 0.4 : (u - 0.4) / 0.6;
+				}
+				const [colour, whole] = q || [BARE, 0];
+				p.put(i, Math.max(0.001, whole * size * (p === PILES.hbm ? 1 - spread : 1)));
+				p.mesh.setMatrixAt(i, M4.compose(AT, STILL, SIZE));
+				p.mesh.setColorAt(i, TINT.set(colour));
+			});
+			p.mesh.count = p.turn.length;
+			p.mesh.instanceMatrix.needsUpdate = p.mesh.instanceColor.needsUpdate = true;
+		}
+	}
+	// the key over the render, and what each memory holds beside its label's name
+	const legend = $('.trn-legend');
+	const MEMORY = { 'H100 · GPU 0': 'hbm', 'H100 · GPU 1': 'hbm1', 'DDR5 RDIMMs': 'dram', 'NVMe SSD': 'ssd' };
+	function amounts() {
+		const sum = where => (where !== 'ssd' ? holding(where).reduce((a, x) => a + x[1], 0)
+			: serving() ? SE.MODEL.params * SE.W_BYTES : total(inPlace(R.stops[k], 'ssd')));
+		for (const t of tags) {
+			const where = MEMORY[t.train[0]], n = where ? sum(where) : 0;
+			if (where) t.el.querySelector('em').textContent = n ? E.bytes(n) : '';
+		}
+		legend.innerHTML = '<b>' + (spread > 0.5 ? 'a slab half a GiB' : 'a cube a GiB') + '</b>'
+			+ [...holding('hbm'), ...holding('dram').map(([c, n, label]) => [c, n, label + ' in DRAM'])]
+				.map(([colour, n, label]) => '<span><i style="background:' + colour + '"></i>' + label + ' ' + E.bytes(n)
+					+ '</span>').join('');
+		dirty = true;
 	}
 
 	// ---- the links: the buses on the board as copper strips that light, and
@@ -689,7 +865,7 @@
 	// on each module, PCIe in from the edge to the die's I/O
 	{
 		const p = PKG[0],
-			IN = [[MODS[0].x - 0.07, Y.mod + 0.0006, MODS[0].z], [p.x - 0.03, Y.mod + 0.0006, p.z - 0.022],
+			IN = [[p.x - 0.048, Y.mod + 0.0006, p.z - 0.034], [p.x - 0.03, Y.mod + 0.0006, p.z - 0.034],
 				[p.x - 0.012, Y.sub + 0.0008, p.z - 0.026], [p.x, Y.die + 0.0004, p.z - 0.0158]];
 		for (const hop of ['pcie', 'gds']) path(hop, IN, 0.0007);
 		path('back', IN.slice().reverse(), 0.0007);
@@ -726,28 +902,32 @@
 	// ---- the camera: five places, and the distance between them on a log;
 	// where it looks, from where, follow from how far it is ----
 	const PLACES = [
-		{ level: 'server', at: new THREE.Vector3(0.0, 0, 0.03), d: 1.12, az: -0.6, el: 0.82 },
-		{ level: 'module', at: new THREE.Vector3(MODS[0].x, 0.006, MODS[0].z), d: 0.3, az: -0.46, el: 0.86 },
-		{ level: 'package', at: new THREE.Vector3(PKG[0].x, 0.0084, PKG[0].z), d: 0.095, az: -0.36, el: 0.92 },
-		{ level: 'die', at: new THREE.Vector3(PKG[0].x, Y.die, PKG[0].z), d: 0.043, az: -0.26, el: 1.04 },
-		{ level: 'sm', at: new THREE.Vector3(SM.x, Y.die, SM.z + 0.0001), d: 0.0042, az: -0.42, el: 0.8 },
+		{ level: 'server', at: new THREE.Vector3(-0.01, 0, 0.013), d: 1.05, az: -1.265, el: 0.613 },
+		{ level: 'module', at: new THREE.Vector3(PKG[0].x, 0.0135, PKG[0].z + 0.004), d: 0.185, az: -1.15, el: 0.66 },
+		{ level: 'package', at: new THREE.Vector3(PKG[0].x, 0.0084, PKG[0].z), d: 0.1, az: -1.1, el: 0.92 },
+		{ level: 'die', at: new THREE.Vector3(PKG[0].x, Y.die, PKG[0].z), d: 0.043, az: -1, el: 1.04 },
+		{ level: 'sm', at: new THREE.Vector3(SM.x, Y.die, SM.z + 0.0001), d: 0.0042, az: -1.15, el: 0.8 },
 	];
 	const NEAR = PLACES[PLACES.length - 1].d * 0.55;
 	let d = PLACES[0].d, turn = { az: 0, el: 0 }, flight = null;
-	// in a pane near square or taller than wide the stage stands upright, the
-	// board's long side up the pane, and the server is seen from low off its
-	// corner, swung round, the board a little low and to the right, under the
-	// stack of its tags; in a wide one it lies across. The server is framed to
-	// fill the pane either way
-	const UPRIGHT = { az: -(Math.PI / 2 - 0.6), swing: 0.45, el: -0.19, at: new THREE.Vector3(0.01, 0, -0.067) };
-	let upright = 1, uprightTo = 1;
+	// the server framed to fill the pane, whatever its shape
 	function frameServer(aspect) {
-		uprightTo = aspect < 1.3 ? 1 : 0;
-		if (REDUCED) upright = uprightTo;
-		const was = PLACES[0].d, to = uprightTo ? Math.max(1.4, 1.0 / aspect) : Math.max(0.95, 1.45 / aspect);
+		const was = PLACES[0].d, to = Math.max(1.05, 1.26 / aspect);
 		PLACES[0].d = to;
 		if (flight && flight.to === was) flight.to = to;
 		else if (!flight && Math.abs(Math.log(d / was)) < 0.08) d = to;
+	}
+	// the timeline floats over the render's foot, and Explain, open, stands over that: the camera frames what is above
+	// them, under the key along its top, easing up as Explain opens
+	const HEAD = 24;
+	let foot = 0, footTo = 0;
+	const footing = () => (parseFloat(getComputedStyle(view).getPropertyValue('--foot')) || 0)
+		+ (hudPanel.classList.contains('open') ? hudPanel.offsetHeight + 8 : 0);
+	function frameView() {
+		const w = view.clientWidth, h = view.clientHeight, tall = h - foot - HEAD;
+		camera.aspect = w / tall;
+		camera.setViewOffset(w, tall, 0, -HEAD, w, h);
+		frameServer(camera.aspect);
 	}
 	const smooth = (a, b, v) => {
 		const u = Math.min(1, Math.max(0, (v - a) / (b - a)));
@@ -760,11 +940,7 @@
 		const lin = Math.min(1, Math.max(0, (p.d - dist) / (p.d - q.d)));
 		const log = Math.min(1, Math.max(0, Math.log(p.d / dist) / Math.log(p.d / q.d)));
 		const at = p.at.clone().lerp(q.at, smooth(0, 1, lin));
-		if (i === 0) at.addScaledVector(UPRIGHT.at, upright * (1 - smooth(0, 1, lin)));
-		// the swing and the lower eye are the server's own, gone by the module
-		const own = i === 0 ? upright * (1 - log) : 0;
-		return { at, az: p.az + (q.az - p.az) * log + upright * UPRIGHT.az + own * UPRIGHT.swing,
-			el: p.el + (q.el - p.el) * log + own * UPRIGHT.el };
+		return { at, az: p.az + (q.az - p.az) * log, el: p.el + (q.el - p.el) * log };
 	}
 	const levelOf = dist => PLACES.reduce((a,
 		b) => (Math.abs(Math.log(dist / b.d)) < Math.abs(Math.log(dist / a.d)) ? b : a)).level;
@@ -777,11 +953,13 @@
 		flight = { from: d, to, t: 0, span: 0.6 + 0.35 * Math.abs(Math.log10(d / to)) };
 	}
 	const LIGHT = new THREE.Vector3(0.45, 1, 0.32).normalize(), RIM = new THREE.Vector3(-0.6, 0.5, -0.7).normalize();
-	const UP = new THREE.Vector3(0, 1, 0), LIT = new THREE.Vector3();
 	function aim(dt) {
-		upright += (uprightTo - upright) * Math.min(1, dt * 3);
-		// settled, so that a still camera is still to the last bit
-		if (Math.abs(uprightTo - upright) < 1e-4) upright = uprightTo;
+		if (foot !== footTo) {
+			foot += (footTo - foot) * Math.min(1, dt * 7);
+			// settled, so that a still camera is still to the last bit
+			if (REDUCED || Math.abs(footTo - foot) < 0.5) foot = footTo;
+			frameView();
+		}
 		if (flight) {
 			flight.t += dt;
 			const u = Math.min(1, flight.t / flight.span), s = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
@@ -791,25 +969,29 @@
 		const v = pose(d), el = Math.min(1.45, Math.max(0.15, v.el + turn.el)), az = v.az + turn.az;
 		camera.position.set(v.at.x + d * Math.cos(el) * Math.sin(az),
 			v.at.y + d * Math.sin(el), v.at.z + d * Math.cos(el) * Math.cos(az));
+		// more light from the server, whose boards are dark, than on the bright metal up close
+		renderer.toneMappingExposure = 0.8 + 0.7 * smooth(Math.log(0.12), Math.log(0.6), Math.log(d));
 		camera.near = d * 0.01;
 		camera.far = d * 30;
 		camera.updateProjectionMatrix();
 		camera.lookAt(v.at);
-		// the lights turn with the stage
-		key.position.copy(v.at).addScaledVector(LIT.copy(LIGHT).applyAxisAngle(UP, upright * UPRIGHT.az), d * 4);
+		key.position.copy(v.at).addScaledVector(LIGHT, d * 4);
 		key.target.position.copy(v.at);
 		// the key light's shadow framed on what is in view
 		const sc = key.shadow.camera, r = d * 0.9;
 		Object.assign(sc, { left: -r, right: r, top: r, bottom: -r, near: d * 0.5, far: d * 9 });
 		sc.updateProjectionMatrix();
 		key.shadow.normalBias = d * 0.0012;
-		rim.position.copy(v.at).addScaledVector(LIT.copy(RIM).applyAxisAngle(UP, upright * UPRIGHT.az), d * 4);
+		rim.position.copy(v.at).addScaledVector(RIM, d * 4);
 		rim.target.position.copy(v.at);
-		// the heatsinks lift away from the module down; the SM comes up from the die
-		const lift = smooth(Math.log(0.6), Math.log(0.28), Math.log(d));
+		// from the module down the heatsinks lift away and the stacks open, to close again by the package; the SM comes
+		// up from the die
+		const lift = smooth(Math.log(0.75), Math.log(0.42), Math.log(d));
+		spread = smooth(Math.log(0.4), Math.log(0.19), Math.log(d))
+			* smooth(Math.log(0.105), Math.log(0.16), Math.log(d));
 		sinks.forEach((s, g) => {
 			// up, and back from the board's middle, out of the camera's way
-			s.position.set(0, lift * 0.1, (g ? 1 : -1) * lift * 0.13);
+			s.position.set(0, lift * 0.16, (g ? 1 : -1) * lift * 0.2);
 			s.visible = d > 0.03;
 			s.traverse(o => { o.castShadow = lift < 0.05; });
 		});
@@ -834,7 +1016,7 @@
 		for (const t of tags) {
 			const [text, sub] = (serve ? t.serve : t.train) || [];
 			t.off = !text;
-			if (text) t.el.innerHTML = text + (sub ? '<span>' + sub + '</span>' : '');
+			if (text) t.el.innerHTML = text + '<em></em>' + (sub ? '<span>' + sub + '</span>' : '');
 		}
 	}
 	const P0 = PKG[0];
@@ -850,15 +1032,14 @@
 	tag('H100 · GPU 1', 'SXM5', [MODS[1].x, 0.065, MODS[1].z], 0.4, 2, null, ['H100 · GPU 1', 'the other half']);
 	tag('NVSwitch', 'NVLink 4, ' + E.rate(H.nvlink.bw) + ' a GPU each way', [SWITCH.x, 0.024, SWITCH.z],
 		0.4, 2, 'nvlink', ['NVSwitch', 'the halves summed, ' + E.rate(H.nvlink.bw) + ' a GPU']);
-	tag('PCIe 5.0 ×16', E.rate(H.pcie.bw) + ' each way', [0.02, 0.002, 0.03], 0.4, 2, 'pcie', null);
-	tag('Power stages', 'the module’s own', [MODS[0].x + 0.05, 0.012, MODS[0].z - 0.035], 0.13, 0.42);
-	tag('Heatsink', 'lifted off the module', [MODS[0].x - 0.04, 0.16, MODS[0].z - 0.16], 0.16, 0.42);
-	tag('GH100 die', '814 mm², 80 billion transistors', [P0.x, Y.die + 0.0004, P0.z - 0.004], 0.055, 0.14);
-	tag('HBM3 stack', '16 GB, eight DRAM dies on a base die', [P0.x - HBM.x, Y.die + 0.0004, P0.z + HBM.z[0]],
-		0.055, 0.14, 'hbm', ['HBM3 stack', '16 GB: weights, then the KV cache']);
-	tag('Sixth site', 'not used on the SXM5', [P0.x + HBM.x, Y.die + 0.0004, P0.z + HBM.z[2]], 0.055, 0.14);
-	tag('Silicon interposer', 'CoWoS', [P0.x + 0.021, Y.int, P0.z - 0.017], 0.055, 0.14);
-	tag('Decoupling capacitors', '', [P0.x - 0.022, Y.sub + 0.0006, P0.z + 0.0245], 0.055, 0.16);
+	tag('PCIe 5.0 ×16', E.rate(H.pcie.bw) + ' each way', [-0.005, 0.002, -0.06], 0.4, 2, 'pcie', null);
+	tag('Power stages', 'at both ends of the module', [MODS[0].x + 0.022, 0.012, MODS[0].z + 0.049], 0.1, 0.3);
+	tag('GH100 die', '814 mm², 80 billion transistors', [P0.x + 0.005, Y.die + 0.0004, P0.z + 0.011], 0.055, 0.19);
+	tag('HBM3 stack', '8 dies of 2\u00a0GB on a base', [P0.x - HBM.x, Y.die + 0.026, P0.z + HBM.z[0]], 0.055, 0.19, 'hbm',
+		['HBM3 stack', '16 GB: weights, then the KV cache']);
+	tag('Sixth site', 'not used on the SXM5', [P0.x + HBM.x, Y.die + 0.0004, P0.z + HBM.z[2]], 0.055, 0.19);
+	tag('Silicon interposer', 'CoWoS', [P0.x + 0.021, Y.int, P0.z - 0.017], 0.055, 0.1);
+	tag('Decoupling capacitors', '', [P0.x - 0.022, Y.sub + 0.0006, P0.z + 0.0245], 0.055, 0.1);
 	tag('L2 cache', '50 MB in two halves', [P0.x - 0.007, Y.die + 0.0001, P0.z], 0.013, 0.06, 'l2');
 	tag('GPC', '18 SMs, 9 TPCs',
 		[P0.x + (smRect(2, 1, 0).x + 0.85) / 1000, Y.die + 0.0001, P0.z + smRect(2, 1, 0).z / 1000], 0.013, 0.06);
@@ -873,6 +1054,11 @@
 	tag('L1 and shared memory', '256 KB, up to 228 KB shared',
 		[SM.x, Y.die + 0.00006, SM.z + (PICK.d / 2 - 0.3) / 1000], 0.0015, 0.012, 'smem');
 	relabel(false);
+	// the parts named down the pane's right side from the server and over the open package; the rest go down the left,
+	// and closer in each goes down the side it is on
+	const RIGHT = new Set(['H100 · GPU 1', 'NVSwitch', 'NVMe SSD', 'PCIe switch', 'Sixth site', 'Power stages',
+		'GH100 die']);
+	const GAP = 9, wires = $('.trn-wires'), over = $('.trn-over');
 	const V = new THREE.Vector3();
 	function place() {
 		const W = view.clientWidth, Hh = view.clientHeight, ld = Math.log(d), shown = [];
@@ -887,44 +1073,59 @@
 			t.el.style.opacity = fade.toFixed(2);
 			t.x = (V.x + 1) / 2 * W;
 			t.y = (1 - V.y) / 2 * Hh;
-			t.el.style.left = t.x.toFixed(1) + 'px';
-			t.el.style.top = t.y.toFixed(1) + 'px';
+			// numbered in the order the bytes pass, the slowest link marked
 			const part = [].concat(t.part || []).find(p => on.has(p));
 			t.el.classList.toggle('lit', !!part);
-			if (part) t.el.style.setProperty('--role', ROLE[roleOf(part)]);
+			t.el.classList.toggle('slow', part === slowest && on.size > 1);
+			t.el.dataset.n = [...on.keys()].indexOf(part) + 1;
+			t.ink = part ? ROLE[roleOf(part)] : 'rgba(255, 255, 255, 0.45)';
+			if (part) t.el.style.setProperty('--role', t.ink);
 			if (fade > 0.3) shown.push(t);
 		}
-		// a tag that would cover another rises over it on a longer leader, the
-		// lowest on the view placed first; all measured before any moves, so
-		// that the page is laid out once
+		// the labels down the pane's two sides, each joined to its part by a line; all measured before any moves, so that
+		// the page is laid out once
 		for (const t of shown) [t.w, t.h] = [t.el.offsetWidth, t.el.offsetHeight];
-		const boxes = [];
-		for (const t of shown.sort((a, b) => b.y - a.y)) {
-			const w = t.w, h = t.h, x = Math.min(W - w / 2 - 4, Math.max(w / 2 + 4, t.x)), l = x - w / 2, r = x + w / 2;
-			let foot = t.y - 10;
-			for (let hit = true; hit;) {
-				hit = false;
-				for (const b of boxes) if (l < b.r + 4 && r > b.l - 4 && foot > b.top - 3 && foot - h < b.foot + 3) {
-					foot = b.top - 3;
-					hit = true;
-				}
+		const level = levelOf(d), server = level === 'server', apart = server || spread > 0.5;
+		legend.style.visibility = apart ? 'visible' : 'hidden';
+		const top = legend.offsetHeight + 20, bottom = over.offsetTop - 8;
+		const mid = shown.map(t => t.x).sort((a, b) => a - b)[shown.length >> 1];
+		const right = t => RIGHT.has(t.train[0]) || (!apart && t.x >= mid);
+		let lines = '';
+		for (const side of ['left', 'right']) {
+			const list = shown.filter(t => right(t) === (side === 'right')), above = apart && side === 'left';
+			// over the machine, at the left, the farthest across comes first, so that no line crosses another; elsewhere
+			// each is level with its part, and from the server clear of the boards, over the NVSwitch and under the rest
+			list.sort((a, b) => (above ? b.x - a.x : a.y - b.y));
+			let y = top, rest = list.reduce((a, t) => a + t.h + GAP, 0);
+			for (const t of list) {
+				const off = server ? (t.train[0] === 'NVSwitch' ? -44 : 54) : 0;
+				if (!above) y = Math.max(y, Math.min(bottom - rest + GAP, t.y - t.h / 2 + off));
+				const x = side === 'left' ? 10 : W - 10 - t.w, edge = side === 'left' ? x + t.w : x, my = y + t.h / 2;
+				// across and straight down, or straight down where the part is under the label; at the sides, slantwise
+				const line = !above ? [[edge, my], [edge + (side === 'left' ? 10 : -10), my]]
+					: t.x > edge + 6 ? [[edge, my], [t.x, my]] : [[t.x, y + t.h]];
+				t.el.style.left = x + 'px';
+				t.el.style.top = y + 'px';
+				const lit = t.el.classList.contains('lit');
+				lines += '<g stroke="' + t.ink + '" fill="' + t.ink + '" opacity="' + t.el.style.opacity + '">'
+					+ '<polyline fill="none" stroke-width="' + (lit ? 1.6 : 0.8) + '" points="' + [...line, [t.x, t.y]].join(' ')
+					+ '"/><circle stroke="none" cx="' + t.x + '" cy="' + t.y + '" r="' + (lit ? 3.4 : 2) + '"/></g>';
+				y += t.h + GAP;
+				rest -= t.h + GAP;
 			}
-			boxes.push({ l, r, top: foot - h, foot });
-			t.el.style.left = x.toFixed(1) + 'px';
-			t.el.style.setProperty('--shift', (t.x - x).toFixed(1) + 'px');
-			t.el.style.setProperty('--rise', (t.y - 10 - foot).toFixed(1) + 'px');
 		}
+		wires.innerHTML = lines;
 		// the scale nearest, pressed
-		const level = levelOf(d);
 		for (const b of crumbs.children) exePress(b, b.dataset.level === level);
 	}
 
 	// ---- what is shown: the line's copies, each hop lit with the places at
 	// either end of it, and how busy it keeps the tensor cores and HBM; a new
 	// line marks the frame to be drawn whole again ----
-	let busy = { tc: 0, hbm: 0 }, on = new Map(), ends = new Set(), two = false, dirty = true;
+	let busy = { tc: 0, hbm: 0 }, on = new Map(), ends = new Set(), two = false, slowest = null, dirty = true;
 	function show(copies) {
 		dirty = true;
+		store();
 		on = new Map();
 		ends = new Set();
 		busy = { tc: 0, hbm: 0 };
@@ -938,6 +1139,7 @@
 		// GPU 1 works too when a copy goes to both GPUs
 		two = copies.some(c => c.ways > 1);
 		const main = copies[0];
+		slowest = main ? E.lay(main).held : null;
 		if (!main) return;
 		const hops = E.lay(main).hops, pace = hops[0].pace,
 			tc = hops.find(h => h.key === 'tc'), hb = hops.find(h => h.key === 'hbm');
@@ -1067,7 +1269,7 @@
 			m.position.z = at[i].p.z;
 			m.scale.setScalar(at[i].k);
 			m.material.color.set(ROLE[roleOf(at[i].hop)]).lerp(WHITE, 0.4);
-			m.material.opacity = 0.32 * inView;
+			m.material.opacity = inView * (0.07 + 0.2 * smooth(Math.log(0.45), Math.log(0.9), Math.log(d)));
 		});
 		key.intensity = KEY * (1 - 0.4 * focus * inView);
 	}
@@ -1115,12 +1317,8 @@
 		renderer.setSize(w, h, false);
 		composer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
 		composer.setSize(w, h);
-		// the timeline floats over the render's foot, and the camera frames
-		// what is above it, the foot showing what lies past its edge
-		const top = h - (parseFloat(getComputedStyle(view).getPropertyValue('--foot')) || 0);
-		camera.aspect = w / top;
-		camera.setViewOffset(w, top, 0, 0, w, h);
-		frameServer(w / top);
+		foot = footTo = footing();
+		frameView();
 	}
 	exeResized(root, resize, view);
 	resize();
@@ -1164,6 +1362,7 @@
 		clock += REDUCED ? 0 : dt;
 		aim(dt);
 		spot(dt);
+		if (ready) settle(dt);
 		const moved = !camera.position.equals(drawn.at)
 			|| !camera.quaternion.equals(drawn.turn) || camera.aspect !== drawn.aspect;
 		const live = (!REDUCED && on.size > 0) || (focus !== 0 && focus !== 1);
@@ -1941,8 +2140,8 @@
 
 	// ---- the program's state: the run, the stop, and inside the forward pass
 	// the stop there ----
-	const LEVEL = { nvme: 'server', stage: 'server', pcie: 'server', back: 'server', gds: 'server',
-		nvlink: 'server', ddr: 'server', amx: 'server', hbm: 'package', l2: 'die', smem: 'sm', tc: 'sm' };
+	// where the camera goes to see a hop: what a GPU does within itself, to its module, the stacks open
+	const levelFor = hop => (['hbm', 'l2', 'smem', 'tc'].includes(hop) ? 'module' : 'server');
 	const HELD = { tc: 'the tensor cores', nvme: 'the NVMe SSD', gds: 'the NVMe SSD', hbm: 'HBM',
 		stage: 'the CPU’s copy', ddr: 'DDR5', amx: 'the CPU’s AMX tiles', latency: 'latency, before the first byte' };
 	const say = exeStatus(root);
@@ -2342,10 +2541,7 @@
 		}
 		capLine(cx, W, Y(cap), E.bytes(cap));
 	}
-	const column = e => {
-		const r = area.getBoundingClientRect(), x = e.clientX - r.left;
-		return cols.findIndex(c => x >= c.x0 && x < c.x1);
-	};
+	const column = e => cols.findIndex(c => e.offsetX >= c.x0 && e.offsetX < c.x1);
 	// a stop's tensors, largest first; serve.py's span, the kinds of slot
 	// as it ends
 	function columnTip(i) {
@@ -2370,9 +2566,7 @@
 		mtip.hidden = i < 0;
 		if (i < 0) return;
 		mtip.innerHTML = columnTip(i);
-		const box = mtip.parentElement.getBoundingClientRect(), r = area.getBoundingClientRect();
-		mtip.style.left = Math.min(e.clientX - box.left + 12, box.width - mtip.offsetWidth - 4) + 'px';
-		mtip.style.top = Math.max(4, r.top - box.top + 4) + 'px';
+		mtip.style.left = Math.min(e.offsetX + 12, area.clientWidth - mtip.offsetWidth - 4) + 'px';
 	});
 	area.addEventListener('mouseleave', () => { mtip.hidden = true; });
 	// a click runs to the column's line; serve.py's, to the last step of its span
@@ -2386,7 +2580,6 @@
 	// the panel on the render: the line and how long it takes, and on ? whether
 	// the CPU waits, what holds it and what the line does; it stays as the
 	// reader left it
-	const hudPanel = $('.trn-hud');
 	let explaining = false;
 	try {
 		explaining = localStorage.getItem('device.exe:explain') === 'open';
@@ -2394,6 +2587,7 @@
 	function explain(on = !explaining) {
 		explaining = on;
 		hudPanel.classList.toggle('open', on);
+		footTo = footing();
 		$('[data-act="explain"]').setAttribute('aria-expanded', String(on));
 		try {
 			localStorage.setItem('device.exe:explain', on ? 'open' : 'shut');
@@ -2545,15 +2739,18 @@
 			cx.lineTo(Math.round(gx) + 0.5, bot + 2);
 			cx.stroke();
 			cx.setLineDash([]);
-			cx.beginPath();
-			cx.moveTo(cpu + 14, y);
-			cx.lineTo(gx - 2, y);
-			cx.stroke();
-			// named past the GPU's mark, or before the CPU's where the band ends first
-			const text = 'GPU ' + E.time(gpu - s.t) + ' behind', fits = gx + 6 + cx.measureText(text).width < W - 18;
+			if (gx - 2 > cpu + 14) {
+				cx.beginPath();
+				cx.moveTo(cpu + 14, y);
+				cx.lineTo(gx - 2, y);
+				cx.stroke();
+			}
+			// named past the GPU's mark, clear of the CPU's name, or before that where the band ends first
+			const text = 'GPU ' + E.time(gpu - s.t) + ' behind', x = Math.max(gx + 6, cpu + 14),
+				fits = x + cx.measureText(text).width < W - 18;
 			cx.fillStyle = LANE_HUE['Tensor cores'];
 			cx.textAlign = fits ? 'left' : 'right';
-			cx.fillText(text, fits ? gx + 6 : cpu - 16, y);
+			cx.fillText(text, fits ? x : cpu - 16, y);
 		}
 		cx.restore();
 		// the time, and how to move along it
@@ -2572,8 +2769,8 @@
 	}
 	lanes.addEventListener('wheel', e => {
 		e.preventDefault();
-		const { left, right, T } = laneBox, r = lanes.getBoundingClientRect(), [v0, v1] = range || [0, T];
-		const atT = v0 + (v1 - v0) * Math.max(0, (e.clientX - r.left - left) / (r.width - left - right));
+		const { left, right, T } = laneBox, [v0, v1] = range || [0, T];
+		const atT = v0 + (v1 - v0) * Math.max(0, (e.offsetX - left) / (lanes.clientWidth - left - right));
 		const w = Math.min(T, Math.max(1e-7, (v1 - v0) * (e.deltaY > 0 ? 1.4 : 1 / 1.4)));
 		const lo = Math.max(0, Math.min(T - w, atT - (atT - v0) * w / (v1 - v0)));
 		range = w >= T ? null : [lo, lo + w];
@@ -2587,18 +2784,18 @@
 		&& geo.find(b => x >= b.x0 - 2 && x <= Math.max(b.x1, b.x0 + 3) + 2 && y >= b.y && y <= b.y + ROW);
 	lanes.addEventListener('click', e => {
 		if (serving()) return requestClick(e);
-		const r = lanes.getBoundingClientRect(), b = hit(e.clientX - r.left, e.clientY - r.top);
+		const b = hit(e.offsetX, e.offsetY);
 		if (!b) return;
 		leave();
 		go(b.k);
 	});
 	lanes.addEventListener('mousemove', e => {
 		if (serving()) return requestHover(e);
-		const r = lanes.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = hit(x, y);
+		const x = e.offsetX, y = e.offsetY, b = hit(x, y);
 		tip.hidden = !b;
 		if (!b) return;
 		tip.textContent = b.text;
-		tip.style.left = Math.min(x + 12, r.width - 270) + 'px';
+		tip.style.left = Math.min(x + 12, lanes.clientWidth - 270) + 'px';
 		tip.style.top = Math.max(2, y - 30) + 'px';
 	});
 	lanes.addEventListener('mouseleave', () => {
@@ -2630,6 +2827,7 @@
 	function serveRun() {
 		const at = SV.at;
 		SV.run = SE.simulate({ ...at, kv: at.sched === 'static' ? 2 : at.kv, trace: true });
+		SV.kinds = KV_KINDS.filter(([key]) => SV.run.steps.some(s => s.slots[key] > 0));
 		FACTS.clear();
 		SV.rows = null;
 	}
@@ -3274,9 +3472,8 @@
 				+ (SV.run.nullBlock >= 0 ? ' and block 0, vLLM’s null block' : '')
 				+ (id >= 0 ? '; <em>#' + (id + 1) + '</em> holds ' + (mine ? E.bytes(mine * BLOCK * per) : 'none')
 					: ''),
-			keys: KV_KINDS.filter(([key]) => SV.run.steps.some(st => st.slots[key] > 0))
-				.map(([key, label, c, title]) => ({ label, colour: c,
-					hatched: HATCHED.has(key), n: v[key] * per, title })),
+			keys: SV.kinds.map(([key, label, c, title]) =>
+				({ label, colour: c, hatched: HATCHED.has(key), n: v[key] * per, title })),
 			// what each GPU holds, the weights and the blocks set aside for the
 			// cache, of all its HBM; and the checkpoint on the SSD the weights came from
 			rest: [['weights', SE.WEIGHTS, SE.GPU.mem], ['the cache', all, SE.GPU.mem],
@@ -3434,7 +3631,7 @@
 	}
 	// the request under the pointer, and the time there
 	function requestAt(e) {
-		const r = lanes.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, b = laneBox;
+		const x = e.offsetX, y = e.offsetY, b = laneBox;
 		if (!b || x < b.left || x > b.W - b.right) return null;
 		const [v0, v1] = range || [0, b.T], id = Math.floor((y - RQ.top) / b.row);
 		return { id: id >= 0 && id < SV.run.S.reqs.length ? id : -1,
@@ -3476,7 +3673,7 @@
 		tip.hidden = id < 0;
 		if (id < 0) return;
 		tip.textContent = requestTip(id);
-		tip.style.left = Math.min(a.x + 12, lanes.getBoundingClientRect().width - 270) + 'px';
+		tip.style.left = Math.min(a.x + 12, lanes.clientWidth - 270) + 'px';
 		tip.style.top = Math.max(2, a.y - 44) + 'px';
 	}
 	// a request picked or let go: lit on the timeline, in the code and the chart
@@ -3494,7 +3691,7 @@
 		show(copies);
 		// stepped onto the pass by hand, the camera goes to what holds it; a step
 		// played or stepped over in serve.py leaves it where the reader put it
-		if (byHand && gpu && SV.frames.length > 1) fly(LEVEL[E.lay(copies[0]).held]);
+		if (byHand && gpu && SV.frames.length > 1) fly(levelFor(E.lay(copies[0]).held));
 		serveMark();
 		serveEdit();
 		hud();
@@ -3634,7 +3831,7 @@
 		show(s.copies || []);
 		if (s.copies && s.copies.length) {
 			const plan = E.lay(s.copies[0]);
-			fly(LEVEL[plan.held === 'latency' ? plan.hops[0].key : plan.held]);
+			fly(levelFor(plan.held === 'latency' ? plan.hops[0].key : plan.held));
 		}
 		edit();
 		hud();
@@ -3773,15 +3970,13 @@
 		picking = what;
 			// under the string picked, or, for a choice the code has no string for, under its CodeLens
 		const list = OPTIONS[what](),
-			at = code.querySelector('[data-pick="' + what + '"]') || code.querySelector('[data-lens="' + what + '"]'),
-			box = code.parentElement;
+			at = code.querySelector('[data-pick="' + what + '"]') || code.querySelector('[data-lens="' + what + '"]');
 		choice = Math.max(0, Math.min(list.length - 1, choice));
 		suggest.innerHTML = list.map(([value, detail, icon], i) => '<div role="option" data-value="'
 			+ value + '"' + (i === choice ? ' class="on"' : '') + '>' + icon + '<span>' + value
 			+ '</span><small>' + detail + '</small></div>').join('');
-		const r = at.getBoundingClientRect(), b = box.getBoundingClientRect();
-		suggest.style.left = (r.left - b.left + box.scrollLeft) + 'px';
-		suggest.style.top = (r.bottom - b.top + box.scrollTop + 2) + 'px';
+		suggest.style.left = at.offsetLeft + 'px';
+		suggest.style.top = at.offsetTop + at.offsetHeight + 2 + 'px';
 	}
 	function chosen(value) {
 		choose(false);

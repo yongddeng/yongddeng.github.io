@@ -16,7 +16,7 @@ from PIL import Image
 from playwright.sync_api import sync_playwright
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "img", "device-poster.webp")
-OVER = ".trn-tags, .trn-crumbs, .trn-hud, .trn-hint, .trn-time { opacity: 0 !important; }"
+OVER = ".trn-tags, .trn-crumbs, .trn-hud, .trn-hint, .trn-legend, .trn-time { opacity: 0 !important; }"
 
 # a fresh profile, so that no saved session reopens or resizes a window
 with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
@@ -31,5 +31,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     shot = page.locator(".trn-gl").screenshot()
     ctx.close()
 
-Image.open(io.BytesIO(shot)).save(OUT, "WEBP", quality=80, method=6)
+# without its outermost pixels, which the window's scale blends with the frame around it
+image = Image.open(io.BytesIO(shot)).convert("RGB")
+image.crop((2, 2, image.width - 2, image.height - 2)).save(OUT, "WEBP", quality=80, method=6)
 print(OUT, os.path.getsize(OUT), "bytes")

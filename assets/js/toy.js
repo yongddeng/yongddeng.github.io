@@ -573,7 +573,8 @@
 	// ---- drawing ---------------------------------------------------------------------
 	const GREY = '#8a848f'; // what is said of the stream itself
 	const FACE = 'KaTeX_Main, "Times New Roman", serif'; // the page's own face, so the drawing reads as one of its figures
-	let cur = 0, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
+	// it opens on the last token, which attends to all of them
+	let cur = T - 1, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
 
 	// text with a paper-coloured halo, so it reads over edges and cubes
 	function write(str, x, y, font, colour, align = 'left', baseline = 'middle', halo = true) {
@@ -1440,11 +1441,13 @@
 					ctx.fillStyle = rgb(tint(v < 0 ? RED : NAVY, 0.4));
 					ctx.fillRect(u(i + 0.24), u(top), u(0.52), u(Math.abs(v) * by * UNIT * grown));
 					ctx.globalAlpha = left * grown;
-					write(fmt(v * by, 1), u(i + 0.5), u(top) - 7, face(9.5), C.ink, 'center');
+					write(fmt(v * by, 1).replace('−', '-'), u(i + 0.5), u(top) - 7, face(9.5), C.ink, 'center');
 				});
 				ctx.globalAlpha = left * ease(at(step, ...ROWNORM.mark));
 				PEN.path([u(0.24), mark, u(D), mark], { colour: C.ink, width: 1.2, dash: [4, 3] });
-				['rms', fmt(rms * by)].forEach((str, i) => write(str, u(0.14), mark - 5 + 10 * i, face(9, 'bold'), C.ink, 'right'));
+				// at the line's left, or for h at its right, as the ⊕ stands at the left
+				const [x, align] = b === 'h' ? [u(D) + 4, 'left'] : [u(0.14), 'right'];
+				['rms', fmt(rms * by)].forEach((str, i) => write(str, x, mark - 5 + 10 * i, face(9, 'bold'), C.ink, align));
 				ctx.globalAlpha = 1;
 			});
 		});
@@ -1809,7 +1812,7 @@
 			const X = w.made(`e^{s_{${p}}}`, 8.5, 2, exps, { kind: 'plain', colNames }), Z = w.made(R`\Sigma`, p + 10.2, 2, sums, { kind: 'plain' });
 			t.heads.forEach((hd, n) => {
 				hd.sc.forEach((v, j) => w.entry(X, n, j, [box(S, n, j)], () => R`e^{${num(v)}} \approx ${num(exps[n][j])}`));
-				w.entry(Z, n, 0, [box(X, n, 0, 1, p + 1)], () => R`${exps[n].map(v => num(v)).join(' + ')} \approx ${num(sums[n][0])}`);
+				w.entry(Z, n, 0, [box(X, n, 0, 1, p + 1)], () => R`\Sigma = ${exps[n].map(v => num(v)).join(' + ')}` + (p ? R` \approx ${num(sums[n][0])}` : ''));
 				const A = w.made(`A^{(${n})}`, 1.7 + (n % 2) * 8.5, 8.2 + (n >> 1) * 7.8, table(p, n, 'w'), { kind: 'share', head: n, ...tokenTable(p) });
 				hd.w.forEach((v, j) => w.entry(A, p, j, [box(X, n, j), box(Z, n, 0)], () => R`a^{(${n})}_{${p},${j}} = ${num(exps[n][j])} \,/\, ${num(sums[n][0])} \approx ${num(v)}`));
 				if (n === key.nh) w.rest(A, p, key.j);
@@ -2622,13 +2625,15 @@
 	}
 	// step buttons: each click glides to the next whole step at GLIDE ms a STEP of scroll, so the motion plays on the
 	// way at a pace to follow, and a long move takes as long as its scroll. A smooth scroll would cross any move in
-	// about the same short time. The matrices, whose numbers are read on the way, go slower. A wheel or a touch takes over
+	// about the same short time. The matrices, whose numbers are read on the way, go slower. A press on the way ends the
+	// glide where it was going and starts the next, and a wheel or a touch takes over
 	const GLIDE = { cubes: 1000, matrices: 1700 };
 	let navTarget = null, glideRaf = 0;
 	const stopGlide = () => { cancelAnimationFrame(glideRaf); navTarget = null; };
 	function navTo(t) {
 		cancelAnimationFrame(glideRaf);
 		if (REDUCED) { navTarget = null; scrollToTau(t, false); return; }
+		if (navTarget !== null && t > navTarget === topOf(navTarget) > scroller.scrollTop) scrollToTau(navTarget, false);
 		navTarget = t;
 		const from = scroller.scrollTop, to = topOf(t), ms = Math.max(1, Math.abs(to - from) / STEP * GLIDE[matrices ? 'matrices' : 'cubes']), t0 = performance.now();
 		const tick = now => {

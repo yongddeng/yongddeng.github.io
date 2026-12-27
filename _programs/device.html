@@ -47,7 +47,7 @@ description: A Llama trained a line at a time in a debugger beside the H100 serv
 <div class="trn-right">
 <div class="trn-view">
 <canvas class="trn-gl" data-wt="machine" role="img" aria-label="The machine in 3D: an H100 server from the board down to one SM, the bytes the line moves lit on their way"></canvas>
-<div class="trn-tags" aria-hidden="true"></div>
+<div class="trn-tags" aria-hidden="true"><svg class="trn-wires"></svg></div>
 <div class="trn-over">
 <section class="trn-hud" data-wt="line">
 <p class="trn-what"><i data-out="swatch"></i><b data-out="short"></b><span data-out="time"></span><button type="button" class="trn-more" data-act="explain" aria-expanded="false" title="What this line does (E)"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M2 0l4 4-4 4z"/></svg>Explain</button></p>
@@ -62,6 +62,7 @@ description: A Llama trained a line at a time in a debugger beside the H100 serv
 <nav class="trn-crumbs" aria-label="Scale"></nav>
 </div>
 <p class="trn-hint">drag to turn · scroll to zoom</p>
+<p class="trn-legend"></p>
 <section class="trn-time" data-wt="timeline"><canvas class="trn-lanes" role="img" aria-label="When each line runs on the CPU, the SSD, PCIe and the GPU, from the program's start"></canvas><div class="trn-tip" hidden></div></section>
 </div>
 </div>
@@ -69,7 +70,7 @@ description: A Llama trained a line at a time in a debugger beside the H100 serv
 <div class="exe-notes" hidden>
 <p data-note="code">The script, run a line at a time as a debugger steps it, the highlighted line the one to run next. train.py trains a Llama on one device, the GPU or the CPU, fed by a DataLoader or by GPUDirect Storage; train_dist.py trains it on both GPUs by DDP or FSDP; serve.py serves thirty chats to Llama 3.1 70B over both GPUs with vLLM’s engine. The model, the device, the strategy, the batch size and checkpointing are set in the code as it runs, and F11 steps into the forward pass, or in serve.py into engine.step() and the scheduler.</p>
 <p data-note="memory">Memory, estimated: the device’s memory in use after every line of the run, stacked by kind, to the line where PyTorch would run out of it. In serve.py, the KV cache on each GPU as the step runs. M shows it or hides it.</p>
-<p data-note="machine">The machine in 3D, an H100 server from the board down to one SM, the bytes the line moves lit on their way, the camera going to where they are held. A drag turns it, the wheel zooms, and the scales at its foot, server, module, package, die and SM, take it to one.</p>
+<p data-note="machine">The machine in 3D, an H100 server from the board down to one SM, the bytes the line moves lit on their way, the camera going to where they are held. Beside each memory stands what it holds, a cube a GiB, and at the module the GPU’s own memory opens, its 40 dies filling half a GiB a slab. A drag turns it, the wheel zooms, and the scales at its foot, server, module, package, die and SM, take it to one.</p>
 <p data-note="line">What the line does: its name and its time, where its bytes are held, and how busy it keeps the tensor cores and HBM. Explain, or E, says it in words.</p>
 <p data-note="timeline">When each line runs on the CPU, the SSD, PCIe and the GPU, from the program’s start. The CPU runs ahead of the GPU, handing it work to queue, and waits where the script needs a result back from it. T hides it.</p>
 </div>
