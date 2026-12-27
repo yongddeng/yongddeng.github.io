@@ -12,8 +12,9 @@ $toy-ink: #111111;
 $toy-grey: #444444;
 
 .toy-win {
-	width: 960px;
-	@include main.pane-window(540px);
+	// wide enough for the numbers in the cubes' cells, on a screen that has the room
+	width: min(1050px, calc(100vw - 48px));
+	@include main.pane-window(min(740px, calc(100vh - 150px)));
 }
 
 .toy {
@@ -60,7 +61,7 @@ $toy-grey: #444444;
 	flex: 1;
 	min-height: 0;
 	display: grid;
-	grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+	grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
 	gap: 4px;
 }
 

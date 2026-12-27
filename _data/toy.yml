@@ -264,9 +264,6 @@ prerequisites:
         $t\theta_i$ radians. A toy head has two pairs, $\theta = (1,\ 0.001)$; Mixtral’s has 64,
         from 1 down to $1.2\times 10^{-6}$.
       - >-
-        **Offsets only.** Since $R_j^{\top} = R_{-j}$, $(q R_t)(k R_j)^{\top} = q\, R_{t-j}\, k^{\top}$:
-        a score sees how far apart two tokens are, not where. Only $q$ and $k$ turn, never $v$.
-      - >-
         **Base $10^6$,** up from LLaMA’s $10^4$, slows the slow pairs for Mixtral’s longer
         context.
       - >-
@@ -427,17 +424,27 @@ steps:
   - title: RoPE
     name: Rotary position embedding
     uses: [rope]
-    notation: [t, q, k, u, pair, ab, theta, dh, ab2, qr, kr]
+    notation: [t, j, q, k, u, pair, ab, theta, dh, ab2, qr, kr]
     lines:
       - say: Rotation encodes $t$ in the queries and the keys. The entries of a head $u$ are taken in pairs,
         eq: (a, b) = (u_{2i},\ u_{2i+1}).
       - say: Pair $i$ is rotated through the angle $t\theta_i,$ where $\theta_i = 1{,}000{,}000^{-2i/d_h},$
         eq: \sz{(a'\ \ b')}{1 \times 2} = \sz{(a\ \ b)}{1 \times 2}\, \sz{\begin{pmatrix} \cos t\theta_i & \sin t\theta_i \\ -\sin t\theta_i & \cos t\theta_i \end{pmatrix}}{2 \times 2}.
+      - say: The rotations compose, $R_a R_b = R_{a+b},$ and $R_j^{\top} = R_{-j}.$ So position enters a score through the offset $t - j$ alone,
+        eq: q'_t\, k'^{\top}_j = (q_t R_t)(k_j R_j)^{\top} = q_t\, R_t R_{-j}\, k_j^{\top} = q_t\, R_{t-j}\, k_j^{\top}.
     picture: >-
-      A pair of entries turns through $t\theta_i$ and keeps its length, gold before and navy after.
+      Five of the 64 pairs in a Mixtral head at growing positions, each about ten times slower than
+      the one before. A number beside a clock counts its turns. The toy’s two pairs run at the first
+      and the fourth of these speeds.
     remarks:
       - >-
         Only queries and keys enter the scores, so only they are rotated.
+      - >-
+        The original Transformer adds a position vector $\pi_t$ to the embedding instead. With
+        $M = W_q W_k^{\top}$ the score is then, up to scale, $(x_t + \pi_t)\, M\, (x_j + \pi_j)^{\top},$
+        which expands to four terms. Two of them mix content with position, and
+        $\pi_t M \pi_j^{\top}$ in general depends on $t$ and $j$ separately. RoPE rotates after the
+        projections, so no learned matrix stands between $R_t$ and $R_j^{\top}.$
     aside: >-
       In Mixtral the fastest pair of a head completes a turn every 6 tokens, and the slowest one
       only every 5 million, about 150 times its longest context.

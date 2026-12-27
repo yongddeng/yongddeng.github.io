@@ -141,13 +141,14 @@
 	const valueColour = (v, max = 3) => tint(v >= 0 ? NAVY : RED, strength(v, max)); // a signed value: navy up, red down
 	const weightColour = w => tint(NAVY, Math.min(1, w) * 0.92); // an attention weight in [0, 1]
 	const textOn = k => k > 0.5 ? '#ffffff' : '#000000';
-	const sign = v => v >= 0 ? C.navy : C.red;
-	const LIT = 0.5; // an edge while the sweep crosses it: plain over the faint ones, not solid
+	const EDGE = ['rgb(92,98,158)', 'rgb(184,104,104)'], edgeColour = w => EDGE[w >= 0 ? 0 : 1]; // a weight's edge: a muted navy up, red down
 	const fmt = (v, d = 2) => { const s = Math.abs(v).toFixed(d); return (v < 0 && +s !== 0 ? '−' : '') + s; };
 	const SUB = '₀₁₂₃₄₅';
 	const tokName = j => WORDS[j] + SUB[j];
 	const tokHtml = j => `<i>${WORDS[j]}</i><sub>${j}</sub>`;
 	const ease = k => k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+	const stretch = (k, a, b) => ease(clamp((k - a) / (b - a))); // eased over the window [a, b]
+	const lerp = (a, b, k) => a + (b - a) * k;
 	const lerp3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 	const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
@@ -157,141 +158,189 @@
 	// _plugins/check_toy.rb counts these rows against toy.yml.
 	const STEPS = [
 		['arrive', ['x'], 0, 0.5],
-		['norm', ['x'], 0],
-		['qkv', ['x', 'q', 'k', 'v'], 26, 2],
-		['rope', ['q', 'k'], 27],
-		['cache', ['k', 'v'], 28],
-		['repeat', ['k', 'v', 'kc', 'vc'], 29],
-		['scores', ['q', 'k', 'kc', 'a'], 34.4],
-		['softmax', ['a'], 35.4],
-		['blend', ['a', 'v', 'vc', 'o'], 35.4],
-		['wo', ['o', 'h'], 40, 2],
-		['add', ['x', 'h'], 40],
-		['norm2', ['h'], 47],
-		['route', ['h'], 61],
-		['gateUp', [], 66],
-		['swiglu', [], 69],
-		['down', [], 74],
-		['add2', ['h', 'y'], 80],
-		['finalNorm', ['y'], 92],
-		['logits', [], 100],
-		['pick', [], 104],
+		['norm', ['x'], 0, 2.5],
+		['qkv', ['x', 'q', 'k', 'v'], 21.9, 4],
+		['rope', ['q', 'k'], 27.9],
+		['cache', ['k', 'v'], 27.9, 1.6],
+		['repeat', ['k', 'v', 'kc', 'vc'], 27.9],
+		['scores', ['q', 'k', 'kc'], 27.9, 2.5],
+		['softmax', [], 27.9, 3],
+		['blend', ['v', 'vc', 'o'], 27.9, 2.5],
+		['wo', ['o', 'h'], 41.5, 2],
+		['add', ['x', 'h'], 41.5],
+		['norm2', ['h'], 51.1, 2.5],
+		['route', ['h'], 66.8, 2.5],
+		['gateUp', ['h'], 66.8, 3],
+		['swiglu', [], 70.8, 2.5],
+		['down', ['y'], 80.3, 2],
+		['add2', ['h', 'y'], 80.3],
+		['finalNorm', ['y', 'z'], 101, 3],
+		['logits', ['z'], 105, 3],
+		['pick', [], 105, 1.5],
 	];
 	const ST = Object.fromEntries(STEPS.map(([name], s) => [name, s]));
 	const SETUP = -1; // the stop before step 1
 	const FOCUS = STEPS.map(r => r[1]), FOCUS_Y = STEPS.map(r => r[2]), MOVE = STEPS.map(r => r[3] ?? 1), NST = STEPS.length;
 
 	// ---- geometry -----------------------------------------------------------------
-	// Scene units: a cube of the residual stream is one unit; x runs right, y runs down
-	// the page (stored negative, so up is up for the camera), z toward the viewer. A
-	// wall holds one row per token and a layer of depth per query head: head 0 in
-	// front, each next one HZ further back and SX further right, so the stack fans out
-	// and a layer behind shows beside the one in front. Key-value head g sits in the
-	// layer of its group's first query head; the group's other layers hold, empty, the
-	// heads multi-head attention would keep. Attention's walls are drawn at u of a
-	// unit, smaller than the stream's and with air between them.
-	const HS = 0.42, HZ = 2.2, SX = 1.1, SMALL = 0.85, HOLD = 0.18, PEND = HZ / 2, RAILX = -1.7;
+	// Scene units: a cube of the residual stream is one unit; x runs right, y runs down the page (stored negative, so up
+	// is up for the camera), z toward the viewer. A wall holds one row per token. Attention's walls stand side by side on
+	// its board in lanes, one a query head: q, k, the weights' heatmap, v and o, each at SMALL of a unit. A key-value head
+	// sits in the lane of its group's first query head; the group's other lane holds, empty, the head multi-head
+	// attention would keep
+	const HS = 0.42, SMALL = 0.82, HOLD = 0.18, RAILX = -1.7;
+	const LANE = { h: 5.9, z: -2.2 }; // a lane's height, and the plane attention's walls stand on
 	const SUM_X = -0.85; // the two ⊕, between the rail and the walls
-	const FX = 2, NETW = 22; // the networks' left edge and width: the experts', and the LM head's
-	const PANEL = { x0: 0.8, x1: FX + NETW + 7.2, z: -HZ - 0.7 }; // the boards: one column, behind the front walls
+	const PANEL = { x0: -0.6, x1: 30.5, z: -2.9 }; // the boards: one column, behind the front walls
 	const WALLS = {
 		x: { x: 0, top: 0, w: 8, u: 1 },
-		q: { x: 2.4, top: 19.4, w: DH, u: SMALL },
-		k: { x: 13.5, top: 19.4, w: DH, u: SMALL },
-		v: { x: 24.5, top: 19.4, w: DH, u: SMALL },
-		a: { x: 4, top: 33.8, w: T, u: SMALL },
-		o: { x: 20.5, top: 33.8, w: DH, u: SMALL },
-		h: { x: 0, top: 45.8, w: 8, u: 1 },
-		y: { x: 0, top: 82, w: 8, u: 1 },
+		q: { x: 0.6, top: 16.9, w: DH, u: SMALL },
+		k: { x: 5.6, top: 16.9, w: DH, u: SMALL },
+		v: { x: 20.8, top: 16.9, w: DH, u: SMALL },
+		o: { x: 26, top: 16.9, w: DH, u: SMALL },
+		h: { x: 0, top: 47.3, w: 8, u: 1 },
+		y: { x: 0, top: 85.5, w: 8, u: 1 },
 	};
-	// the copies of a key or value head, kc and vc, go in the layer of its group's second query head; until Repeat
-	// and after the blend that layer holds kd and vd, empty cubes for the head multi-head attention would keep there
-	const COPY = { kc: 'k', vc: 'v', kd: 'k', vd: 'v' }, LAYER = { k: 0, v: 0, kc: 1, vc: 1, kd: 1, vd: 1 };
-	// h is a query head in q, a and o, a key-value head in k and v and their copies
-	const layerOf = (b, h) => b in LAYER ? h * GRP + LAYER[b] : h;
+	const FRONT = ['x', 'h', 'y']; // the residual stream's walls, in front of the boards
+	// the copies of a key or value head, kc and vc, go in the lane of its group's second query head; until Repeat
+	// and after the blend that lane holds kd and vd, empty cubes for the head multi-head attention would keep there
+	const COPY = { kc: 'k', vc: 'v', kd: 'k', vd: 'v' }, SHIFT = { k: 0, v: 0, kc: 1, vc: 1, kd: 1, vd: 1 };
+	// h is a query head in q and o, a key-value head in k and v and their copies
+	const laneOf = (b, h) => b in SHIFT ? h * GRP + SHIFT[b] : h;
+	const laneTop = n => WALLS.q.top + n * LANE.h;
 	const wallOf = b => WALLS[COPY[b] ?? b];
-	const cellPos = (b, h, t, i) => { const { x, top, u } = wallOf(b), n = layerOf(b, h); return [x + (i + 0.5 + n * SX) * u, -(top + (t + 0.5) * u), -n * HZ]; };
-	// x̂ → q, k, v in two beats, as q_proj(x̂).view(H, dh) has it. First the projection: the sweep crosses each
-	// weight's columns in SWEEP of the move, and a column's edges land on its cube in the weight's one flat row,
-	// q's 16 with k's 8 and v's 8 beside it. The rows then hold, so that the projection is over well before the
-	// split. Then the split: each head's d_h cubes fold back into its layer in FOLD, and the layers drop into the
-	// token's row in DROP. Attention ends the other way round: o's layers unfold into one flat row of 16 in UNFOLD,
-	// the row holds, and Wo's sweep reads it in MIX. A column lights for COL_LIT
-	const SWEEP = [0.04, 0.32], FOLD = [0.68, 0.88], DROP = [0.9, 1], UNFOLD = [0.04, 0.24], MIX = [0.48, 0.86], COL_LIT = 0.05;
-	// the flat rows in the front plane, side by side with a gap of RGAP cubes between two, so that each reads as a
-	// row of its own. o's is 1.6 under its wall, inside the board, and starts a cube past a's front layer, nearer h
-	// than o's own place, so that Wo's edges fan down to h as Wq's fan down from x; its heads drop out of their wall,
-	// then slide left. Turned, q, k and v's are 1.8 above their walls. Seen head-on, the walls' labels sit right on
-	// the walls, where those rows would cover them, so they go under their walls as o's does, and the cubes rise into
-	// their row
-	const RGAP = 2;
-	const under = b => -(WALLS[b].top + T * WALLS[b].u + 1.6);
-	const FLAT = {
-		q: { x: WALLS.q.x, y: -(WALLS.q.top - 1.8) },
-		k: { x: WALLS.q.x + (NH * DH + RGAP) * SMALL, y: -(WALLS.k.top - 1.8) },
-		v: { x: WALLS.q.x + (NH * DH + NKV * DH + 2 * RGAP) * SMALL, y: -(WALLS.v.top - 1.8) },
-		o: { x: WALLS.a.x + T * WALLS.a.u + 1, y: under('o') },
+	const cellPos = (b, h, t, i) => {
+		const { x, top, u } = wallOf(b), front = FRONT.includes(b);
+		return [x + (i + 0.5) * u, -((front ? top : laneTop(laneOf(b, h))) + (t + 0.5) * u), front ? 0 : LANE.z];
 	};
-	let headOn = false; // whether the cubes are dragged nearly head-on; draw keeps it, and the scenes, up to date
-	const flatPos = (b, c) => [FLAT[b].x + (c + 0.5) * WALLS[b].u, headOn ? under(b) : FLAT[b].y, 0];
-	const colWin = (c, n, [a, b]) => { const k = a + (b - a) * c / n; return [k, k + COL_LIT]; }; // column c of n, in window [a, b]
-	const sweepWin = (c, n) => colWin(c, n, SWEEP);
-	const mixWin = f => colWin(f, D, MIX);
-	// a projected cube's way in to `end`, its place: it shows on its flat row once its column's sweep is past, folds
-	// over `end` (turned, into its layer), then drops (head-on, rises) to it
-	const foldPath = (b, c, n, end) => {
-		const flat = flatPos(b, c), over = [end[0], flat[1], end[2]], shown = sweepWin(c, n)[1];
-		return { path: [[shown, flat], [FOLD[0], flat], [FOLD[1], over], [DROP[0], over], [1, end]] };
+	// column c of n, in window [a, b] of a move: when its edges light, for `lit` of the move
+	const colWin = (c, n, [a, b], lit) => { const k = a + (b - a) * c / n; return [k, k + lit]; };
+	// x̂ → q, k, v, a product at a time. First q_proj(x̂): the token's whole row, 16 wide for q and 8 for k and v, is made
+	// in the gap over the board, a column of the weight after another, in `make`. Then .view(H, d_h): the row is cut and
+	// wraps into a block over its wall, a row a head and the first a row up, in `cut`, and each head goes straight down
+	// to its lane in `drop`
+	const PROJ = [['q', model.Wq], ['k', model.Wk], ['v', model.Wv]], ROW = { x: WALLS.q.x, y: -8.1, z: 1.2 };
+	const BEATS = Object.fromEntries(PROJ.map(([b], n) => {
+		const at = 0.325 * n;
+		return [b, { make: [at + 0.015, at + 0.13], cut: [at + 0.165, at + 0.215], drop: [at + 0.235, at + 0.325] }];
+	}));
+	const makeWin = (b, c, n) => colWin(c, n, BEATS[b].make, 0.025);
+	const rowPos = c => [ROW.x + (c + 0.5) * SMALL, ROW.y, ROW.z];
+	// the way of entry c of n to `end`, its place in the wall
+	const madePath = (b, c, n, end) => {
+		const { cut, drop } = BEATS[b], row = rowPos(c), h = Math.floor(c / DH);
+		const block = [WALLS[b].x + (c % DH + 0.5) * SMALL, ROW.y + (1 - h) * SMALL * 1.12, ROW.z], over = [end[0], end[1], ROW.z];
+		return { path: [[makeWin(b, c, n)[1], row], [cut[0], row], [cut[1], block], [drop[0], block], [drop[1] - 0.015, over], [drop[1], end]] };
 	};
-	// RoPE as R_t's edges. A copy of each q and k row in its values before the turn steps ROPE_DROP below the row in
-	// EMERGE; then pair 0's edges light in TURN[0] and pair 1's in TURN[1], and each pair's two cubes take their
-	// turned values as their edges light. R_t is block-diagonal, so an entry has edges from its own pair only. The
-	// copies are ghosts: they fade once the turn is done, so the step itself holds only the turned rows
-	const EMERGE = [0, 0.2], TURN = [[0.25, 0.55], [0.55, 0.85]], ROPE_DROP = 3 * SMALL;
-	// the experts as networks: 8 inputs, the router's score for each expert, each expert's 3 neurons in a box of its
-	// own (a gate node fed by W1, a value node fed by W3, their product), 8 outputs. Neuron n is neuron n mod 3 of
-	// expert ⌊n/3⌋
-	const NY = { in: 59.2, r: 62.8, g: 67.0, u: 68.8, m: 71.6, out: 77.4 };
-	const SLOT = 0.75, EW = FE * SLOT, EGAP = (NETW - NE * EW) / (NE - 1); // a neuron's width, an expert's, the gap between two
-	const EX0 = e => FX + e * (EW + EGAP); // expert e's left edge
-	const nx = (n, at) => EX0(Math.floor(n / FE)) + (n % FE + at) * SLOT;
-	const NX = { in: f => FX + (f + 0.5) * NETW / D, r: e => EX0(e) + EW / 2, g: n => nx(n, 0.27), u: n => nx(n, 0.73), m: n => nx(n, 0.5), out: f => FX + (f + 0.5) * NETW / D };
-	const NR = { in: 0.42, out: 0.42, r: 0.36, g: 0.24, u: 0.24, m: 0.27 }; // node radii, in units
-	const netPos = (kind, i) => [NX[kind](i), -NY[kind], 0];
-	// the LM head: z, a node per vocabulary token, then the probability bars and their labels
-	const HY = { in: 96.4, voc: 102.0, bar: 103.2, lab: 109.8 };
-	const HXv = j => FX + (j + 0.5) * NETW / NV;
-	const headPos = (kind, i) => kind === 'in' ? [NX.in(i), -HY.in, 0] : [HXv(i), -HY.voc, 0];
-	// the components: a board each, lit while the token is inside it, on a plane at depth z; attention's sits behind
-	// its four layers and reaches wide to the right. top and bottom are its edges, which placeBoards stretches into
-	// y0 and y1 for the view
+	// The gap over the experts works the same: a row is made in `make`, waits, and in `drop` goes along to its place over
+	// the board and straight down. The router's scores land in its table as numbers; g and u, a product for each of the
+	// token's two experts, on those experts' nodes
+	const picks = name => () => range(D).map(f => TOK[cur].top.flatMap(e => model.EX[e][name][f]));
+	const FEEDS = {
+		r: { step: ST.route, y: -55.8, n: NE, make: [0.03, 0.36], drop: [0.44, 0.6], W: () => model.Wg },
+		g: { step: ST.gateUp, y: -55.8, n: 2 * FE, part: FE, make: [0.02, 0.2], drop: [0.28, 0.46], W: picks('W1') },
+		u: { step: ST.gateUp, y: -55.8, n: 2 * FE, part: FE, make: [0.52, 0.7], drop: [0.78, 0.96], W: picks('W3') },
+	};
+	const feedPos = (b, c) => [ROW.x + (c + 0.5) * SMALL + (FEEDS[b].part ? 0.7 * Math.floor(c / FEEDS[b].part) : 0), FEEDS[b].y, ROW.z];
+	const feedWin = (b, c) => colWin(c, FEEDS[b].n, FEEDS[b].make, 0.03);
+	const feedPath = (b, c, end) => {
+		const { drop } = FEEDS[b], row = feedPos(b, c), over = [end[0], row[1], row[2]];
+		return { path: [[feedWin(b, c)[1], row], [drop[0], row], [lerp(...drop, 0.35), over], [drop[1] - 0.02, [end[0], end[1], row[2]]], [drop[1], end]] };
+	};
+	// Attention ends the other way round: o's heads join into one flat row of 16 under the lanes in UNFOLD, the last lane
+	// first, the row holds, and Wo's sweep reads it in MIX
+	const UNFOLD = [0.04, 0.24], MIX = [0.48, 0.86], FLAT = { x: 9, y: -41.9 };
+	const flatPos = c => [FLAT.x + (c + 0.5) * SMALL, FLAT.y, 0];
+	// and so do the experts: each one's m, times its share G, comes under the board, and W2 takes the two rows to f
+	const FLAT2 = { x: 12.5, y: -80.4 };
+	const flat2Pos = c => [FLAT2.x + (c + 0.5) * SMALL + 0.7 * Math.floor(c / FE), FLAT2.y, 0];
+	const gateBeat = c => [0.06 + 0.3 * c, 0.34 + 0.3 * c]; // when column c of g is squashed and meets u's
+	const mixWin = f => colWin(f, D, MIX, 0.05);
+	// The two dot products of a head. Into Scores, the query meets key j of the token's cur + 1 in keyBeat(j), and that
+	// score is made; over ROOT they are all divided by √d_h. Into the blend, the weights meet column i of V in
+	// colBeat(i), and that entry of o is made
+	const ROOT = [0.88, 0.97];
+	const keyBeat = j => { const long = 0.7 / (cur + 1); return [0.16 + j * long, 0.16 + (j + 1) * long]; };
+	const colBeat = i => [0.36 + 0.15 * i, 0.51 + 0.15 * i];
+	const beatAt = (k, beat, n) => range(n).findIndex(i => { const [a, b] = beat(i); return k >= a && k < b; }); // the one at k, or −1
+	const MAP = { x: 11.8, w: 1.16 }; // the heatmaps' left edge and a cell's width; a cell is as high as a cube
+	// RoPE as arrows: a pair of a head's entries is an arrow on a plane of its own, drawn in the place of its lane's
+	// heatmap, which steps aside. The planes come in, the pairs turn over SPIN, their cubes recolouring as they go, and
+	// the planes leave as the next move starts. `seen` is how far they are in, `spun` how far the pairs have come
+	const SPIN = [0.18, 0.86];
+	const turning = (s, k) => s === ST.qkv ? { seen: clamp(k / 0.14), spun: clamp((k - SPIN[0]) / (SPIN[1] - SPIN[0])) }
+		: s === ST.rope ? { seen: 1 - clamp(k / 0.3), spun: 1 } : { seen: 0, spun: 0 };
+	const HEADS = [['q', NH], ['k', NKV]].flatMap(([b, n]) => range(n).map(h => [b, h])); // the heads that turn
+	const pairOf = (b, h, j) => TOK[cur][b].slice(h * DH + 2 * j, h * DH + 2 * j + 2); // pair j of one, before its turn
+	// the router's table, a row a token and a column an expert
+	const FX = 2.4, NETW = 19.6; // the left edge and width of the router's table and the experts under it
+	const GATES = { x: FX, w: NETW / NE, n: NE, top: 63.7 };
+	// the experts: a box each under the table, with its 3 neurons in it, a gate node fed by W1, a value node fed by W3 and
+	// their product. The two the router picks open up, wide enough for their numbers, and the rest close to slips; o is
+	// how far. Neuron n is neuron n mod 3 of expert ⌊n/3⌋
+	const NY = { g: 72.1, u: 73.9, m: 78.7 }, NR = { g: 0.42, u: 0.42, m: 0.44 }, BOX = [NY.g - 0.85, NY.m + 0.8]; // the nodes' rows and radii, the boxes' top and bottom
+	const EW = FE * 0.7, EGAP = (NETW - NE * EW) / (NE - 1), WIDE = 6.4, SLIP = 0.82, SLIP_GAP = (NETW - 2 * WIDE - (NE - 2) * SLIP) / (NE - 1); // a box's width and the gap between two, then once opened
+	let opened = 0; // how far they are; drawScene keeps it
+	const wideOf = (e, o) => lerp(EW, TOK[cur].top.includes(e) ? WIDE : SLIP, o);
+	const EX0 = (e, o) => FX + range(e).reduce((x, i) => x + wideOf(i, o) + lerp(EGAP, SLIP_GAP, o), 0); // expert e's left edge
+	const midOf = (e, o) => EX0(e, o) + wideOf(e, o) / 2;
+	const NODE_AT = { g: 0.27, u: 0.73, m: 0.5 }; // across its neuron's share of the box
+	const nodePos = (kind, n, o = 1) => { const e = Math.floor(n / FE); return [EX0(e, o) + (n % FE + NODE_AT[kind]) * wideOf(e, o) / FE, -NY[kind], LANE.z]; };
+	const neuron = c => TOK[cur].top[Math.floor(c / FE)] * FE + c % FE; // entry c of the two experts' g, u or m
+	// the components: a board each, lit while the token is inside it, all on PANEL's plane. top is its upper edge and high
+	// its height; placeBoards stretches its edges into x0, x1, y0 and y1 for the view
 	const CASES = [
-		{ name: 'Attention', sub: '4 query heads on 2 key-value heads here; 32 on 8, 42 M weights in Mixtral', top: 15.0, bottom: 41.5, z: -(NH - 1) * HZ - 0.7, wide: 3, steps: [ST.norm, ST.wo] },
-		{ name: 'Mixture of experts · SwiGLU', sub: '8 experts of 3, 2 run a token; 8 of 14,336 in Mixtral, 1.4 B weights', top: 56.8, bottom: 79.0, z: PANEL.z, wide: 1.8, steps: [ST.norm2, ST.down] },
-		{ name: 'LM head · next token', sub: '16 tokens here; 32,000 in Mixtral, 131 M weights', top: 93.0, bottom: 113.6, z: PANEL.z, wide: 1.8, steps: [ST.finalNorm, ST.pick] },
+		{ name: 'Attention', sub: '4 query heads on 2 key-value heads here; 32 on 8, 42 M weights in Mixtral', top: 12.9, high: 29.6, steps: [ST.norm, ST.wo] },
+		{ name: 'Mixture of experts · SwiGLU', sub: '8 experts of 3, 2 run a token; 8 of 14,336 in Mixtral, 1.4 B weights', top: 59.7, high: 21.4, steps: [ST.norm2, ST.down] },
+		{ name: 'LM head · next token', sub: '16 tokens here; 32,000 in Mixtral, 131 M weights', top: 97, high: 19, steps: [ST.finalNorm, ST.pick] },
 	];
 	const LAST = CASES[CASES.length - 1];
 	// a board sits under what it holds. The view pushes a plane at depth z sideways by push(z) and lifts it by lift(z),
-	// in scene units; a board's edges were drawn for those of a board at PANEL.z seen from (-0.3, 0.3), so it reaches
-	// out at the side the view pushes it from and at the bottom (or, looked at from below, the top) by what it gets
-	// beyond them. A deeper board's far side moves back with it, so it lines up with the others there
+	// in scene units; a board's edges were drawn for those of a board seen from (-0.3, 0.3), so it reaches out at the
+	// side the view pushes it from and at the bottom (or, looked at from below, the top) by what it gets beyond them
 	const push = (z, y) => z * Math.tan(y), lift = (z, y, p) => -z * Math.cos(y) * Math.sin(p);
 	const PUSHED = push(PANEL.z, -0.3), DRAWN = lift(PANEL.z, -0.3, 0.3);
 	function placeBoards() {
+		const dx = push(PANEL.z, yaw), dy = lift(PANEL.z, yaw, pitch);
 		CASES.forEach(c => {
-			const dx = push(c.z, yaw), back = push(c.z - PANEL.z, yaw), dy = lift(c.z, yaw, pitch);
-			c.x0 = PANEL.x0 - Math.max(0, dx - PUSHED) - Math.max(0, -back);
-			c.x1 = PANEL.x1 + c.wide + Math.max(0, -dx - PUSHED) - Math.max(0, back);
+			c.x0 = PANEL.x0 - Math.max(0, dx - PUSHED);
+			c.x1 = PANEL.x1 + Math.max(0, -dx - PUSHED);
 			c.y0 = c.top + Math.min(0, dy + DRAWN);
-			c.y1 = c.bottom + Math.max(0, dy - DRAWN);
+			c.y1 = c.top + c.high + Math.max(0, dy - DRAWN);
 		});
 	}
-	const backAt = y => (CASES.find(c => -y >= c.y0 && -y <= c.y1) || PANEL).z; // the plane behind a point
-	const AFTER_Y = 88.5; // where the rail ends and "then 31 more layers" begins
+	// the LM head, left to right: z stood up, then a row a word, its logit, its name and its probability's bar. `z` is the
+	// top of z's column and `top` of the words' rows; the rest are left edges. The final norm's
+	// row lands in NORM.land, its entries' bars grow, their rms is marked, and all are divided by it
+	const HEAD = { zx: 3.6, z: 104.2, top: 100.9, logit: 12, word: 14.3, bar: 17 }, LOGITW = 1.9, NORM = { land: [0.03, 0.36], grow: [0.38, 0.5], mark: [0.53, 0.6], divide: [0.68, 0.92] };
+	const zPos = i => [HEAD.zx + SMALL / 2, -(HEAD.z + (i + 0.5) * SMALL), LANE.z];
+	const wordY = j => HEAD.top + (j + 0.5) * SMALL; // the middle of word j's row
+	const logitWin = j => colWin(j, NV, [0.06, 0.86], 0.09);
+	const AFTER_Y = 92; // where the rail ends and "then 31 more layers" begins
 	const caseOn = (c, s) => s >= c.steps[0] && s <= c.steps[1];
-	// two layers: the residual stream's walls (and its copies riding the rail) in front, the boards and everything on
-	// them behind, a step paler
-	const FRONT = ['x', 'h', 'y'], BACK_FADE = 0.35;
+	const BACK_FADE = 0.35; // the boards and what is on them are a step paler than the stream's walls, but for the token's own lit row
+
+	// ---- the cache --------------------------------------------------------------------
+	// the token's own key and value rows wait a little under the cached ones. The cache fades back as RoPE's planes
+	// leave, the two rows go up into it in WRITE, and it lights again a row at a time from the new one up, all of it
+	// there to be read, each row pushed up a little by the one under it as it does
+	const WRITE = [0.3, 0.6], DIM = 0.6;
+	const nudge = (k, a) => 0.13 * Math.sin(Math.PI * clamp((k - a) / 0.16));
+	const waitPos = (b, h, i) => { const [x, y, z] = cellPos(b, h, cur, i); return [x, y - (cur ? 0.5 : 0), z]; };
+	function written(cells, s, k) {
+		if (s !== ST.cache - 1 || !k) return cells;
+		const out = new Map(cells), before = scene(cur, s), up = stretch(k, ...WRITE);
+		['k', 'v'].forEach(b => range(NKV).forEach(h => range(DH).forEach(i => {
+			const own = `${b}|${h}|${cur}|${i}`;
+			out.set(own, { ...cells.get(own), y: lerp(waitPos(b, h, i)[1], cellPos(b, h, cur, i)[1], up) + (cur ? nudge(k, WRITE[1] - 0.06) : 0) });
+			range(cur).forEach(t => {
+				const id = `${b}|${h}|${t}|${i}`, c = cells.get(id), a = WRITE[1] + 0.24 * (cur - 1 - t) / cur, lit = stretch(k, a, a + 0.12);
+				const back = lit ? DIM * (1 - lit) : lerp(before.get(id).fade, DIM, clamp(k / WRITE[0]));
+				out.set(id, { ...c, y: c.y + nudge(k, a - 0.02), fade: back, col: fade(c.base, back) });
+			});
+		})));
+		return out;
+	}
 
 	// ---- scenes -----------------------------------------------------------------------
 	// scene(p, s): every cube on show when token p is at step s, keyed wall|head|row|col.
@@ -306,8 +355,7 @@
 		const cells = new Map(), lit = FOCUS[s];
 		const put = (b, h, t, i, val, colour, extra = {}) => {
 			const [x, y, z] = cellPos(b, h, t, i), live = t === p;
-			// the cache's earlier rows stay strong while k and v are lit, except at q, k and v: that step makes only this
-			// token's rows, and turned, their flat rows cross the cache's back layers
+			// the cache's earlier rows stay strong while k and v are lit, except at q, k and v, which makes only this token's
 			const cached = lit.includes(b) && s !== ST.qkv ? 0 : 0.5;
 			const back = live ? (lit.includes(b) ? 0 : 0.45) : (b === 'k' || b === 'v' || b in COPY) ? cached : 0.86;
 			cells.set(`${b}|${h}|${t}|${i}`, { b, h, t, i, val, st: s, x, y, z, u: wallOf(b).u, base: colour, fade: back, op: 1, sc: 1, ...extra }); // st: the step whose value it holds
@@ -322,32 +370,21 @@
 				put('x', 0, t, f, v, valueColour(v));
 			}
 			if (!reached(ST.qkv)) continue;
-			const turn = i => live && s === ST.rope ? { tint: TURN[i >> 1] } : {}; // RoPE recolours entry i with its pair's edges
-			for (let f = 0; f < NH * DH; f++) {
-				const n = Math.floor(f / DH), i = f % DH, qv = live && s === ST.qkv ? r.q[f] : r.qr[f];
-				put('q', n, t, i, qv, valueColour(qv), { ...(live ? foldPath('q', f, NH * DH, cellPos('q', n, t, i)) : {}), ...turn(i) });
+			if (live) for (let f = 0; f < NH * DH; f++) { // an earlier token's queries are not kept (drawKept)
+				const n = Math.floor(f / DH), i = f % DH, qv = s === ST.qkv ? r.q[f] : r.qr[f];
+				put('q', n, t, i, qv, valueColour(qv), madePath('q', f, NH * DH, cellPos('q', n, t, i)));
 			}
 			for (let f = 0; f < NKV * DH; f++) {
 				const h = Math.floor(f / DH), i = f % DH, kv = live && s === ST.qkv ? r.k[f] : r.kr[f];
-				// k and v wait in front of the cache until it takes them, PEND in front of their layer, half the way to
-				// the next one so as not to sit at its depth. They fold over that spot and drop to it
+				// k and v wait under the cache until it takes them (written)
 				const enter = b => {
-					const [x, y, z] = cellPos(b, h, t, i), end = [x, y, live && s < ST.cache ? z + PEND : z];
-					return { z: end[2], ...(live ? foldPath(b, f, NKV * DH, end) : {}) };
+					const end = live && s < ST.cache ? waitPos(b, h, i) : cellPos(b, h, t, i);
+					return { y: end[1], ...(live ? madePath(b, f, NKV * DH, end) : {}) };
 				};
-				put('k', h, t, i, kv, valueColour(kv), { ...enter('k'), ...turn(i) });
+				put('k', h, t, i, kv, valueColour(kv), enter('k'));
 				put('v', h, t, i, r.v[f], valueColour(r.v[f]), enter('v'));
 			}
-			// RoPE's move: under each q and k row, its copy before the turn steps out of it, for R_t's edges (drawTurns)
-			if (live && s === ST.rope) {
-				const before = (b, h, i, val, dz) => {
-					const [x, y, z] = cellPos(b, h, t, i), at = [x, y, z + dz];
-					ghost(`${b}b|${h}|${t}|${i}`, at, [x, y - ROPE_DROP, at[2]], valueColour(val), { win: EMERGE, life: TURN[1][1], peak: 0.8, sz: 1, u: SMALL });
-				};
-				for (let f = 0; f < NH * DH; f++) before('q', Math.floor(f / DH), f % DH, r.q[f], 0);
-				for (let f = 0; f < NKV * DH; f++) before('k', Math.floor(f / DH), f % DH, r.k[f], PEND); // k waits in front of the cache
-			}
-			// the layer of each group's second query head, for every cached row: from Repeat to the blend, the row's
+			// the lane of each group's second query head, for every cached row: from Repeat to the blend, the row's
 			// copy; otherwise empty cubes
 			if (!live || s >= ST.cache) {
 				const copied = s >= ST.repeat && s <= ST.blend;
@@ -362,72 +399,47 @@
 					}
 				}
 			}
-			if (!reached(ST.scores)) continue;
-			for (let h = 0; h < NH; h++) {
-				for (let j = 0; j <= t; j++) {
-					const hd = r.heads[h], raw = live && s === ST.scores, v = raw ? hd.sc[j] : hd.w[j];
-					// the new scores grow in one key at a time, as their query and key rows arrive (below)
-					const arrive = live && s === ST.scores ? { win: [0.4 + 0.06 * j, 0.7 + 0.06 * j] } : {};
-					put('a', h, t, j, v, raw ? valueColour(v, 4) : weightColour(v), live ? { grow: true, ...arrive } : {});
-				}
-			}
 			if (!reached(ST.blend)) continue;
 			for (let h = 0; h < NH; h++) {
-				for (let i = 0; i < DH; i++) put('o', h, t, i, r.heads[h].o[i], valueColour(r.heads[h].o[i]), live ? { grow: true, win: [0.6, 1] } : {});
+				for (let i = 0; i < DH; i++) put('o', h, t, i, r.heads[h].o[i], valueColour(r.heads[h].o[i]), live ? { grow: true, win: [colBeat(i)[0] + 0.05, colBeat(i)[1] - 0.02] } : {});
 			}
 			if (!reached(ST.wo)) continue;
 			for (let f = 0; f < D; f++) {
 				const v = live && s === ST.wo ? r.att[f] : live && s === ST.norm2 ? r.hn[f] : r.out[f];
 				put('h', 0, t, f, v, valueColour(v), live ? { grow: true, win: mixWin(f) } : {});
 			}
-			if (!live) for (let f = 0; f < D; f++) put('y', 0, t, f, r.y[f], valueColour(r.y[f])); // earlier tokens' outputs
+			if (reached(ST.down)) for (let f = 0; f < D; f++) {
+				const v = live && s === ST.down ? r.f[f] : r.y[f];
+				put('y', 0, t, f, v, valueColour(v), live ? { grow: true, win: mixWin(f) } : {});
+			}
 		}
 		const r = TOK[p];
+		if (s >= ST.finalNorm) r.zn.forEach((val, i) => { // only the token's own: the head reads no other
+			const [x, y, z] = zPos(i);
+			cells.set(`z|0|${p}|${i}`, { b: 'z', h: 0, t: p, i, val, st: s, x, y, z, u: SMALL, base: valueColour(val), fade: lit.includes('z') ? 0 : 0.45, op: 1, sc: 1 });
+		});
 		if (s === ST.wo) for (let c = 0; c < NH * DH; c++) {
 			const n = Math.floor(c / DH), i = c % DH, v = r.cat[c];
-			const at = cellPos('o', n, p, i), to = flatPos('o', c);
-			ghost(`go|${c}`, at, to, valueColour(v), { via: [at[0], to[1], at[2]], win: UNFOLD, life: MIX[1], peak: 1, sz: 1, u: SMALL });
+			const at = cellPos('o', n, p, i), to = flatPos(c);
+			ghost(`go|${c}`, at, to, valueColour(v), { via: [at[0], to[1], at[2]], win: UNFOLD.map(k => k + 0.07 * (NH - 1 - n)), life: MIX[1], u: SMALL });
 		}
-		// the experts and the LM head are drawn as networks; the cubes only enter and leave them
-		if (s === ST.route) for (let f = 0; f < D; f++) ghost(`gi|${f}`, cellPos('h', 0, p, f), netPos('in', f), valueColour(r.hn[f]), { win: [0, 0.3] });
-		if (s === ST.finalNorm) for (let f = 0; f < D; f++) ghost(`gz|${f}`, cellPos('y', 0, p, f), headPos('in', f), valueColour(r.y[f]), { win: [0, 0.4] });
-		if (s >= ST.add2) for (let f = 0; f < D; f++) put('y', 0, p, f, r.y[f], valueColour(r.y[f]), { from: netPos('out', f), win: [0, 0.55] });
-		// the scores: for each cached key, the query row and that key's row converge on their score, a dot product a
-		// cell. The second query head of each group reads the copies
-		if (s === ST.scores) {
-			for (let h = 0; h < NH; h++) {
-				const g = kvOf(h);
-				for (let j = 0; j <= p; j++) {
-					const to = cellPos('a', h, p, j), win = [0.05 + 0.06 * j, 0.55 + 0.06 * j];
-					for (let i = 0; i < DH; i++) {
-						ghost(`gq|${h}|${j}|${i}`, cellPos('q', h, p, i), to, valueColour(r.qr[h * DH + i]), { peak: 0.85, sz: 0.6, win, u: SMALL });
-						ghost(`gk|${h}|${j}|${i}`, cellPos(h % GRP ? 'kc' : 'k', g, j, i), to, valueColour(TOK[j].kr[g * DH + i]), { peak: 0.85, sz: 0.6, win, u: SMALL });
-					}
-				}
-			}
-		}
-		// the blend: each head's weights and its value rows (the copies, for a group's second head) converge on the new
-		// row of o. Every cached row is read, so the cache stays lit; how much of a row arrives is its weight, in the
-		// size and strength of its cubes
-		if (s === ST.blend) {
-			for (let h = 0; h < NH; h++) {
-				const ws = r.heads[h].w, top = Math.max(...ws), g = kvOf(h);
-				for (let j = 0; j <= p; j++) {
-					for (let i = 0; i < DH; i++) {
-						ghost(`g7|${h}|${j}|${i}`, cellPos(h % GRP ? 'vc' : 'v', g, j, i), cellPos('o', h, p, i), valueColour(TOK[j].v[g * DH + i]), { peak: 0.2 + 0.8 * ws[j] / top, sz: 0.3 + 0.6 * ws[j] / top, win: [0.3, 1], u: SMALL });
-					}
-					const [ox, oy, oz] = cellPos('o', h, p, 0), beside = [ox - 1.6 * SMALL - 0.12 * j, oy + 0.1 * j, oz];
-					ghost(`ga|${h}|${j}`, cellPos('a', h, p, j), beside, weightColour(ws[j]), { life: 0.8, sz: 0.85, win: [0, 0.5], sc: 0.85, u: SMALL });
-				}
-			}
-		}
+		if (s === ST.down) r.ex.forEach((x, h) => x.m.forEach((m, c) => {
+			const at = nodePos('m', x.e * FE + c), to = flat2Pos(h * FE + c);
+			ghost(`gm|${h}|${c}`, at, to, valueColour(m * r.G[h]), { via: [at[0], to[1], at[2]], win: UNFOLD.map(k => k + 0.07 * (1 - h)), life: MIX[1], u: SMALL });
+		}));
+		// the rows made as cubes that land as something else: the router's scores as numbers in its table, g and u as nodes
+		const land = (b, vals, place, max) => vals.forEach((v, c) => {
+			const end = place(c);
+			cells.set(`${b}|${c}`, { b, h: 0, t: p, i: c, ghost: true, landed: FEEDS[b].drop[1], x: end[0], y: end[1], z: end[2], u: SMALL, base: valueColour(v, max), fade: 0, op: 0, sc: 1, ...feedPath(b, c, end) });
+		});
+		if (s === ST.route) land('r', r.r, c => [GATES.x + (c + 0.5) * GATES.w, -(GATES.top + (p + 0.5) * SMALL), LANE.z], 4);
+		if (s === ST.gateUp) ['g', 'u'].forEach(b => land(b, r.ex.flatMap(x => x[b]), c => nodePos(b, neuron(c)), 3));
 		// the residual: a copy of the row comes down the rail and joins the sum
 		const railGhosts = (src, dst, vals) => {
 			for (let f = 0; f < D; f++) ghost(`r${s}|${f}`, cellPos(src, 0, p, f), cellPos(dst, 0, p, f), valueColour(vals[f]), { rail: true, ri: f, peak: 0.9, sc: 0.85 });
 		};
 		if (s === ST.add) railGhosts('x', 'h', r.x);
 		if (s === ST.add2) railGhosts('h', 'y', r.out);
-		if (s === ST.swiglu) r.ex.forEach(x => x.u.forEach((u, c) => { const n = x.e * FE + c; ghost(`g12|${n}`, netPos('u', n), netPos('m', n), valueColour(u), { peak: 0.8 }); }));
 		cells.forEach(c => { c.col = fade(c.base, c.fade); });
 		sceneCache.set(key, cells);
 		return cells;
@@ -436,12 +448,13 @@
 	// a ghost part-way through its flight: `win` is the part of the move it flies in,
 	// `life` keeps it at full strength until then; rail ghosts go out to the rail and back
 	function ghostAt(g, k) {
+		if (g.path) { const [x, y, z] = along(g.path, k); return { ...g, x, y, z, op: k < g.path[0][0] || k > g.landed ? 0 : 1 }; }
 		if (g.win) {
 			// with `via`, the flight turns there, as far into the window as it is into the way
 			const kg = clamp((k - g.win[0]) / (g.win[1] - g.win[0])), end = [g.x, g.y, g.z], v = g.via;
 			const q = v ? along([[0, g.from], [dist3(g.from, v) / (dist3(g.from, v) + dist3(v, end)), v], [1, end]], kg) : lerp3(g.from, end, kg);
 			const op = g.life ? g.peak * (k < g.life ? 1 : clamp(1 - (k - g.life) / 0.14)) : g.peak * Math.sin(Math.PI * kg);
-			return { ...g, x: q[0], y: q[1], z: q[2], op, sc: g.life ? g.sz : (g.sz ?? 0.8) * (1 - 0.5 * kg) };
+			return { ...g, x: q[0], y: q[1], z: q[2], op, sc: g.life ? 1 : 0.8 * (1 - 0.5 * kg) };
 		}
 		let q;
 		if (g.rail) {
@@ -479,9 +492,7 @@
 			if (to.ghost) { out.set(id, ghostAt(to, k)); return; }
 			const from = A.get(id), kk = to.win ? clamp((k - to.win[0]) / (to.win[1] - to.win[0])) : k;
 			if (from && !from.ghost) {
-				// `tint`, if any, is the part of the move its colour changes in
-				const kc = to.tint ? clamp((k - to.tint[0]) / (to.tint[1] - to.tint[0])) : k;
-				out.set(id, { ...to, x: L(from.x, to.x), y: L(from.y, to.y), z: L(from.z, to.z), col: from.col.map((c, i) => Math.round(c + (to.col[i] - c) * kc)), op: 1, sc: 1 });
+				out.set(id, { ...to, x: L(from.x, to.x), y: L(from.y, to.y), z: L(from.z, to.z), col: from.col.map((c, i) => Math.round(c + (to.col[i] - c) * k)), op: 1, sc: 1 });
 			} else if (to.path) {
 				const q = along(to.path, k);
 				out.set(id, { ...to, x: q[0], y: q[1], z: q[2], op: k < to.path[0][0] ? 0 : 1 });
@@ -499,7 +510,7 @@
 	}
 
 	// ---- the camera -----------------------------------------------------------------
-	const TURNED = [-0.6, 0.3]; // yaw and pitch, radians: turned enough that four layers open up sideways, from a little above
+	const TURNED = [-0.6, 0.3]; // yaw and pitch, radians: turned a little aside and seen from a little above
 	const CX = 10.5; // the scene turns about this x
 	let [yaw, pitch] = TURNED;
 	let W = 0, H = 0, S = 18, OX = 0, OY = 0, camY = -15; // canvas size, pixels a unit, origin, camera height
@@ -526,7 +537,7 @@
 	}
 	readPaper();
 
-	// pixels a unit: the scene's full width at the turned view has to fit the pane
+	// pixels a unit: the scene's full width at the turned view has to fit the pane, and the four lanes its height
 	function fit() {
 		W = Math.max(200, stage.clientWidth);
 		H = Math.max(200, stage.clientHeight);
@@ -534,15 +545,14 @@
 		[yaw, pitch] = TURNED;
 		let lo = Infinity, hi = -Infinity;
 		placeBoards();
-		// the boards as the turned view places them, and the stacked walls' labels, which ride over their back layers
-		const labels = Object.keys(WALLS).filter(b => !FRONT.includes(b)).map(b => { const w = WALLS[b]; return [w.x + (NH - 1) * SX * w.u + 6.5, HS * w.u - (NH - 1) * HZ]; });
-		[[RAILX - 1.2, 0], [PANEL.x1 + 0.4, 0.8], ...CASES.map(c => [c.x1 + 0.4, c.z]), ...labels].forEach(([x, z]) => {
+		// the boards as the turned view places them
+		[[RAILX - 1.2, 0], [LAST.x1 + 0.4, PANEL.z]].forEach(([x, z]) => {
 			const r = rotate(x - CX, 0, z + 1);
 			lo = Math.min(lo, r[0]);
 			hi = Math.max(hi, r[0]);
 		});
 		[yaw, pitch] = saved;
-		S = Math.min((W - 24) / (hi - lo), H / 30, 24);
+		S = Math.min((W - 24) / (hi - lo), H / 31, 24);
 		OX = W / 2 - S * (hi + lo) / 2;
 		OY = H / 2;
 		dpr = (window.devicePixelRatio || 1) * stage.getBoundingClientRect().width / stage.clientWidth;
@@ -561,11 +571,13 @@
 	}
 
 	// ---- drawing ---------------------------------------------------------------------
+	const GREY = '#8a848f'; // what is said of the stream itself
 	const FACE = 'KaTeX_Main, "Times New Roman", serif'; // the page's own face, so the drawing reads as one of its figures
 	let cur = 0, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
 
 	// text with a paper-coloured halo, so it reads over edges and cubes
 	function write(str, x, y, font, colour, align = 'left', baseline = 'middle', halo = true) {
+		if (typeof str === 'string' && str.includes('$')) return writeMaths(str, x, y, font, colour, align, halo);
 		str = String(str).replace(/′/g, '’'); // KaTeX's prime is drawn to be a superscript
 		ctx.font = font;
 		ctx.fillStyle = colour;
@@ -578,6 +590,57 @@
 			ctx.strokeText(str, x, y);
 		}
 		ctx.fillText(str, x, y);
+	}
+	const face = (size, style = '') => `${style} ${size}px ${FACE}`;
+	// A string with $…$ in it holds maths: letters italic, _ and ^ a script, of one letter or of {…}, and ℝ the
+	// double-struck R. A ^ of its own stands lower than in print, or its rise would hide the lean of a short line on a
+	// board. It is set once, as [string, font, x, y] and its width; the fonts' arrival clears the lines set
+	const setLines = new Map();
+	function setMaths(str, font) {
+		const key = font + str;
+		if (setLines.has(key)) return setLines.get(key);
+		const size = parseFloat(font.match(/([\d.]+)px/)[1]), bold = font.includes('bold') ? 'bold ' : '', line = { runs: [], width: 0 };
+		const add = (text, f, y) => {
+			text = text.replace(/′/g, '’');
+			line.runs.push([text, f, line.width, y]);
+			line.width += measure(text, f);
+		};
+		const maths = (src, n, y) => {
+			let under = null; // where a script just set began, for one that follows it to stand over it
+			for (const [run, sign, group, one] of src.matchAll(/([_^])(?:\{([^}]*)\}|(.))|ℝ|[A-Za-zℓ]\u0302?|[^A-Za-zℓℝ_^]+/gu)) {
+				if (sign) {
+					const from = line.width, over = under !== null;
+					if (over) line.width = under;
+					maths(group ?? one, Math.max(7.6, n * 0.74), y + (sign === '_' ? 0.24 : over ? -0.38 : -0.27) * n);
+					line.width = Math.max(line.width + n * 0.06, from);
+					under = over ? null : from;
+					continue;
+				}
+				under = null;
+				if (run === 'ℝ') add('R', `${n}px KaTeX_AMS, ${FACE}`, y);
+				else if (/[A-Za-zℓ]/.test(run)) add(run, `${bold}italic ${n}px KaTeX_Math, ${FACE}`, y);
+				else add(run, `${bold}${n}px ${FACE}`, y);
+			}
+		};
+		str.split('$').forEach((part, i) => {
+			if (i % 2) maths(part, size, 0);
+			else if (part) add(part, font, 0);
+		});
+		setLines.set(key, line);
+		return line;
+	}
+	function writeMaths(str, x, y, font, colour, align, halo) {
+		const { runs, width } = setMaths(str, font), left = x - (align === 'right' ? width : align === 'center' ? width / 2 : 0);
+		ctx.textAlign = 'left';
+		ctx.textBaseline = 'middle';
+		if (halo) {
+			ctx.lineWidth = 3;
+			ctx.strokeStyle = rgba(PAPER, 0.92);
+			ctx.lineJoin = 'round';
+			runs.forEach(([text, f, dx, dy]) => { ctx.font = f; ctx.strokeText(text, left + dx, y + dy); });
+		}
+		ctx.fillStyle = colour;
+		runs.forEach(([text, f, dx, dy]) => { ctx.font = f; ctx.fillText(text, left + dx, y + dy); });
 	}
 	const measure = (str, font) => { ctx.font = font; return ctx.measureText(str).width; };
 	function line(a, b, colour, alpha, width) {
@@ -609,20 +672,21 @@
 		if (lit) liftedEdges.push([a, b, colour, alpha, width]);
 		else line(a, b, colour, alpha, width);
 	}
-	// a weight w's edge in a bundle, x the input it multiplies: lit, plain and thick; unlit, faint at rest, then as
-	// strong as its product against the bundle's top, by on, how far the sweep has come and how lit the board is
-	function weightEdge(a, b, w, x, lit, on, top, rest = 0.05, gain = 0.4, litWidth = 2.2) {
-		edge(a, b, sign(w), lit ? LIT : rest + on * gain * Math.abs(x * w) / top, lit ? litWidth : 0.8, lit);
+	// a weight w's edge among a product's, x the input it multiplies, as strong as their product against `top`, the
+	// product's largest: lit, thicker and plainer; unlit, by `on`, how far it has come, over a faint `rest`
+	function weightEdge(a, b, w, x, top, { lit, on, rest }) {
+		const share = Math.min(1, Math.abs(x * w) / top);
+		edge(a, b, edgeColour(w), lit ? 0.12 + 0.6 * share : rest + on * 0.36 * share, lit ? 1.4 : 0.8, lit);
 	}
-	// ends a bundle of edges: the lit ones over their shadows, and the alpha back to 1
+	// ends a product's edges: the lit ones over their shadows, and the alpha back to 1
 	function flushEdges() {
 		if (liftedEdges.length) {
 			ctx.beginPath();
 			liftedEdges.forEach(([a, b]) => { ctx.moveTo(a[0] - OFF, a[1]); ctx.lineTo(b[0] - OFF, b[1]); });
-			ctx.globalAlpha = LIT;
+			ctx.globalAlpha = 0.5;
 			ctx.strokeStyle = '#000000';
 			ctx.lineWidth = 2.2;
-			shadowed('rgba(20,20,50,0.45)', 4, OFF + 1.5, 2.5, () => ctx.stroke());
+			shadowed('rgba(20,20,50,0.16)', 4, OFF + 1.5, 2.5, () => ctx.stroke());
 			liftedEdges.forEach(e => line(...e));
 			liftedEdges = [];
 		}
@@ -636,6 +700,8 @@
 		if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
 	}
 	const onScreen = (p, margin = 30) => p[1] > -margin && p[1] < H + margin;
+	// whether any of a band of the plane z, from top down to foot, is in the pane, whichever end of it is the higher
+	const inView = (top, foot, z = LANE.z) => [0, PANEL.x1].some(x => project(x, -foot, z)[1] > -60) && [0, PANEL.x1].some(x => project(x, -top, z)[1] < H + 60);
 	// how far a sweep inside a step has come: `at` is its progress over the window [a, b]
 	// of the move into that step, `live` whether it is lighting up right now
 	const sweep = (s, k) => ({
@@ -667,29 +733,40 @@
 		}
 		if (atEnd() !== ended) { ended = !ended; tell(); }
 	}
+	const CHANGES = [written, turned, summed, scored, normed]; // what the moves do to the cubes beyond carrying them over
 	// the cubes; returns the step its labels follow, the nearer one
 	function drawScene(s, k) {
 		placeBoards();
-		const on = pitch < TURNED[1] / 2;
-		if (on !== headOn) { headOn = on; sceneCache.clear(); } // the flat rows move (see FLAT)
-		const cells = cellsAt(cur, s, k), SL = k > 0.5 ? s + 1 : s;
+		const { seen, spun } = turning(s, k), SL = k > 0.5 ? s + 1 : s;
+		opened = s >= ST.route ? 1 : s === ST.route - 1 ? stretch(k, 0.78, 0.98) : 0;
+		const cells = CHANGES.reduce((now, change) => change(now, s, k), cellsAt(cur, s, k));
+		planesIn = seen;
 		placeCamera(s, k);
 		drawRail();
 		drawPanels(SL);
 		drawOutlines();
+		drawLanes();
 		drawShadows(cells);
-		drawNet(s, k, SL);
-		drawProjections(s, k, SL);
-		drawTurns(cells, s, k);
-		drawMask(SL);
+		drawProducts(s, k);
+		drawFeeds(s, k);
+		drawMixes(s, k, SL);
 		drawAfterLayer();
-		drawHead(s, k, SL);
 		drawVeil();
+		drawKept();
+		drawMaps(s, k);
+		drawGates(s, k);
+		drawBoxes(s, k, SL);
+		drawHead(s, k);
 		const hovered = drawCubes(cells);
 		drawPanelHeadings(SL);
 		if (hovered) hovered.forEach(q => poly(q, null, C.gold, 2.4));
+		drawPlanes(cells, spun);
 		drawNames();
+		drawRowNorms(s, k);
 		drawWallLabels(SL);
+		drawRows(s, k);
+		drawDots(s, k);
+		drawOpened(s, k);
 		return SL;
 	}
 
@@ -698,43 +775,60 @@
 		const top = project(RAILX, 0.5, 0), end = project(RAILX, -AFTER_Y, 0);
 		line(top, end, '#c9c4cc', 1, 3);
 		['x', 'h', 'y'].forEach(b => line(project(RAILX, -(WALLS[b].top + 3), 0), project(-0.1, -(WALLS[b].top + 3), 0), '#c9c4cc', 1, 1.5));
-		['h', 'y'].forEach(b => {
-			const c = project(SUM_X, -(WALLS[b].top + 3), 0);
-			ctx.beginPath(); ctx.arc(c[0], c[1], 7, 0, 2 * Math.PI);
-			ctx.fillStyle = '#ffffff'; ctx.fill();
-			ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.stroke();
-			ctx.beginPath(); ctx.moveTo(c[0] - 4, c[1]); ctx.lineTo(c[0] + 4, c[1]); ctx.moveTo(c[0], c[1] - 4); ctx.lineTo(c[0], c[1] + 4); ctx.stroke();
+		onPlane(0, u => {
+			['h', 'y'].forEach(b => {
+				const x = u(SUM_X), y = u(WALLS[b].top + 3);
+				PEN.dot([x, y, 7], { fill: '#ffffff', colour: C.ink });
+				PEN.path([x - 4, y, x + 4, y], { colour: C.ink });
+				PEN.path([x, y - 4, x, y + 4], { colour: C.ink });
+			});
+			ctx.translate(u(RAILX) - 7, u(WALLS.h.top - 4));
+			ctx.rotate(-Math.PI / 2);
+			write('residual stream', 0, 0, face(10), GREY, 'center', 'alphabetic', false);
 		});
-		const at = project(RAILX, -(WALLS.h.top - 4), 0);
-		ctx.save();
-		ctx.translate(at[0] - 7, at[1]);
-		ctx.rotate(-Math.PI / 2);
-		write('residual stream', 0, 0, `10px ${FACE}`, '#8a848f', 'center', 'alphabetic', false);
-		ctx.restore();
 	}
-	// after the layer: the rail turns into the LM head's input
+	// after the layer: the rail goes on to the LM head's board, and along it, level, to z
 	function drawAfterLayer() {
-		const a = project(RAILX, -AFTER_Y, 0), b = project(RAILX, -HY.in, 0), c = project(NX.in(0) - 0.6, -HY.in, 0);
+		const a = project(RAILX, -AFTER_Y, 0), [x, y, z] = zPos(0), c = project(x - 0.7, y, z), before = project(x - 1.7, y, z);
+		const b = [a[0], c[1] + (a[0] - c[0]) * (c[1] - before[1]) / (c[0] - before[0])];
 		ctx.setLineDash([4, 4]);
 		ctx.strokeStyle = '#b8b3bc'; ctx.lineWidth = 2;
 		ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
 		ctx.setLineDash([]);
 		// beside y's last rows, where the next layer would take y as its x
-		const y = WALLS.y;
-		[[T - 2, 'then 31 more layers in Mixtral;'], [T - 1, 'this toy has one']].forEach(([row, str]) => {
-			const p = project(y.x + y.w + 0.7, -(y.top + row + 0.5), 0);
-			write(str, p[0], p[1], `italic 11px ${FACE}`, '#8a848f');
-		});
+		const wall = WALLS.y;
+		['then 31 more layers in Mixtral;', 'this toy has one'].forEach((str, i) => label(0, wall.x + wall.w + 0.7, -(wall.top + T - 1.5 + i), [[str, face(11, 'italic'), GREY]]));
 	}
-	// dashed outlines: each wall's room for six tokens
+	// dashed outlines: the room for six tokens of each of the stream's walls
 	function drawOutlines() {
 		ctx.setLineDash([3, 3]);
-		Object.values(WALLS).forEach(w => {
-			const q = [[0.08, 0.08], [w.w - 0.08, 0.08], [w.w - 0.08, T - 0.08], [0.08, T - 0.08]].map(([i, t]) => project(w.x + i * w.u, -(w.top + t * w.u), HS * w.u));
+		FRONT.forEach(b => {
+			const w = WALLS[b], q = [[0.08, 0.08], [w.w - 0.08, 0.08], [w.w - 0.08, T - 0.08], [0.08, T - 0.08]].map(([i, t]) => project(w.x + i, -(w.top + t), HS));
 			if (q.every(p => p[1] < -40) || q.every(p => p[1] > H + 40)) return;
 			poly(q, null, 'rgba(0,0,0,0.15)', 0.8);
 		});
 		ctx.setLineDash([]);
+	}
+	// attention's lanes: a faint band under every other head
+	function drawLanes() {
+		const { x0, x1 } = CASES[0];
+		onPlane(PANEL.z, u => range(NH).filter(n => n % 2 === 0).forEach(n => {
+			ctx.fillStyle = 'rgba(0,0,60,0.028)';
+			ctx.fillRect(u(x0 + 0.4), u(laneTop(n) - 0.75), u(x1 - x0 - 0.8), u(LANE.h));
+		}));
+	}
+	// an outline over each head's query where the earlier tokens' were: unlike the keys and values, none is kept
+	function drawKept() {
+		if (!cur) return;
+		onPlane(LANE.z, u => {
+			ctx.beginPath();
+			range(NH).forEach(n => roundRect(u(WALLS.q.x + 0.06), u(laneTop(n)), u(DH * SMALL - 0.12), u(cur * SMALL - 0.1), u(0.15)));
+			ctx.setLineDash([3, 3]);
+			ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+			ctx.lineWidth = 1;
+			ctx.stroke();
+			ctx.setLineDash([]);
+		});
 	}
 	// a rounded rectangle, added to the current path
 	const roundRect = (x, y, w, h, r) => { ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
@@ -747,18 +841,18 @@
 		fn(v => v * S);
 		ctx.restore();
 	}
-	// text on the board behind the scene point (x, y), in the board's own plane, so it turns with the board as its
-	// heading does; lines is [str, dy in the plane's pixels, font, colour], each from the point
-	function onBoard(x, y, lines) {
-		onPlane(backAt(y), u => lines.forEach(([str, dy, font, colour]) => write(str, u(x), u(-y) + dy, font, colour)));
+	// text in the scene, from the point (x, y) of the plane z and in that plane, so it leans and turns as the boards do.
+	// lines is [str, font, colour, dy, dx, align], the offsets in the plane's pixels
+	function label(z, x, y, lines) {
+		onPlane(z, u => lines.forEach(([str, font, colour, dy = 0, dx = 0, align]) => write(str, u(x) + dx, u(-y) + dy, font, colour, align)));
 	}
-	// a board's rectangle, on its plane (u turns scene units into the plane's pixels), and whether it is on screen
+	// a board's rectangle, on its plane (u turns scene units into the plane's pixels), and whether it is in view
 	const board = (c, u) => [u(c.x0), u(c.y0), u(c.x1 - c.x0), u(c.y1 - c.y0)];
-	const boardOnScreen = c => project(c.x1, -c.y1, c.z)[1] >= -20 && project(c.x0, -c.y0, c.z)[1] <= H + 40;
+	const boardOnScreen = c => inView(c.y0, c.y1, PANEL.z);
 	// each component is a white board on the back plane, with a hairline and a little shadow, a touch more while the
 	// token is inside it
 	function drawPanels(SL) {
-		CASES.filter(boardOnScreen).forEach(c => onPlane(c.z, u => {
+		CASES.filter(boardOnScreen).forEach(c => onPlane(PANEL.z, u => {
 			const on = caseOn(c, SL);
 			ctx.fillStyle = rgb(fade(WHITE, on ? 0.15 : 0.6));
 			shadowed(on ? 'rgba(30,40,80,0.15)' : 'rgba(30,40,80,0.10)', on ? 14 : 10, 0, on ? 5 : 3, () => ctx.fillRect(...board(c, u)));
@@ -767,34 +861,33 @@
 			ctx.strokeRect(...board(c, u));
 		}));
 	}
-	// the back layer steps back: a veil of paper over each board and what is drawn on it so far (edges, nodes, the
-	// mask); drawCubes pales the back layer's cubes the same way, and the front walls stay at full colour
+	// the back layer steps back: a veil of paper over each board and what is drawn on it so far (edges and
+	// nodes); drawCubes pales the cubes on the boards the same way
 	function drawVeil() {
-		CASES.filter(boardOnScreen).forEach(c => onPlane(c.z, u => {
+		CASES.filter(boardOnScreen).forEach(c => onPlane(PANEL.z, u => {
 			ctx.fillStyle = rgba(PAPER, 0.42);
 			ctx.fillRect(...board(c, u));
 		}));
 	}
 	// each board's heading, over its top edge and in its plane, so it turns with the board: its name, then its sizes
 	function drawPanelHeadings(SL) {
-		CASES.forEach(c => {
-			const on = caseOn(c, SL), p = project(c.x0, -c.y0, c.z), font = `bold 13px ${FACE}`;
-			if (p[1] < -10 || p[1] > H + 40) return;
-			onPlane(c.z, u => {
+		CASES.filter(boardOnScreen).forEach(c => {
+			const on = caseOn(c, SL), font = face(13, 'bold');
+			onPlane(PANEL.z, u => {
 				write(c.name, u(c.x0), u(c.y0) - 10, font, on ? C.ink : C.dim);
 				write(c.sub, u(c.x0) + measure(c.name, font) + 12, u(c.y0) - 9.5, `10px ${FACE}`, on ? C.mute : C.faint);
 			});
 		});
 	}
 
-	// soft shadows, never much: each cube's footprint cast down and right onto the back plane, a little farther for
-	// the nearer head layer. One path for all of them, drawn off the canvas so only its blurred shadow lands
+	// soft shadows, never much: each cube's footprint cast down and right onto the back plane, but for a row still in the
+	// air over the board. One path for all of them, drawn off the canvas so only its blurred shadow lands
 	const SHADOW = 'rgba(30,30,60,0.14)';
 	function drawShadows(cells) {
 		ctx.beginPath();
 		cells.forEach(c => {
-			if (c.ghost || c.hollow || c.op < 0.5 || c.sc < 0.5) return;
-			const z = backAt(c.y), d = 0.15 + 0.08 * (c.z - z), x = c.x + d, y = c.y - d, h = HS * c.sc * c.u;
+			if (c.ghost || c.hollow || (c.z > 0.5 && !FRONT.includes(c.b)) || c.op < 0.5 || c.sc < 0.5) return;
+			const z = PANEL.z, d = 0.15 + 0.08 * (c.z - z), x = c.x + d, y = c.y - d, h = HS * c.sc * c.u;
 			const q = [project(x - h, y + h, z), project(x + h, y + h, z), project(x + h, y - h, z), project(x - h, y - h, z)];
 			if (!onScreen(q[0], 60)) return;
 			q.forEach((pt, i) => (i ? ctx.lineTo(pt[0] - OFF, pt[1]) : ctx.moveTo(pt[0] - OFF, pt[1])));
@@ -835,7 +928,7 @@
 				visible.forEach((f, n) => poly(quads[n], null, `rgba(0,0,0,${c.fade < 0.3 ? 0.45 : 0.22})`, 0.7));
 				ctx.setLineDash([]);
 			} else {
-				const col = FRONT.includes(c.b) || c.rail ? c.col : fade(c.col, BACK_FADE);
+				const col = FRONT.includes(c.b) || c.rail || (c.t === cur && strong) ? c.col : fade(c.col, BACK_FADE);
 				visible.forEach((f, n) => poly(quads[n], rgb(col.map(v => Math.round(v * f.shade))), strong ? 'rgba(0,0,0,0.5)' : 'rgba(0,0,0,0.1)', strong ? 0.8 : 0.6));
 			}
 			ctx.globalAlpha = 1;
@@ -847,11 +940,352 @@
 		return hovered;
 	}
 
-	// a node of a network: white until the sweep reaches it, then its value's colour. Drawn by flushNodes; one
+	// the edges of the product u W: from each entry of u, at src, to each column, at dst(c). how(c) says how a column's
+	// are drawn, as weightEdge takes it, or false while there are none
+	const largest = (u, W) => { let m = 1e-9; u.forEach((x, i) => W[i].forEach(w => { m = Math.max(m, Math.abs(x * w)); })); return m; };
+	function drawWeights(u, W, src, dst, how, top = largest(u, W)) {
+		W[0].forEach((_, c) => {
+			const drawn = how(c), to = drawn && dst(c);
+			if (drawn) u.forEach((x, i) => weightEdge(src[i], to, W[i][c], x, top, drawn));
+		});
+		flushEdges();
+	}
+	// while a row is made in a gap, `on` of its strength: a column's edges come in its window `win` and stay
+	const making = (k, on, win) => c => { const [from, to] = win(c); return k >= from && { lit: k <= to + 0.01, on, rest: 0.05 * on }; };
+	const overRow = pos => c => { const [x, y, z] = pos(c); return project(x, y + SMALL / 2, z); }; // the top of a made row's cube
+	const underWall = b => range(D).map(f => project(f + 0.5, -(WALLS[b].top + cur + 1), 0)); // the foot of the token's row
+	// beside a gap, its products, [the product, its weight's shape, whether it is at work], `wide` apart: that one alone dark
+	function listProducts(b, wide, moving, rows) {
+		label(0, 16.6, -(WALLS[b].top + 2.6), rows.flatMap(([product, weight, on], i) => {
+			const font = face(12.5, on ? 'bold' : ''), colour = on ? C.ink : moving ? C.dim : C.mute;
+			return [[product, font, colour, 19 * i], [weight, font, colour, 19 * i, wide]];
+		}));
+	}
+	const rowLabel = (x, y, shape, sub) => label(ROW.z, x, y, [[shape, face(12.5, 'bold'), C.ink, -6], [sub, face(10.5), C.mute, 9]]);
+
+	// ĥ → r, g, u: the rows made in the gap over the experts, and each one's shape while it is there
+	const GATE_ROWS = [['r', 'W_g', '8×8', '1×8', 'a score an expert'], ['g', 'W_1^{[e]}', '8×3', '2×3'], ['u', 'W_3^{[e]}', '8×3', '2×3']];
+	function drawFeeds(s, k) {
+		if (!inView(WALLS.h.top, CASES[1].top, 0)) return;
+		const { hn, top } = TOK[cur], moving = k > 0 && GATE_ROWS.some(([b]) => FEEDS[b].step - 1 === s);
+		listProducts('h', 88, moving, GATE_ROWS.map(([b, W, size, made, sub = `experts ${top.join(' and ')}`]) => {
+			const { step, y, n, make, drop, W: weights } = FEEDS[b], on = moving && step - 1 === s && k >= make[0] && k < drop[1], left = 1 - clamp((k - drop[0]) / 0.03);
+			if (on && left) {
+				drawWeights(hn, weights(), underWall('h'), overRow(c => feedPos(b, c)), making(k, clamp((k - make[0]) / (make[1] - make[0])) * left, c => feedWin(b, c)));
+				ctx.globalAlpha = left;
+				rowLabel(feedPos(b, n - 1)[0] + 0.9, y, `$${b}_t ∈ ℝ^{${made}}$`, sub);
+				ctx.globalAlpha = 1;
+			}
+			return [`$${b}_t = ĥ_t${W}$`, `$${W} ∈ ℝ^{${size}}$`, on];
+		}));
+	}
+	// o → o W_o and G m → f: the rows under the two boards, mixed into the stream. The edges go from a row's cubes to the
+	// top of the wall's columns, and the weight is named at the row's right end, clear of them
+	function drawMixes(s, k, SL) {
+		const t = TOK[cur], { at, live } = sweep(s, k);
+		[
+			{ step: ST.wo, b: 'h', u: t.cat, W: model.Wo, pos: flatPos, name: ['$W_o ∈ ℝ^{16×8}$', 'the heads mix'], x: FLAT.x + NH * DH * SMALL + 1.5, y: FLAT.y - 1.4 },
+			{ step: ST.down, b: 'y', u: t.ex.flatMap((x, h) => x.m.map(m => m * t.G[h])), W: t.top.flatMap(e => model.EX[e].W2), pos: flat2Pos, name: ['$W_2^{[e]} ∈ ℝ^{3×8}$', 'the two experts mix, by $G$'], x: 21.1, y: FLAT2.y - 1.2 },
+		].forEach(({ step, b, u, W, pos, name, x, y }) => {
+			const { top } = WALLS[b], on = SL === step;
+			if (!inView(-pos(0)[1], top, 0)) return;
+			const done = at(step, ...MIX) * (on ? 1 : SL < step ? 0 : 0.35), src = u.map((_, c) => { const [px, py, pz] = pos(c); return project(px, py - SMALL / 2, pz); });
+			drawWeights(u, W, src, f => project(f + 0.5, -top + 0.05, 0), f => ({ lit: live(step, ...mixWin(f)), on: done, rest: 0.04 }));
+			label(0, x, y, [[name[0], face(11, 'bold'), on ? C.ink : C.dim, 0, 0, 'center'], [name[1], face(9.5), on ? C.mute : C.faint, 12, 0, 'center']]);
+		});
+	}
+
+	// x̂ → q, k, v, in the gap over attention
+	function drawProducts(s, k) {
+		if (!inView(0, CASES[0].top, 0)) return;
+		const { xn } = TOK[cur], moving = s === ST.qkv - 1 && k > 0, top = Math.max(...PROJ.map(([, W]) => largest(xn, W)));
+		listProducts('x', 78, moving, PROJ.map(([b, W]) => {
+			const n = W[0].length, { make, cut, drop } = BEATS[b], done = moving && clamp((k - make[0]) / (make[1] - make[0])) * (1 - clamp((k - cut[0] + 0.02) / 0.03));
+			if (done) drawWeights(xn, W, underWall('x'), overRow(rowPos), making(k, done, c => makeWin(b, c, n)), top);
+			return [`$${b}_t = x̂_tW_${b}$`, `$W_${b} ∈ ℝ^{${D}×${n}}$`, moving && k >= make[0] && k < drop[1]];
+		}));
+	}
+	// the row being made, by its shape before and after the cut, and each head's name from the cut until it is home
+	function drawRows(s, k) {
+		if (s !== ST.qkv - 1 || !k) return;
+		PROJ.forEach(([b, W]) => {
+			const n = W[0].length, { make, cut, drop } = BEATS[b], whole = k < cut[0];
+			const shown = clamp((k - make[0]) / 0.02) * (1 - clamp((k - drop[0]) / 0.03)), tagged = clamp((k - cut[0]) / 0.02) * (1 - clamp((k - drop[1] + 0.02) / 0.02));
+			ctx.globalAlpha = shown;
+			if (shown) rowLabel(lerp(ROW.x + n * SMALL, WALLS[b].x + DH * SMALL, stretch(k, ...cut)) + 0.7, ROW.y, `$${b}_t ∈ ℝ^{${whole ? `1×${n}` : `${n / DH}×${DH}`}}$`, whole ? 'one row' : `cut into ${n / DH} heads`);
+			ctx.globalAlpha = tagged;
+			if (tagged) range(n / DH).forEach(h => {
+				const [x, y, z] = along(madePath(b, h * DH, n, cellPos(b, h, cur, 0)).path, k);
+				onPlane(z, u => drawTag(b, h, u(x - SMALL / 2) - 14, u(-y)));
+			});
+		});
+		ctx.globalAlpha = 1;
+	}
+
+	// ---- RoPE's planes, in each lane in the place of its heatmap: a column for q and one for k, a row a pair (see SPIN)
+	let planesIn = 0; // how far they are in; drawScene keeps it
+	// the cubes with the pairs of q and k spun of the way round. A pair comes forward by as much as it has to turn, and
+	// the row before the turn stays under it, small
+	function turned(cells, s, k) {
+		const { seen, spun } = turning(s, k);
+		if (!seen) return cells;
+		const out = new Map(cells);
+		HEADS.forEach(([b, h]) => THETA.forEach((rate, j) => {
+			const before = pairOf(b, h, j), off = Math.sin(Math.PI * spun) * clamp(cur * rate);
+			turn(before, spun * cur * rate).forEach((v, e) => {
+				const id = `${b}|${h}|${cur}|${2 * j + e}`, c = out.get(id);
+				out.set(id + '|was', { ...c, ghost: true, y: c.y - 1.02 * SMALL * seen, col: valueColour(before[e]), sc: 0.56, op: seen });
+				out.set(id, { ...c, y: c.y + 0.35 * off, z: c.z + 1.1 * off, sc: 1 + 0.12 * off, col: valueColour(v) });
+			});
+		}));
+		return out;
+	}
+	// where on the plane z the foot of a head's row shows, under its second pair
+	function footOn(cells, b, h, z) {
+		const [m, n] = [2, 3].map(i => cells.get(`${b}|${h}|${cur}|${i}`)), p = project((m.x + n.x) / 2, m.y - m.u / 2, m.z + m.u / 2);
+		const o = project(0, 0, z), ex = project(1, 0, z), ey = project(0, -1, z), x = (p[0] - o[0]) / (ex[0] - o[0]);
+		return [x, (p[1] - o[1] - x * (ex[1] - o[1])) / (ey[1] - o[1])];
+	}
+	const HUE = { q: [48, 112, 108], k: [128, 80, 126], v: [84, 92, 140] }; // the tags' teal, plum and slate
+	function drawTag(b, h, x, y) {
+		ctx.beginPath();
+		roundRect(x - 10.5, y - 7.5, 21, 15, 4);
+		ctx.fillStyle = rgb(tint(HUE[b], 0.13));
+		ctx.fill();
+		ctx.strokeStyle = rgb(tint(HUE[b], 0.45));
+		ctx.lineWidth = 0.8;
+		ctx.stroke();
+		write(b + h, x, y + 0.5, `bold 11px ${FACE}`, rgb(HUE[b]), 'center', 'middle', false);
+	}
+	function drawPlanes(cells, spun) {
+		if (!planesIn) return;
+		const left = MAP.x + 1.6, colX = b => left + (b === 'q' ? 1.5 : 3.9), rowY = j => 1.85 + j * 2.25;
+		onPlane(LANE.z, u => {
+			HEADS.forEach(([b, h]) => {
+				const top = laneTop(laneOf(b, h)), [x, foot] = footOn(cells, b, h, LANE.z);
+				THETA.forEach((rate, j) => drawPlane(u(colX(b)), u(top + rowY(j)), u(0.78), pairOf(b, h, j), spun * cur * rate, planesIn));
+				drawTag(b, h, u(colX(b)), u(top + 0.3));
+				drawTag(b, h, u(x + 1.75), u(foot - 0.5));
+			});
+			range(NH).forEach(n => THETA.forEach((rate, j) => {
+				const y = u(laneTop(n) + rowY(j));
+				write(`pair ${j}`, u(left), y - 6, face(11, 'bold'), C.ink, 'right');
+				write(`${fmt(spun * cur * rate, j ? 3 : 1)} rad`, u(left), y + 7, face(10), C.mute, 'right');
+			}));
+			const y = u(WALLS.q.top) - 18, font = face(11);
+			write('before', u(left), y, font, OCHRE);
+			write('after', u(left) + measure('before', font) + 6, y, font, C.navy);
+			if (!cur) write('$t = 0$, so nothing turns', u(left), y - 16, font, C.navy);
+			ctx.globalAlpha = 1;
+		});
+	}
+	// a pair's plane, r about (x, y): the pair in gold, the angle it has turned through, and where that takes it in
+	// navy. The turn keeps its length, so every plane is drawn to its own pair's; it leaves the alpha set
+	function drawPlane(x, y, r, pair, angle, alpha = 1) {
+		const from = Math.atan2(pair[1], pair[0]), arrow = (a, colour, width) => PEN.arrow([x, y, x + r * Math.cos(a), y - r * Math.sin(a)], { colour, width, alpha });
+		ctx.globalAlpha = alpha;
+		PEN.path(arcOf(x, y, r, 0, 2 * Math.PI), { colour: SOFT });
+		PEN.path(arcOf(x, y, r / 2, from, from + angle), { colour: C.gold, width: 1.3 });
+		arrow(from, C.gold, 1.6);
+		arrow(from + angle, C.navy, 1.9);
+	}
+
+	// ---- the weights as heatmaps, one a lane at every step: a row the token that reads, a column the token it reads, and
+	// in each cell its number. The token's own row fills with its scores, a key at a time, which are divided by √d_h, and
+	// the softmax turns them into weights: each to its exponential, then each of those over their sum
+	const SOFTMAX = { exp: [0.08, 0.34], sum: [0.4, 0.48], divide: [0.6, 0.88], leave: [0.92, 1] };
+	function square(u, x, y, w, h, fill, alpha) { // a cell of the board, y down it
+		ctx.globalAlpha = alpha;
+		ctx.fillStyle = fill;
+		ctx.fillRect(u(x) + 0.5, u(y) + 0.5, u(w) - 1, u(h) - 1);
+		ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+		ctx.lineWidth = 0.7;
+		ctx.strokeRect(u(x) + 0.5, u(y) + 0.5, u(w) - 1, u(h) - 1);
+	}
+	function ring(u, x, y, w, h, colour, width) {
+		ctx.strokeStyle = colour;
+		ctx.lineWidth = width;
+		ctx.strokeRect(u(x), u(y), u(w), u(h));
+	}
+	// a cell with its number in it, a weight or a score, and how `dark` it is; a longer number is smaller
+	function numberSquare(u, x, y, v, alpha, { weight, bold, w = MAP.w, max = 4, fill = weight ? weightColour(v) : valueColour(v, max), dark = weight ? v + 0.05 : strength(v, max) } = {}) {
+		const str = fmt(v), long = str.length > 4;
+		square(u, x, y, w, SMALL, rgb(fill), alpha);
+		write(str, u(x + w / 2), u(y + SMALL / 2) + 0.5, face(clamp(S * (long ? 0.39 : 0.45), 6, 11), bold && !long ? 'bold' : ''), textOn(dark), 'center', 'middle', false);
+	}
+	// a formula in parts, [text, whether it is at work]: those are dark, or all of them if none is
+	function formula(x, y, parts) {
+		const some = parts.some(p => p[1]);
+		parts.forEach(([str, on]) => {
+			const font = face(10.5, on ? 'bold' : '');
+			write(str, x, y, font, on || !some ? C.ink : C.dim);
+			x += setMaths(str, font).width;
+		});
+	}
+	const look = t => t === cur ? [face(10.5, 'bold'), C.navy] : t < cur ? [face(10.5), C.ink] : [face(10.5, 'italic'), C.dim]; // a token's name
+	// head n's row at k of the softmax, on its way from scores to weights, and the sum in the corner no key is read from
+	function drawSoftmax(u, n, k) {
+		const { sc, w } = TOK[cur].heads[n], top = laneTop(n), exps = sc.map(Math.exp), sum = exps.reduce((a, v) => a + v);
+		const raised = stretch(k, ...SOFTMAX.exp), divided = stretch(k, ...SOFTMAX.divide);
+		sc.forEach((v, j) => numberSquare(u, MAP.x + j * MAP.w, top + cur * SMALL, lerp(lerp(v, exps[j], raised), w[j], divided), 1, {
+			bold: true, fill: between(valueColour(v, 4), weightColour(w[j]), raised).map(Math.round), dark: lerp(strength(v, 4), w[j] + 0.05, raised),
+		}));
+		ctx.globalAlpha = stretch(k, ...SOFTMAX.sum) * (1 - stretch(k, ...SOFTMAX.leave));
+		write(`sum ${fmt(lerp(sum, 1, divided))}`, u(MAP.x + T * MAP.w) - 4, u(top + 1.5 * SMALL), face(10.5, 'bold'), C.ink, 'right', 'middle', false);
+	}
+	function drawMaps(s, k) {
+		const strong = i => [ST.scores, ST.softmax, ST.blend].includes(i) ? 1 : 0.42, alpha = (1 - planesIn) * lerp(strong(s), strong(Math.min(NST - 1, s + 1)), k);
+		if (alpha < 0.02) return;
+		const scoring = s === ST.scores - 1, mixing = s === ST.scores && k > 0, soft = s > ST.scores; // the token's row holds weights
+		onPlane(LANE.z, u => {
+			ctx.globalAlpha = alpha;
+			// one heading for every step, the part of its formula at work dark
+			const rest = s === ST.scores && !k, over = scoring && k > ROOT[0], root = scoring ? lerp(Math.sqrt(DH), 1, stretch(k, ...ROOT)) : 1;
+			const left = u(MAP.x), y0 = u(WALLS.q.top) - 45, outer = mixing || (s === ST.softmax && !k);
+			write(`$A ∈ ℝ^{${NH}×${T}×${T}}$`, left, y0, face(13, 'bold'), C.ink);
+			formula(left, y0 + 14, [['softmax(', outer], ['$q′K′^⊤$', rest || (scoring && k > 0 && !over)], ['$ / √d_h$', rest || over], [')', outer]]);
+			range(T).forEach(t => {
+				ctx.save();
+				ctx.translate(u(MAP.x + (t + 0.5) * MAP.w), u(WALLS.q.top) - 4);
+				ctx.rotate(-Math.PI / 5);
+				write(`${WORDS[t]}$_${t}$`, 0, 0, ...look(t));
+				ctx.restore();
+			});
+			range(NH).forEach(n => {
+				const top = laneTop(n), hd = TOK[cur].heads[n];
+				range(T).forEach(t => {
+					const y = top + t * SMALL, row = t < cur ? TOK[t].heads[n].w : soft ? hd.w : hd.sc;
+					ctx.globalAlpha = alpha;
+					write(`${WORDS[t]}$_${t}$`, left - 5, u(y + SMALL / 2), ...look(t), 'right');
+					range(T).forEach(j => {
+						const x = MAP.x + j * MAP.w, [a, b] = keyBeat(j);
+						const made = j > t || t > cur ? 0 : t < cur || s >= ST.scores ? 1 : scoring ? stretch(k, lerp(a, b, 0.45), lerp(a, b, 0.8)) : 0;
+						if (made < 1) square(u, x, y, MAP.w, SMALL, j > t ? '#f3f2f3' : '#ffffff', alpha); // grey is never read
+						if (made && !(mixing && t === cur)) numberSquare(u, x, y, t === cur ? row[j] * root : row[j], alpha * made, { weight: t < cur || soft, bold: t === cur });
+					});
+				});
+				if (mixing) drawSoftmax(u, n, k);
+				ctx.globalAlpha = alpha;
+				write(`head ${n}, $A^{(${n})}$`, u(MAP.x + T * MAP.w) - 4, u(top + SMALL / 2), face(10.5), C.ink, 'right', 'middle', false);
+				if (s >= ST.scores || (scoring && k > keyBeat(0)[0])) ring(u, MAP.x, top + cur * SMALL, (cur + 1) * MAP.w, SMALL, C.navy, 1.6);
+			});
+			ctx.globalAlpha = 1;
+		});
+	}
+	// the router: the token's eight scores land in its row, the two largest stay and their softmax is their experts' shares
+	function drawGates(s, k) {
+		if (!inView(GATES.top - 3, GATES.top + T * SMALL)) return;
+		const t = TOK[cur], p = s >= ST.route ? 1 : s === ST.route - 1 ? k : 0, on = s >= ST.route - 1 && s < ST.down, alpha = on ? 1 : 0.42;
+		const there = clamp((p - FEEDS.r.drop[1]) / 0.02), kept = stretch(p, 0.74, 0.82), mixed = p > 0.88;
+		// token i's cell for expert e: a number and how far it is in, or null for one it does not run
+		const cell = (i, e) => {
+			const r = TOK[i], n = r.top.indexOf(e);
+			if (i > cur) return;
+			if (i < cur || mixed) return n < 0 ? null : { v: r.G[n], op: 1, weight: true };
+			return { v: r.r[e], op: there * (n < 0 ? 1 - kept : 1) };
+		};
+		onPlane(LANE.z, u => {
+			ctx.globalAlpha = alpha;
+			const left = u(GATES.x), y0 = u(GATES.top) - 45, working = p > 0 && p < 1;
+			write(`$G ∈ ℝ^{${T}×${NE}}$`, left, y0, face(13, 'bold'), on ? C.ink : C.dim);
+			formula(left, y0 + 14, [['softmax(top$_2$(', working && p > 0.7], ['$ĥW_g$', working && p <= 0.7], ['))', working && p > 0.7]]);
+			range(NE).forEach(e => {
+				const picked = p > 0.78 && t.top.includes(e);
+				write(e, u(GATES.x + (e + 0.5) * GATES.w), u(GATES.top) - 8, face(10.5, picked ? 'bold' : ''), picked ? C.navy : C.mute, 'center');
+			});
+			write('expert', left - 5, u(GATES.top) - 8, face(10.5, 'italic'), C.mute, 'right');
+			range(T).forEach(i => {
+				const y = GATES.top + i * SMALL;
+				ctx.globalAlpha = alpha;
+				write(`${WORDS[i]}$_${i}$`, left - 5, u(y + SMALL / 2), ...look(i), 'right');
+				range(NE).forEach(e => {
+					const c = cell(i, e), x = GATES.x + e * GATES.w;
+					square(u, x, y, GATES.w, SMALL, c === null ? '#f3f2f3' : '#ffffff', alpha);
+					if (c?.op) numberSquare(u, x, y, c.v, alpha * c.op, { weight: c.weight, bold: i === cur, w: GATES.w });
+				});
+			});
+			ctx.globalAlpha = alpha;
+			if (there) ring(u, GATES.x, GATES.top + cur * SMALL, NE * GATES.w, SMALL, C.navy, 1.6);
+			if (s === ST.route - 1 && kept) t.top.forEach(e => { ctx.globalAlpha = kept; ring(u, GATES.x + e * GATES.w, GATES.top + cur * SMALL, GATES.w, SMALL, C.gold, 2); });
+			ctx.globalAlpha = 1;
+		});
+	}
+	// the LM head: W_U's edges run from z to each word in turn, making its logit; the softmax then draws a bar beside each
+	// word, and the longest is the pick
+	function drawHead(s, k) {
+		if (!boardOnScreen(LAST)) return;
+		const t = TOK[cur], { at } = sweep(s, k), on = s >= ST.finalNorm, logits = at(ST.logits, 0, 1), picking = at(ST.pick, 0, 1);
+		const making = logits > 0 && logits < 1, soft = ease(at(ST.pick, 0.1, 0.75)), won = picking > 0.82, alpha = on ? 1 : 0.42;
+		drawUnembed(logits, 1 - at(ST.pick, 0, 0.15));
+		onPlane(LANE.z, u => {
+			const heading = (x, y, name, sub, dark, working) => {
+				write(name, u(x), y - 15, face(13, 'bold'), dark ? C.ink : C.dim);
+				write(sub, u(x), y, face(10.5, working ? 'bold' : ''), working ? C.ink : C.dim);
+			};
+			const top = u(HEAD.top) - 12, landed = at(ST.finalNorm, ...NORM.grow) > 0, zMade = at(ST.finalNorm, ...NORM.divide) > 0.5;
+			ctx.globalAlpha = on || landed ? 1 : alpha;
+			heading(HEAD.zx, u(HEAD.z) - 14, landed && !zMade ? '$y_t ∈ ℝ^{1×8}$' : '$z_t ∈ ℝ^{1×8}$', landed ? `$y_t$ / rms($y_t$), rms = ${t.zrms.toFixed(2)}` : 'RMSNorm($y_t$)', landed, landed && s <= ST.finalNorm);
+			if (!landed) {
+				ctx.setLineDash([3, 3]);
+				ring(u, HEAD.zx, HEAD.z, SMALL, D * SMALL, 'rgba(0,0,0,0.18)', 1);
+				ctx.setLineDash([]);
+			}
+			drawNorm(u, at);
+			ctx.globalAlpha = alpha;
+			heading(HEAD.zx, u(HEAD.top + NV * SMALL) - 8, '$W_U ∈ ℝ^{8×16}$', 'a column a word', on, making);
+			heading(HEAD.logit, top, '$ℓ_t ∈ ℝ^{1×16}$', '$z_tW_U$', logits > 0, making);
+			heading(HEAD.bar, top, '$p_t ∈ ℝ^{1×16}$', 'softmax($ℓ_t$)', picking > 0, picking > 0 && picking < 1);
+			VOCAB.forEach((w, j) => {
+				const y = wordY(j), [from, to] = logitWin(j), made = ease(at(ST.logits, from + 0.03, to)), best = won && j === t.pick, next = won && j === t.nextReal;
+				write(w, u(HEAD.word), u(y), face(11.5, best ? 'bold' : ''), best ? C.navy : C.ink);
+				square(u, HEAD.logit, y - SMALL / 2, LOGITW, SMALL, '#ffffff', alpha);
+				if (made) numberSquare(u, HEAD.logit, y - SMALL / 2, t.logits[j], made, { w: LOGITW, max: 6 });
+				ctx.globalAlpha = alpha;
+				if (!soft) return;
+				const long = Math.max(0.05, 7 * t.probs[j] / Math.max(t.probs[t.pick], 0.35)) * soft, high = SMALL - 0.24;
+				ctx.fillStyle = rgb(best ? NAVY : tint(NAVY, 0.45));
+				ctx.fillRect(u(HEAD.bar), u(y - high / 2), u(long), u(high));
+				if (best) ring(u, HEAD.bar, y - high / 2, long, high, C.gold, 2.2);
+				const tag = best ? `  ← picked${next ? ', and next' : ''}` : next ? '  ← next' : '';
+				if (soft > 0.8) write(t.probs[j].toFixed(2) + tag, u(HEAD.bar + long) + 6, u(y), face(10, best ? 'bold' : ''), best ? C.navy : next ? C.red : C.mute);
+			});
+			ctx.globalAlpha = 1;
+		});
+	}
+	// the final norm, beside z's column: each entry of y, a bar as long as its size, and their rms. All are divided by
+	// that one number, so they shrink together until their rms is 1; the logits' edges then take the place
+	function drawNorm(u, at) {
+		const { y, zrms } = TOK[cur], grown = ease(at(ST.finalNorm, ...NORM.grow)), marked = ease(at(ST.finalNorm, ...NORM.mark)), left = 1 - at(ST.logits, 0, 0.07);
+		if (!grown || !left) return;
+		const by = lerp(1, 1 / zrms, ease(at(ST.finalNorm, ...NORM.divide))), x = HEAD.zx + SMALL + 2.2, UNIT = 0.9, foot = HEAD.z + D * SMALL, mark = u(x + zrms * by * UNIT);
+		const long = v => Math.abs(v) * by * UNIT * grown;
+		ctx.globalAlpha = left;
+		y.forEach((v, i) => {
+			ctx.fillStyle = rgb(tint(v < 0 ? RED : NAVY, 0.4));
+			ctx.fillRect(u(x), u(HEAD.z + i * SMALL + 0.16), u(long(v)), u(SMALL - 0.32));
+		});
+		ctx.globalAlpha = left * marked;
+		PEN.path([mark, u(HEAD.z - 0.1), mark, u(foot + 0.15)], { colour: C.ink, width: 1.2, dash: [4, 3] });
+		write(`rms ${fmt(zrms * by)}`, mark, u(foot) + 11, face(10.5, 'bold'), C.ink, 'center');
+		ctx.globalAlpha = left * grown;
+		y.forEach((v, i) => write(fmt(v * by), u(x) - 6, u(HEAD.z + (i + 0.5) * SMALL), face(10), C.mute, 'right'));
+	}
+	// W_U's edges at p of the move into Logits, a word's at a time, and at `left` of their strength after it
+	function drawUnembed(p, left) {
+		if (!p || !left) return;
+		const src = range(D).map(f => { const [x, y, z] = zPos(f); return project(x + SMALL / 2, y, z); });
+		drawWeights(TOK[cur].zn, model.WU, src, j => project(HEAD.logit - 0.1, -wordY(j), LANE.z), j => {
+			const [from, to] = logitWin(j), on = clamp((p - from) / 0.03) * left;
+			return on > 0 && { lit: p < to && p < 1, on, rest: 0.07 * on };
+		});
+	}
+
+	// a neuron's node: white until its value is there, then its colour. Drawn by flushNodes; one
 	// that nothing goes through fades back by op and casts no shadow
-	function drawNode(p, r, val, max, fill, id, on, hit, op = 1) {
-		liftedNodes.push({ p, r, id, op, fill: fill > 0 ? rgb(fade(valueColour(val, max), 1 - fill)) : '#ffffff', stroke: on || fill > 0 ? C.ink : C.dim });
-		nodeHits.push({ id, ...hit, val, fill, x: p[0], y: p[1], r: Math.max(r, 6) });
+	function drawNode(p, r, val, fill, { kind, n }, on, op) {
+		const id = `${kind}|${n}`;
+		liftedNodes.push({ p, r, id, op, fill: fill > 0 ? rgb(fade(valueColour(val), 1 - fill)) : '#ffffff', stroke: on || fill > 0 ? C.ink : C.dim });
+		nodeHits.push({ id, kind, n, val, fill, x: p[0], y: p[1], r: Math.max(r, 6) });
 	}
 	function flushNodes() {
 		const disc = (n, r) => { ctx.beginPath(); ctx.arc(n.p[0], n.p[1], r, 0, 2 * Math.PI); };
@@ -869,326 +1303,204 @@
 		});
 		liftedNodes = [];
 	}
-	// a label to the right of the experts or the LM head, on its board: a name over its Mixtral size
-	function sideLabel(y, name, sub, on) {
-		onBoard(FX + NETW + 0.9, -y, [[name, sub ? -7 : 0, `bold 12.5px ${FACE}`, on ? C.ink : C.dim],
-			...(sub ? [[sub, 7, `10px ${FACE}`, on ? C.mute : C.faint]] : [])]);
-	}
-	// the largest |input × weight| over a bundle, so brightness is relative
-	const brightest = (u, Wm) => { let m = 1e-9; u.forEach((ui, i) => Wm[i].forEach(w => { m = Math.max(m, Math.abs(ui * w)); })); return m; };
-
-	// the experts, drawn as the networks they are: every weight an edge, lit by input × weight as the sweep passes.
-	// The router's edges come first, into a score for each expert; then only the two experts it picks are run. The
-	// other six keep their weights, but nothing goes through them
-	function drawNet(s, k, SL) {
+	// the experts, a box each: beams from the two cells the router keeps open their boxes, and only through those does
+	// anything go
+	function drawBoxes(s, k, SL) {
+		const [top, floor] = BOX;
 		nodeHits = [];
-		const t = TOK[cur], { at, live } = sweep(s, k);
-		const on = SL >= ST.norm2 && SL <= ST.down, fm = on ? 1 : 0.5;
-		const P = (kind, i) => project(...netPos(kind, i));
-		if (P('out', 0)[1] < -30 || P('in', 0)[1] > H + 30) return;
-		const pin = range(D).map(f => P('in', f)), pout = range(D).map(f => P('out', f)), pr = range(NE).map(e => P('r', e));
-		const pg = range(NN).map(n => P('g', n)), pu = range(NN).map(n => P('u', n)), pm = range(NN).map(n => P('m', n));
-		// the pick, as far as it has come; the neurons of the two picked experts, in their order; what each one holds
-		const picked = at(ST.route, 0.8, 0.95), slot = n => t.top.indexOf(Math.floor(n / FE));
-		const run = range(NN).filter(n => slot(n) >= 0), rec = n => t.ex[slot(n)];
-		const rest = n => slot(n) < 0 ? 0.05 - 0.03 * picked : 0.05; // an unlit edge; a passed-over expert's fades back
-		const cr = brightest(t.hn, model.Wg), mm = Math.max(1e-9, ...t.ex.flatMap(x => x.m.map(Math.abs)));
-		const most = f => Math.max(...t.ex.map(f));
-		const c1 = most(x => brightest(t.hn, model.EX[x.e].W1)), c3 = most(x => brightest(t.hn, model.EX[x.e].W3));
-		const c2 = most((x, n) => brightest(x.m.map(v => v * t.G[n]), model.EX[x.e].W2));
-		const hovE = [];
-		// each expert's box, on the front plane; the two the router opens are shaded
-		onPlane(0, u => range(NE).forEach(e => {
-			const open = t.top.includes(e) ? picked : 0;
-			ctx.beginPath();
-			roundRect(u(EX0(e) - 0.14), u(NY.g - 0.75), u(EW + 0.28), u(NY.m - NY.g + 1.4), u(0.3));
-			if (open) { ctx.fillStyle = rgba(INK, 0.1 * open); ctx.fill(); }
-			ctx.setLineDash(open ? [] : [3, 3]);
-			ctx.strokeStyle = open ? rgba(INK, (0.3 + 0.4 * fm) * open) : 'rgba(0,0,0,0.16)';
-			ctx.lineWidth = 1;
-			ctx.stroke();
-			ctx.setLineDash([]);
-		}));
-		// the router: W_g's edges into a score for each expert
-		for (let e = 0; e < NE; e++) {
-			const a0 = 0.32 + 0.4 * e / NE, done = at(ST.route, a0, a0 + 0.05), lit = live(ST.route, a0, a0 + 0.05);
-			for (let f = 0; f < D; f++) {
-				const w = model.Wg[f][e], id = `wg|0|${f}|${e}`;
-				if (id === hoverKey) hovE.push([pin[f], pr[e]]);
-				weightEdge(pin[f], pr[e], w, t.hn[f], lit, done * fm, cr);
-			}
-		}
-		// W3 edges into the value nodes, then W1 edges into the gate nodes
-		[['w3', 1, 'W3', pu, c3], ['w1', 0, 'W1', pg, c1]].forEach(([b, h, Wn, dst, cm]) => {
-			for (let n = 0; n < NN; n++) {
-				const ri = run.indexOf(n), a0 = 0.3 + 0.6 * Math.max(0, ri) / run.length;
-				const done = ri < 0 ? 0 : at(ST.gateUp, a0, a0 + 0.07), lit = ri >= 0 && live(ST.gateUp, a0, a0 + 0.07);
-				for (let f = 0; f < D; f++) {
-					const w = model.EX[Math.floor(n / FE)][Wn][f][n % FE], id = `${b}|${h}|${f}|${n}`;
-					if (id === hoverKey) hovE.push([pin[f], dst[n]]);
-					weightEdge(pin[f], dst[n], w, t.hn[f], lit, done * fm, cm, rest(n));
-				}
-			}
-		});
-		// each neuron: gate and value meet in the product node
-		for (let n = 0; n < NN; n++) {
-			const ri = run.indexOf(n), a0 = 0.15 + 0.7 * Math.max(0, ri) / run.length;
-			const done = ri < 0 ? 0 : at(ST.swiglu, a0, a0 + 0.12), lit = ri >= 0 && live(ST.swiglu, a0, a0 + 0.12);
-			const alpha = lit ? 0.95 : (ri < 0 ? 0.14 - 0.08 * picked : 0.14) + done * fm * 0.75 * Math.abs(rec(n)?.m[n % FE] ?? 0) / mm;
-			line(pg[n], pm[n], '#45404a', alpha, lit ? 1.6 : 1);
-			line(pu[n], pm[n], '#45404a', alpha, lit ? 1.6 : 1);
-		}
-		// W2 edges into the outputs, each picked expert's scaled by its weight from the router
-		for (let j = 0; j < D; j++) {
-			const a0 = 0.1 + 0.75 * j / D, done = at(ST.down, a0, a0 + 0.08), lit = live(ST.down, a0, a0 + 0.08);
-			for (let n = 0; n < NN; n++) {
-				const w = model.EX[Math.floor(n / FE)].W2[n % FE][j], id = `w2|0|${j}|${n}`, x = rec(n);
-				if (id === hoverKey) hovE.push([pm[n], pout[j]]);
-				if (!x) { line(pm[n], pout[j], sign(w), rest(n), 0.8); continue; }
-				weightEdge(pm[n], pout[j], w, t.G[slot(n)] * x.m[n % FE], lit, done * fm, c2);
-			}
-		}
-		flushEdges();
-		hovE.forEach(([a, b]) => line(a, b, C.gold, 1, 2.6));
-		// the router opens the two boxes
-		t.top.forEach(e => line(pr[e], project(NX.r(e), -(NY.g - 0.75), 0), rgb(INK), picked, 2));
-		ctx.globalAlpha = 1;
-		// the nodes fill as the sweep reaches them
-		const node = (kind, i, p, val, fill, id, op) => drawNode(p, NR[kind] * S, val, 3, fill, id, on, { kind, i }, op);
-		const inDone = at(ST.route, 0.18, 0.3);
-		for (let f = 0; f < D; f++) node('in', f, pin[f], t.hn[f], inDone, `hc|0|${cur}|${f}`);
-		for (let e = 0; e < NE; e++) { const a0 = 0.32 + 0.4 * e / NE; node('r', e, pr[e], t.r[e], at(ST.route, a0 + 0.02, a0 + 0.07), `r|0|${cur}|${e}`); }
-		for (let n = 0; n < NN; n++) {
-			const ri = run.indexOf(n), c = n % FE, x = rec(n);
-			if (!x) { ['g', 'u', 'm'].forEach(kind => node(kind, n, P(kind, n), 0, 0, `${kind}|${kind === 'u' ? 1 : 0}|${cur}|${n}`, 1 - 0.55 * picked)); continue; }
-			const a0 = 0.3 + 0.6 * ri / run.length, d = at(ST.gateUp, a0 + 0.02, a0 + 0.07), b0 = 0.15 + 0.7 * ri / run.length;
-			node('g', n, pg[n], x.g[c], d, `g|0|${cur}|${n}`);
-			node('u', n, pu[n], x.u[c], d, `u|1|${cur}|${n}`);
-			node('m', n, pm[n], x.m[c], at(ST.swiglu, b0, b0 + 0.12), `m|0|${cur}|${n}`);
-		}
-		for (let j = 0; j < D; j++) { const a0 = 0.1 + 0.75 * j / D; node('out', j, pout[j], t.f[j], at(ST.down, a0, a0 + 0.08), `fc|0|${cur}|${j}`); }
-		flushNodes();
-		// the two picked: a ring and the weight each one gets
-		if (picked > 0) {
-			ctx.globalAlpha = picked;
-			t.top.forEach((e, n) => {
+		if (!inView(top, floor)) return;
+		const t = TOK[cur], { at } = sweep(s, k), on = SL >= ST.norm2 && SL <= ST.down, picked = at(ST.route, 0.8, 0.95), runs = e => t.top.includes(e);
+		onPlane(LANE.z, u => {
+			range(NE).forEach(e => {
+				const open = runs(e) ? picked : 0;
 				ctx.beginPath();
-				ctx.arc(pr[e][0], pr[e][1], NR.r * S + 3, 0, 2 * Math.PI);
-				ctx.strokeStyle = rgb(INK);
-				ctx.lineWidth = 2;
+				roundRect(u(EX0(e, opened) - 0.05), u(top), u(wideOf(e, opened) + 0.1), u(floor - top), u(0.3));
+				ctx.fillStyle = open ? rgba(INK, open * (on ? 0.055 : 0.033)) : 'rgba(255,255,255,0.7)';
+				ctx.fill();
+				ctx.setLineDash(open ? [] : [3, 3]);
+				ctx.strokeStyle = open ? rgba(INK, open * (on ? 0.55 : 0.37)) : 'rgba(0,0,0,0.2)';
+				ctx.lineWidth = 1;
 				ctx.stroke();
-				write(`× ${t.G[n].toFixed(2)}`, pr[e][0], pr[e][1] - NR.r * S - 5, `bold 10.5px ${FACE}`, C.ink, 'center', 'bottom');
+				write(open && opened > 0.4 ? `expert ${e}` : e, u(midOf(e, opened)), u(floor) + 9, face(open ? 11 : 9.5, open ? 'bold' : ''), open ? (on ? C.navy : C.dim) : on ? C.mute : C.faint, 'center');
+			});
+			ctx.setLineDash([]);
+			// a beam is as wide at its box as the expert's share
+			ctx.fillStyle = rgba(NAVY, picked * (on ? 0.16 : 0.08));
+			t.top.forEach((e, n) => {
+				const x = u(GATES.x + (e + 0.5) * GATES.w), y = u(GATES.top + (cur + 1) * SMALL), to = u(midOf(e, opened)), half = Math.max(1.5, u(3.6) * t.G[n]) / 2, neck = Math.min(half, 4);
+				ctx.beginPath();
+				ctx.moveTo(x - neck, y); ctx.lineTo(x + neck, y); ctx.lineTo(to + half, u(top)); ctx.lineTo(to - half, u(top));
+				ctx.fill();
+			});
+			[['g', 'gates'], ['u', 'values'], ['m', 'SiLU$(g_t) ⊙ u_t$']].forEach(([kind, sub]) => {
+				write(`$${kind}_t ∈ ℝ^{2×3}$`, u(FX + NETW + 0.8), u(NY[kind]) - 7, face(12.5, 'bold'), on ? C.ink : C.dim);
+				write(sub, u(FX + NETW + 0.8), u(NY[kind]) + 7, face(10), on ? C.mute : C.faint);
+			});
+		});
+		// each neuron: gate and value meet in their product
+		const P = (kind, n) => project(...nodePos(kind, n, opened));
+		range(NN).forEach(n => ['g', 'u'].forEach(kind => line(P(kind, n), P('m', n), '#45404a', (runs(Math.floor(n / FE)) ? 0.32 : 0.12 - 0.07 * picked) * (on ? 1 : 0.5), 0.9)));
+		ctx.globalAlpha = 1;
+		range(NN).forEach(n => {
+			const e = Math.floor(n / FE), c = n % FE, x = t.ex[t.top.indexOf(e)], [a, b] = gateBeat(c), r = lerp(0.6, x ? 1 : 0.26, opened) * S;
+			const fed = { g: at(ST.gateUp, ...landing('g')), u: at(ST.gateUp, ...landing('u')), m: at(ST.swiglu, lerp(a, b, 0.6), b) };
+			Object.keys(NY).forEach(kind => drawNode(P(kind, n), NR[kind] * r, x ? x[kind][c] : 0, x ? fed[kind] : 0, { kind, n }, on, x ? 1 : 1 - 0.55 * picked));
+		});
+		flushNodes();
+	}
+	const landing = b => [FEEDS[b].drop[1] - 0.01, FEEDS[b].drop[1] + 0.01]; // as a cube of row b turns into its node
+	// in the open boxes: the neurons' numbers, and SiLU's curve in each, its gate a dot on it and what it lets through
+	function drawOpened(s, k) {
+		if (!opened || !inView(...BOX)) return;
+		const t = TOK[cur], { at } = sweep(s, k), p = at(ST.swiglu, 0, 1), UNIT = 0.35, END = 2.8, base = NY.m - 2.3; // of a curve: a unit of g, the last g drawn, its axis
+		onPlane(LANE.z, u => t.ex.forEach(x => range(FE).forEach(c => {
+			const n = x.e * FE + c, [cx] = nodePos('m', n, opened), [a, b] = gateBeat(c), come = stretch(p, a, lerp(a, b, 0.5));
+			const number = kind => write(fmt(x[kind][c], 1), u(nodePos(kind, n, opened)[0]), u(NY[kind]) + 0.5, face(clamp(S * 0.42, 6.5, 8.5)), textOn(strength(x[kind][c], 3)), 'center', 'middle', false);
+			const curve = g => [u(cx + g * UNIT), u(base - silu(g) * UNIT)];
+			ctx.globalAlpha = opened * (s > ST.down ? 0.45 : 1);
+			['g', 'u'].forEach(kind => { if (at(ST.gateUp, ...landing(kind)) === 1) number(kind); });
+			PEN.path([cx - 0.98, base, cx + 0.98, base].map(u), { colour: C.faint, width: 0.8 });
+			PEN.path(range(25).flatMap(q => curve(END * (q / 12 - 1))), { colour: rgb(tint([200, 160, 0], 0.8)), width: 1.4 });
+			if (come) {
+				PEN.dot([...curve(clamp(x.g[c], -END, END)), 3 * come], { fill: C.navy });
+				write(`× ${fmt(x.sg[c])}`, u(cx), u(base) + 9, face(9), C.navy, 'center');
+			}
+			if (p >= b) number('m');
+		})));
+		ctx.globalAlpha = 1;
+	}
+
+	// the scores as the dot products they are: a small copy of the query goes to the first key and down them, each of its
+	// cubes on the key's cube it multiplies
+	function scored(cells, s, k) {
+		if (s !== ST.scores - 1 || !k) return cells;
+		const out = new Map(cells);
+		range(NH).forEach(n => range(DH).forEach(i => {
+			const q = cells.get(`q|${n}|${cur}|${i}`), onKey = j => [WALLS.k.x + (i + 0.5) * SMALL, -(laneTop(n) + (j + 0.5) * SMALL), LANE.z + 0.95];
+			const stops = range(cur + 1).flatMap(j => { const [a, b] = keyBeat(j); return [[j ? lerp(a, b, 0.3) : a, onKey(j)], [b, onKey(j)]]; });
+			const [x, y, z] = along([[0.02, [q.x, q.y, q.z + 0.6]], ...stops], k);
+			out.set(`dot|${n}|${i}`, { ...q, ghost: true, x, y, z, col: valueColour(q.val), fade: 0, sc: 0.56, op: clamp(Math.min(k, ROOT[0] - k) / 0.04) });
+		}));
+		return out;
+	}
+	// rings in gold round what is being multiplied, and what it makes. The blend is the scores' other half: the token's
+	// weights leave their row and stand beside V, one a value row, and are swept across its columns
+	function drawDots(s, k) {
+		const scoring = s === ST.scores - 1 && k > 0, blending = s === ST.blend - 1 && k > 0;
+		const stood = blending ? clamp(k / 0.03) : s === ST.blend ? 1 - clamp(k / 0.2) : 0; // the weights beside V
+		const j = scoring ? beatAt(k, keyBeat, cur + 1) : -1, i = blending ? beatAt(k, colBeat, DH) : -1;
+		const left = WALLS.v.x - 0.2 - MAP.w, high = (cur + 1) * SMALL, over = LANE.z + SMALL / 2 + 0.05; // the plane of the cubes' faces
+		if (j >= 0) onPlane(LANE.z, u => range(NH).forEach(n => ring(u, MAP.x + j * MAP.w, laneTop(n) + cur * SMALL, MAP.w, SMALL, C.gold, 2)));
+		onPlane(over, u => range(NH).forEach(n => {
+			const top = laneTop(n);
+			if (j >= 0) ring(u, WALLS.k.x, top + j * SMALL, DH * SMALL, SMALL, C.gold, 2);
+			if (stood) TOK[cur].heads[n].w.forEach((v, l) => {
+				const g = blending ? stretch(k, 0.03 + 0.02 * l, 0.22 + 0.02 * l) : 1;
+				numberSquare(u, lerp(MAP.x + l * MAP.w, left, g), top + lerp(cur, l, g) * SMALL, v, stood, { weight: true, bold: true });
 			});
 			ctx.globalAlpha = 1;
-		}
-		range(NE).forEach(e => {
-			const p = project(NX.r(e), -(NY.m + 1.25), 0), open = picked > 0 && t.top.includes(e);
-			write(`expert ${e}`, p[0], p[1], `${open ? 'bold ' : ''}9px ${FACE}`, open ? C.ink : on ? C.mute : C.faint, 'center');
-		});
-		sideLabel(NY.in, 'ĥ · 8 inputs', '4,096 in Mixtral', on);
-		sideLabel(NY.r - 0.4, 'r · router scores', 'W_g, 8 × 8 edges', on);
-		sideLabel((NY.r + NY.g) / 2 - 0.2, 'W1 and W3', '8 × 3 edges an expert', on);
-		sideLabel(NY.g, 'g · gates', 'fed by W1', on);
-		sideLabel(NY.u + 0.3, 'u · values', 'fed by W3', on);
-		sideLabel(NY.m, 'm = SiLU(g) ⊙ u', '14,336 each in Mixtral', on);
-		sideLabel((NY.m + NY.out) / 2 + 0.4, 'W2, then × G', '3 × 8 edges an expert', on);
-		sideLabel(NY.out, 'f · 8 outputs', '4,096 in Mixtral', on);
+			if (i < 0) return;
+			ring(u, left, top, MAP.w, high, C.gold, 2);
+			ring(u, WALLS.v.x + i * SMALL, top, SMALL, high, C.gold, 2);
+			ring(u, WALLS.o.x + i * SMALL, top + cur * SMALL, SMALL, SMALL, C.gold, 2);
+		}));
 	}
 
-	// attention's weights, drawn as the experts' are: every entry of Wq, Wk, Wv and Wo an edge between the walls
-	function drawProjections(s, k, SL) {
-		const t = TOK[cur], { at, live } = sweep(s, k);
-		const bundleLabel = (x, y, name, sub, on) => {
-			const p = project(x, y, 0);
-			write(name, p[0], p[1], `bold 11px ${FACE}`, on ? C.ink : C.dim, 'center');
-			write(sub, p[0], p[1] + 11, `9.5px ${FACE}`, on ? C.mute : C.faint, 'center');
-		};
-		const mid = b => { const w = WALLS[b]; return w.x + w.w * w.u / 2; }; // the middle of a wall's front layer
-		// x̂ → q, k, v: from the token's row of x to each weight's flat row, which then folds into heads
-		{
-			const yt = -(WALLS.x.top + T), yb = -WALLS.q.top;
-			if (project(0, yb, 0)[1] > -30 && project(0, yt, 0)[1] < H + 30) {
-				const fm = SL === ST.qkv ? 1 : SL < ST.qkv ? 0 : 0.35, done = at(ST.qkv, ...SWEEP);
-				const cm = Math.max(brightest(t.xn, model.Wq), brightest(t.xn, model.Wk), brightest(t.xn, model.Wv));
-				const src = range(D).map(f => project(WALLS.x.x + f + 0.5, -(WALLS.x.top + cur + 1), 0));
-				// each column lands on its cube of the weight's one flat row, before the row folds into heads
-				[['q', model.Wq], ['k', model.Wk], ['v', model.Wv]].forEach(([b, Wm]) => {
-					const n = Wm[0].length;
-					for (let c = 0; c < n; c++) {
-						const [fx, fy, fz] = flatPos(b, c), dst = project(fx, fy + WALLS[b].u / 2, fz), lit = live(ST.qkv, ...sweepWin(c, n));
-						for (let f = 0; f < D; f++) {
-							const w = Wm[f][c];
-							weightEdge(src[f], dst, w, t.xn[f], lit, done * fm, cm, 0.04, 0.45, 2);
-						}
-					}
+	// ---- the residual sums: a row holds what its branch made until the stream's copy lands on it
+	const SUMS = [[ST.add, 'h', t => [t.att, t.out]], [ST.add2, 'y', t => [t.f, t.y]]];
+	function summed(cells, s, k) {
+		const sum = k && SUMS.find(([step]) => step === s + 1);
+		if (!sum) return cells;
+		const [step, wall, values] = sum, [branch, total] = values(TOK[cur]), out = new Map(cells);
+		range(D).forEach(f => {
+			const id = `${wall}|0|${cur}|${f}`, copy = `r${step}|${f}`;
+			out.set(id, { ...cells.get(id), col: between(valueColour(branch[f]), valueColour(total[f]), stretch(k, 0.9, 1)).map(Math.round) });
+			out.set(copy, { ...cells.get(copy), op: 0.95 * Math.min(1, k / 0.08, (1 - k) / 0.03) });
+		});
+		return out;
+	}
+
+	// ---- the norms. The first two are taken where the row stands: under it a bar for each entry, as long as its size, and
+	// their rms, and all are divided by that one number until their rms is 1. `gap` is the room the row leaves above them
+	const ROWNORM = { grow: [0.05, 0.22], mark: [0.28, 0.36], divide: [0.46, 0.88] };
+	const ROWNORMS = [
+		{ step: ST.norm, b: 'x', gap: 1.45, of: t => ({ from: t.x, to: t.xn, rms: t.rms }) },
+		{ step: ST.norm2, b: 'h', gap: 0.85, of: t => ({ from: t.out, to: t.hn, rms: t.hrms }) },
+	];
+	function drawRowNorms(s, k) {
+		const { at } = sweep(s, k), UNIT = 0.8;
+		ROWNORMS.forEach(({ step, b, gap, of }) => {
+			const { from, rms } = of(TOK[cur]), grown = ease(at(step, ...ROWNORM.grow)), left = 1 - at(step + 1, 0, 0.05);
+			if (!grown || !left) return;
+			const by = lerp(1, 1 / rms, ease(at(step, ...ROWNORM.divide))), top = WALLS[b].top + cur + 1 + gap;
+			onPlane(HS, u => {
+				const mark = u(top + rms * by * UNIT);
+				from.forEach((v, i) => {
+					ctx.globalAlpha = left;
+					ctx.fillStyle = rgb(tint(v < 0 ? RED : NAVY, 0.4));
+					ctx.fillRect(u(i + 0.24), u(top), u(0.52), u(Math.abs(v) * by * UNIT * grown));
+					ctx.globalAlpha = left * grown;
+					write(fmt(v * by, 1), u(i + 0.5), u(top) - 7, face(9.5), C.ink, 'center');
 				});
-				flushEdges();
-				// each over its wall, so turned the three step down to the right as the walls' labels do
-				[['Wq', 'q', '8 × 16 edges'], ['Wk', 'k', '8 × 8 edges'], ['Wv', 'v', '8 × 8 edges']].forEach(([name, b, sub]) => bundleLabel(mid(b), yt - 0.75, name, sub, SL === ST.qkv));
-			}
-		}
-		// o → o Wo: from o's flat row to the top of h's columns
-		{
-			const yt = -(WALLS.o.top + T * WALLS.o.u), yb = -WALLS.h.top;
-			if (project(0, yb, 0)[1] > -30 && project(0, yt, 0)[1] < H + 30) {
-				const fm = SL === ST.wo ? 1 : SL < ST.wo ? 0 : 0.35, done = at(ST.wo, ...MIX), cm = brightest(t.cat, model.Wo);
-				// from o's flat row, the heads unfolded into one row of 16
-				const src = range(NH * DH).map(c => { const [fx, fy, fz] = flatPos('o', c); return project(fx, fy - WALLS.o.u / 2, fz); });
-				for (let f = 0; f < D; f++) {
-					const dst = project(WALLS.h.x + f + 0.5, yb + 0.05, 0), lit = live(ST.wo, ...mixWin(f));
-					for (let c = 0; c < NH * DH; c++) {
-						const w = model.Wo[c][f];
-						weightEdge(src[c], dst, w, t.cat[c], lit, done * fm, cm, 0.04, 0.45, 2);
-					}
-				}
-				flushEdges();
-				// under the flat row's right end, clear of the edges, which all run down and left from it to h
-				bundleLabel(FLAT.o.x + NH * DH * WALLS.o.u + 1.5, FLAT.o.y - 1.4, 'Wo', '16 × 8 edges · the heads mix', SL === ST.wo);
-			}
-		}
-	}
-
-	// RoPE as R_t's edges, in the move into RoPE, from each pair of the copies before the turn (qb, kb) up to the same
-	// pair of q and k: old entry e to new entry e2 with weight R[e][e2], so the straight edges are cos tθⱼ and the
-	// crossing ones ±sin tθⱼ. An edge is as strong as its weight, so at position 0 only the straight ones show, and
-	// pair 1 hardly crosses
-	function drawTurns(cells, s, k) {
-		if (s !== ST.qkv) return;
-		const { at, live } = sweep(s, k), top = c => project(c.x, c.y + c.u / 2, c.z), bottom = c => project(c.x, c.y - c.u / 2, c.z);
-		[['q', NH], ['k', NKV]].forEach(([b, nh]) => {
-			for (let h = 0; h < nh; h++) for (let j = 0; j < DH / 2; j++) {
-				const pair = id => [0, 1].map(e => cells.get(`${id}|${h}|${cur}|${2 * j + e}`)), before = pair(b + 'b'), after = pair(b);
-				if (before.some(c => !c || !c.op) || after.some(c => !c)) continue;
-				const ang = cur * THETA[j], cs = Math.cos(ang), sn = Math.sin(ang), R = [[cs, sn], [-sn, cs]];
-				const lit = live(ST.rope, ...TURN[j]), done = at(ST.rope, ...TURN[j]) >= 1;
-				if (!lit && !done) continue;
-				before.forEach((o, e) => after.forEach((n, e2) => {
-					const w = R[e][e2];
-					edge(top(o), bottom(n), sign(w), (lit ? LIT : 0.35) * Math.abs(w) * o.op, lit ? 2 : 1, lit);
-				}));
-			}
+				ctx.globalAlpha = left * ease(at(step, ...ROWNORM.mark));
+				PEN.path([u(0.24), mark, u(D), mark], { colour: C.ink, width: 1.2, dash: [4, 3] });
+				['rms', fmt(rms * by)].forEach((str, i) => write(str, u(0.14), mark - 5 + 10 * i, face(9, 'bold'), C.ink, 'right'));
+				ctx.globalAlpha = 1;
+			});
 		});
-		flushEdges();
+	}
+	// what the norms do to the cubes: a row recolours as it is divided, and the last one's goes along the rail's way onto
+	// the LM head's board first, stands up there, and turns into z
+	function normed(cells, s, k) {
+		const row = ROWNORMS.find(n => n.step === s + 1), last = s === ST.finalNorm - 1, t = TOK[cur];
+		if (!k || !(row || last)) return cells;
+		const out = new Map(cells), { from, to } = row ? row.of(t) : { from: t.y, to: t.zn };
+		const go = stretch(k, ...NORM.land), divided = stretch(k, ...(row ? ROWNORM : NORM).divide);
+		range(D).forEach(f => {
+			const id = `${row ? row.b : 'z'}|0|${cur}|${f}`, col = between(valueColour(from[f]), valueColour(to[f]), divided).map(Math.round);
+			if (row) return out.set(id, { ...cells.get(id), col });
+			const [x, y, z] = lerp3(cellPos('y', 0, cur, f), zPos(f), go);
+			out.set(id, { ...cells.get(id), x, y, z: z + 1.5 * Math.sin(Math.PI * go), sc: lerp(1 / SMALL, 1, go), op: 1, col });
+		});
+		return out;
 	}
 
-	// the mask: the cells of a that no token reads, hatched, so the staircase of weights and the grey make the full
-	// square. It is the same for every head, so it is drawn once, on the back layer, which nothing lies behind
-	function drawMask(SL) {
-		const { x, top, w: n, u } = WALLS.a, x0 = x + (NH - 1) * SX * u, z = HS * u - (NH - 1) * HZ;
-		if (project(x0, -top, z)[1] < -40 || project(x0, -(top + T * u), z)[1] > H + 40) return;
-		const on = SL === ST.scores || SL === ST.softmax;
-		for (let t = 0; t < T; t++) {
-			for (let j = t + 1; j < n; j++) {
-				const q = [[j + 0.1, t + 0.1], [j + 0.9, t + 0.1], [j + 0.9, t + 0.9], [j + 0.1, t + 0.9]].map(([i, r]) => project(x0 + i * u, -(top + r * u), z));
-				poly(q, on ? 'rgba(0,0,0,0.09)' : 'rgba(0,0,0,0.05)', on ? 'rgba(0,0,0,0.3)' : 'rgba(0,0,0,0.14)', 0.6);
-				ctx.beginPath(); ctx.moveTo(q[0][0], q[0][1]); ctx.lineTo(q[2][0], q[2][1]); ctx.stroke();
-			}
-		}
-		onBoard(x0 + (n + 0.6) * u, -(top + u), [['mask', 0, `bold 10px ${FACE}`, on ? C.ink : C.dim],
-			['row t reads keys ≤ t', 11, `9px ${FACE}`, on ? C.mute : C.faint], ['grey is never read', 21, `9px ${FACE}`, on ? C.mute : C.faint]]);
-	}
-
-	// the LM head: z → logits → probabilities → one token
-	function drawHead(s, k, SL) {
-		const t = TOK[cur], { at, live } = sweep(s, k);
-		const on = SL >= ST.finalNorm, fm = on ? 1 : 0.5;
-		const P = (kind, i) => project(...headPos(kind, i));
-		if (project(0, -HY.lab - 2, 0)[1] < -30 || project(0, -HY.in + 3, 0)[1] > H + 30) return;
-		const pin = range(D).map(f => P('in', f)), pv = range(NV).map(j => P('voc', j));
-		const cm = brightest(t.zn, model.WU), hovE = [];
-		for (let j = 0; j < NV; j++) {
-			const a0 = 0.1 + 0.75 * j / NV, done = at(ST.logits, a0, a0 + 0.04), lit = live(ST.logits, a0, a0 + 0.04);
-			for (let f = 0; f < D; f++) {
-				const w = model.WU[f][j], id = `wu|0|${f}|${j}`;
-				if (id === hoverKey) hovE.push([pin[f], pv[j]]);
-				weightEdge(pin[f], pv[j], w, t.zn[f], lit, done * fm, cm);
-			}
-		}
-		flushEdges();
-		hovE.forEach(([a, b]) => line(a, b, C.gold, 1, 2.6));
-		const zDone = at(ST.finalNorm, 0.3, 0.45);
-		for (let f = 0; f < D; f++) drawNode(pin[f], 0.42 * S, t.zn[f], 3, zDone, `z|0|${cur}|${f}`, on, { kind: 'zin', i: f });
-		for (let j = 0; j < NV; j++) {
-			const a0 = 0.1 + 0.75 * j / NV;
-			drawNode(pv[j], 0.36 * S, t.logits[j], 4, at(ST.logits, a0 + 0.02, a0 + 0.06), `lg|0|${cur}|${j}`, on, { kind: 'voc', i: j });
-		}
-		flushNodes();
-		// the probability bars, then the pick
-		const grow = at(ST.pick, 0.05, 0.55), pick = at(ST.pick, 0.6, 0.78), pmax = Math.max(...t.probs);
-		// a word over its p, every other one a line lower, so that neighbours never run into each other
-		const ROW = 22;
-		for (let j = 0; j < NV; j++) {
-			const hgt = Math.max(0.04, 5.2 * t.probs[j] / pmax * grow), x = HXv(j);
-			const q = [project(x - 0.32, -HY.bar, 0), project(x + 0.32, -HY.bar, 0), project(x + 0.32, -HY.bar - hgt, 0), project(x - 0.32, -HY.bar - hgt, 0)];
-			const chosen = j === t.pick && pick > 0;
-			poly(q, chosen ? C.navy : `rgba(0,0,128,${0.25 + 0.45 * fm})`, chosen ? `rgba(200,160,0,${pick})` : null, 2.4);
-			const lp = project(x, -HY.lab, 0);
-			lp[1] += (j % 2) * ROW;
-			write(VOCAB[j], lp[0], lp[1], `${chosen ? 'bold ' : ''}10px ${FACE}`, chosen ? C.navy : on ? C.ink : C.dim, 'center');
-			if (grow > 0.6) write(t.probs[j] >= 0.005 ? t.probs[j].toFixed(2) : '0', lp[0], lp[1] + 11, `8.5px ${FACE}`, C.mute, 'center');
-			const bc = project(x, -HY.bar - Math.max(0.5, hgt) / 2, 0);
-			nodeHits.push({ id: `lg|0|${cur}|${j}`, kind: 'bar', i: j, val: t.probs[j], fill: grow, x: bc[0], y: bc[1], r: Math.max(6, 0.32 * S) });
-		}
-		// the word that really comes next, marked under both lines of words, running right from it along their slope
-		if (t.nextReal >= 0 && grow > 0) {
-			onPlane(0, u => write('▲ next in the sentence', u(HXv(t.nextReal)) - 4, u(HY.lab) + 2 * ROW + 2, `8.5px ${FACE}`, C.red));
-		}
-		if (pick > 0) {
-			const p = project(FX + NETW + 0.9, -(HY.bar + 2.4), 0);
-			ctx.globalAlpha = pick;
-			write(`next: “${VOCAB[t.pick]}”`, p[0], p[1], `bold 13px ${FACE}`, C.navy);
-			write(`greedy, p = ${t.probs[t.pick].toFixed(2)}`, p[0], p[1] + 14, `10px ${FACE}`, C.mute);
-			ctx.globalAlpha = 1;
-		}
-		sideLabel(HY.in, 'z · final RMSNorm', '4,096 in Mixtral', on);
-		sideLabel((HY.in + HY.voc) / 2 + 0.2, 'W_U', '8 × 16 edges', on);
-		sideLabel(HY.voc, 'logits', '32,000 in Mixtral', on);
-	}
-
-	// token names: to the right of x's rows, and to the left of a's rows, which are the queries
+	// beside x's rows: the token's position t, its word, and the word's index w in the vocabulary; and under the token's
+	// row, the index i of each entry
 	function drawNames() {
-		const small = `8.5px ${FACE}`;
-		for (let t = 0; t < T; t++) {
-			const colour = t === cur ? C.navy : t < cur ? C.mute : '#b8b3bc';
-			const font = `${t === cur ? 'bold ' : t > cur ? 'italic ' : ''}12px ${FACE}`;
-			const wordW = measure(WORDS[t], font), numW = measure(String(t), small);
-			const px = project(WALLS.x.x + WALLS.x.w + 0.7, -(WALLS.x.top + t + 0.5), 0);
-			if (onScreen(px, 10)) {
-				write(WORDS[t], px[0], px[1], font, colour);
-				write(String(t), px[0] + wordW + 1, px[1] + 3, small, colour);
-			}
-			const a = WALLS.a, pa = project(a.x - 0.35, -(a.top + (t + 0.5) * a.u), HS * a.u);
-			if (onScreen(pa, 10)) {
-				write(String(t), pa[0] - numW, pa[1] + 3, small, colour);
-				write(WORDS[t], pa[0] - numW - 1 - wordW, pa[1], font, colour);
-			}
-		}
+		if (!inView(-1, T + 1, 0)) return;
+		const [posX, wordX, indexX] = [1, 2, 5.4], head = face(11.5, 'italic'), beside = (dx, row, ...line) => label(0, WALLS.x.w + 1, -row, [[...line.slice(0, 3), 0, (dx - 1) * S, line[3]]]);
+		[['t', posX], ['w', indexX]].forEach(([str, dx]) => beside(dx, -0.75, str, head, C.mute, 'center'));
+		range(T).forEach(t => {
+			const me = t === cur, colour = me ? C.navy : t < cur ? C.mute : '#a5a0aa', font = face(11.5, me ? 'bold' : '');
+			beside(posX, t + 0.5, t, font, colour, 'center');
+			beside(wordX, t + 0.5, WORDS[t], face(12.5, me ? 'bold' : t > cur ? 'italic' : ''), colour);
+			beside(indexX, t + 0.5, IDS[t], font, me ? C.navy : C.dim, 'center');
+		});
+		const under = (x, ...line) => label(0.5, x, -(cur + 1), [[...line.slice(0, 3), 7, 0, line[3]]]);
+		under(-0.35, 'i', head, C.navy, 'right');
+		range(D).forEach(i => under(i + 0.5, i, face(9.5), C.navy, 'center'));
 	}
-	// the name over each wall, with its formula and its Mixtral size; some change with the step
+	// a wall's symbol and shape, its formula and, for the stream's walls, its size in Mixtral; some change with the step
+	const STREAM = '$ℝ^{1×4096}$ in Mixtral';
+	const cached = s => s < ST.cache ? cur : cur + 1; // the rows in the cache
 	const wallLabel = (b, s) => ({
-		x: s === ST.norm ? ['x̂', 'RMSNorm(x), this step', '4,096'] : ['x · input', 'the residual stream, into the layer', '4,096 a token'],
-		q: s === ST.qkv ? ['q', 'x̂ Wq', '32 × 128'] : ['q′', 'RoPE(x̂ Wq)', '32 × 128'],
-		k: s === ST.qkv ? ['k', 'x̂ Wk', '8 × 128'] : ['K′ cache', 'RoPE(x̂ Wk)', '8 × (t+1) × 128'],
-		v: ['V cache', 'x̂ Wv', '8 × (t+1) × 128'],
-		a: s === ST.scores ? ['scores', 'q′K′ᵀ ÷ √dₕ', '32 × (t+1)'] : ['a', 'softmax(q′K′ᵀ ÷ √dₕ)', '32 × (t+1)'],
-		o: ['o', 'a V', '32 × 128'],
-		h: s === ST.wo ? ['o Wo', 'concat(o) Wo, leaving attention', '4,096'] : s === ST.norm2 ? ['ĥ', 'RMSNorm(h), this step', '4,096'] : ['h · intermediate', 'x + attention', '4,096'],
-		y: ['y · output', 'h + f, to layer 2', '4,096'],
+		x: s === ST.norm ? ['x̂_t', '1×8', 'RMSNorm($x_t$), this step', STREAM] : ['x_t', '1×8', 'the residual stream, into the layer', STREAM],
+		q: s === ST.qkv ? ['q_t', '4×4', '$x̂_tW_q$, in heads'] : ['q′_t', '4×4', s === ST.cache ? 'read once, not kept' : 'RoPE($x̂_tW_q$)'],
+		k: s === ST.rope ? ['k′_t', '2×4', 'RoPE($x̂_tW_k$)'] : s === ST.qkv || !cached(s) ? ['k_t', '2×4', '$x̂_tW_k$, in heads'] : ['K′', `2×${cached(s)}×4`, 'RoPE($x̂W_k$), cached'],
+		v: s === ST.qkv || s === ST.rope || !cached(s) ? ['v_t', '2×4', '$x̂_tW_v$, in heads'] : ['V', `2×${cached(s)}×4`, '$x̂W_v$, cached'],
+		o: ['o_t', '4×4', '$a_tV$'],
+		h: s === ST.wo ? ['o_tW_o', '1×8', 'the heads mixed, leaving attention', STREAM] : s === ST.norm2 ? ['ĥ_t', '1×8', 'RMSNorm($h_t$), this step', STREAM] : ['h_t', '1×8', '$x_t + o_tW_o$', STREAM],
+		y: s === ST.down ? ['f_t', '1×8', 'the experts mixed, leaving the board', STREAM] : ['y_t', '1×8', '$h_t + f_t$, to layer 2', STREAM],
+		z: ['z_t', '1×8', 'RMSNorm($y_t$)'],
 	}[b]);
-	// the residual stream's walls (in front) have their names facing the reader; the walls on the attention board
-	// have theirs on the board, turned with it
+	// over each wall, its name: in front of the residual stream's, and on the board behind attention's
 	function drawWallLabels(SL) {
-		Object.keys(WALLS).forEach(b => {
-			const [name, formula, size] = wallLabel(b, SL), on = FOCUS[SL].includes(b), w = WALLS[b], front = FRONT.includes(b);
-			const back = front ? 0 : NH - 1, x = w.x + back * SX * w.u, y = -w.top + 0.3, p = project(x, y, HS * w.u - back * HZ);
-			if (p[1] < -10 || p[1] > H + 60) return;
-			// k and v count the heads GQA keeps against multi-head attention's, whose empty layers show the rest
-			const heads = b === 'k' || b === 'v' ? `${NKV} of MHA’s ${NH} heads` : '', up = heads ? 12 : 0;
-			const lines = [[name, -32 - up, `bold 13px ${FACE}`, on ? C.ink : C.dim], [formula, -18 - up, `10.5px ${FACE}`, on ? C.ink : C.dim],
-				['Mixtral ' + size, -5 - up, `10.5px ${FACE}`, on ? C.mute : C.faint], ...(heads ? [[heads, -5, `9px ${FACE}`, on ? C.mute : C.faint]] : [])];
-			// on the board, from over the front layer's left end, so that the names stay clear of its right edge
-			if (front) lines.forEach(([str, dy, font, colour]) => write(str, p[0], p[1] + dy, font, colour));
-			else onBoard(w.x, y, lines);
+		Object.entries(WALLS).forEach(([b, w]) => {
+			if (!inView(w.top - 3, w.top)) return;
+			const [symbol, shape, formula, size] = wallLabel(b, SL), on = FOCUS[SL].includes(b), ink = on ? C.ink : C.dim, high = size ? 32 : 23;
+			const lines = [[`$${symbol} ∈ ℝ^{${shape}}$`, face(13, 'bold'), ink], [formula, face(10.5), ink], ...(size ? [[size, face(10.5), on ? C.mute : C.faint]] : [])];
+			label(size ? HS : PANEL.z, w.x, -w.top + 0.3, lines.map((l, i) => [...l, (size ? 13.5 : 13) * i - high]));
 		});
 	}
 
@@ -1658,6 +1970,25 @@
 		setWork(u < 1 ? 'index' : now, u < 1 ? () => `w_{${cur}} = ${id}` : w.entries[now].work, w.entries[now]);
 	}
 
+	// RoPE's planes in a row under its matrices, turning with the beats, and a box on the one of the entry at rest
+	function pairRow() {
+		const gap = 14, wide = (W - 40 - gap) / (HEADS.length * 2), r = Math.min(wide / 2 - 3, 34);
+		return { gap, wide, r, tall: 2 * r + 46 };
+	}
+	function drawPairRow(u, at, products) {
+		const { gap, wide, r } = pairRow(), y = H - FOOT - r - 20, on = at && (products.indexOf(at.m) ? NH : 0) + at.r;
+		HEADS.forEach(([b, h], i) => {
+			const x = j => 20 + (2 * i + j + 0.5) * wide + (i >= NH ? gap : 0);
+			line([x(0) - r, y - r - 14], [x(1) + r, y - r - 14], rgb(tint(HUE[b], 0.45)), 1, 1);
+			drawTag(b, h, (x(0) + x(1)) / 2, y - r - 14);
+			THETA.forEach((rate, j) => {
+				drawPlane(x(j), y, r, pairOf(b, h, j), clamp((u - 0.08) / 0.84) * cur * rate);
+				write(`pair ${j}`, x(j), y + r + 9, `10px ${FACE}`, C.mute, 'center');
+			});
+			if (i === on) outline([x(at.c >> 1) - r - 3, y - r - 3, 2 * r + 6, 2 * r + 6], C.navy, 1.4);
+		});
+	}
+
 	// how strongly a cell of a kind is tinted, and its colour, if it has one
 	const depth = (kind, v) => kind === 'share' ? Math.min(1, v) * 0.92 : kind === 'value' ? strength(v, 3) : 0;
 	const cellColour = (kind, v) => kind === 'share' ? weightColour(v) : kind === 'value' ? valueColour(v) : null;
@@ -1665,8 +1996,8 @@
 	// working in the strip under the matrices. The pointer takes the strip to another entry and a click leaves it there
 	function drawMatrices(step, u) {
 		const w = workingOf(cur, step), { beats } = w, running = u < 1, b = running ? Math.floor(u * beats.length) : beats.length, f = running ? u * beats.length - b : 1, beat = beats[b] ?? {};
-		const cw = Math.min(48, FILL * (W - 44) / w.across), ch = clamp(FILL * (H - FOOT - 14) / (w.down + 0.4), 11, 23);
-		const x0 = (W - w.across * cw) / 2, y0 = Math.max(2, (H - FOOT - 4 - w.down * ch) / 2), X = c => x0 + c * cw, Y = r => y0 + r * ch;
+		const cw = Math.min(48, FILL * (W - 44) / w.across), low = H - FOOT - (step === ST.rope ? pairRow().tall : 0), ch = clamp(FILL * (low - 14) / (w.down + 0.4), 11, 23);
+		const x0 = (W - w.across * cw) / 2, y0 = Math.max(2, (low - 4 - w.down * ch) / 2), X = c => x0 + c * cw, Y = r => y0 + r * ch;
 		const font = `${Math.min(13, cw * 0.36, ch * 0.74)}px ${FACE}`, small = `italic ${clamp(ch * 0.7, 10, 12)}px ${FACE}`, places = cw >= 27 ? 2 : 1;
 		const cellOf = (m, r, c) => m.onEnd ? [X(m.x + r), Y(m.y + c), cw, ch] : [X(m.x + c), Y(m.y + r), cw, ch];
 		const frame = ({ m, r, c, h, w }, colour, width, alpha) => {
@@ -1743,6 +2074,7 @@
 			at.reads.forEach(q => frame(q, C.gold, 1.8));
 			frame(at, C.navy, 2.2);
 		}
+		if (step === ST.rope) drawPairRow(u, running ? null : at, products);
 		line([20, H - FOOT], [W - 20, H - FOOT], C.ink, 1, 0.8);
 
 		setNames([cur, step, W, H].join(), () => w.mats.map(m => {
@@ -1909,11 +2241,11 @@
 			ctx.stroke();
 			ctx.setLineDash([]);
 		},
-		arrow([x1, y1, x2, y2], { colour, width }) {
+		arrow([x1, y1, x2, y2], { colour, width, alpha = 1 }) {
 			const long = Math.hypot(x2 - x1, y2 - y1), head = Math.min(long, 4 + width * 2.2);
 			if (long < 1) return;
 			const ux = (x2 - x1) / long, uy = (y2 - y1) / long, bx = x2 - ux * head, by = y2 - uy * head;
-			line([x1, y1], [bx, by], colour, 1, width);
+			line([x1, y1], [bx, by], colour, alpha, width);
 			poly([[x2, y2], [bx - uy * head * 0.42, by + ux * head * 0.42], [bx + uy * head * 0.42, by - ux * head * 0.42]], colour);
 		},
 		dot([x, y, r], { fill, colour }) {
@@ -1985,7 +2317,7 @@
 		const half = q => q.reduce((h, z) => { while (h.length > 1 && side(h.at(-2), h.at(-1), z) <= 0) h.pop(); h.push(z); return h; }, []).slice(0, -1);
 		return [...half(s), ...half(s.reverse())];
 	}
-	const SQUARER = ['rope', 'blend']; // the pictures of a plane, taller than the rest
+	const SQUARER = ['rope', 'blend']; // the pictures taller than the rest
 	const PICTURES = {
 		// the plane of the vector and the axis of the entry, the vector slid along itself to length √8
 		norm(pic, w, e) {
@@ -2004,18 +2336,26 @@
 			pic.symbol(N.name, now[0] + (u[c] < 0 ? -7 : 7), now[1] - 6, C.navy, out);
 			pic.text('√8', ox + to * S * 0.72 + 8, oy - to * S * 0.72 - 7, OCHRE, { size: 12, align: 'left' });
 		},
-		// a pair of a head's entries, turned
-		rope(pic, w, e) {
-			const pairs = products(w).flatMap(m => m.from.A.rows.flatMap(q => [[q[0], q[1]], [q[2], q[3]]])), i = e.c >> 1, row = e.m.from.A.rows[e.r];
-			const { X, Y, ox, oy } = pic.plane(Math.max(...pairs.map(norm)), i * 2), pair = [row[i * 2], row[i * 2 + 1]], now = turn(pair, cur * THETA[i]);
-			const from = Math.atan2(pair[1], pair[0]), r = X(norm(pair)) - ox;
-			pic.path(arcOf(ox, oy, r, 0, 2 * Math.PI), SOFT);
-			pic.path(arcOf(ox, oy, r * 0.45, from, from + cur * THETA[i]), C.gold, 1.5);
-			pic.arrow([ox, oy, X(pair[0]), Y(pair[1])], C.gold, 2);
-			pic.arrow([ox, oy, X(now[0]), Y(now[1])], C.navy, 2.2);
-			const foot = e.c % 2 ? [ox, Y(now[1])] : [X(now[0]), oy];
-			pic.drop([X(now[0]), Y(now[1]), ...foot]);
-			pic.dot(...foot, 3.5, C.navy);
+		// five of Mixtral's pairs, each about ten times slower than the last, at positions ten times apart, whoever the
+		// token: how far each has turned, and beside it, once it is round, how many times
+		rope(pic) {
+			const pairs = [0, 11, 21, 32, 43], x0 = 74, w = (pic.w - x0) / 5, y0 = 36, h = (pic.h - y0) / 5, r = Math.min(h / 2 - 3, w / 4);
+			const X = c => x0 + c * w + r + 2, whole = v => v.toLocaleString('en');
+			pic.text('pair', x0 - 12, 9, C.mute, { align: 'right' });
+			pic.text('tokens a turn', x0 - 12, 23, C.mute, { align: 'right' });
+			pairs.forEach((i, c) => {
+				const rate = 1e6 ** (-i / 64);
+				pic.text(i, X(c), 9, C.ink, { size: 11 });
+				pic.text(whole(+(2 * Math.PI / rate).toPrecision(2)), X(c), 23, C.navy, { size: 11 });
+				range(5).forEach(n => {
+					const y = y0 + (n + 0.5) * h, angle = 10 ** n * rate, turns = angle / (2 * Math.PI), round = turns >= 1;
+					pic.area([X(c), y, ...arcOf(X(c), y, r, 0, round ? 2 * Math.PI : angle)], round ? 'rgba(200,160,0,0.1)' : 'rgba(200,160,0,0.3)');
+					pic.path(arcOf(X(c), y, r, 0, 2 * Math.PI), SOFT);
+					pic.path([X(c), y, X(c) + r * Math.cos(angle), y - r * Math.sin(angle)], C.navy, 1.8);
+					if (round) pic.text(turns < 10 ? fmt(turns, 1) : whole(Math.floor(turns)), X(c) + r + 3, y, OCHRE, { size: 9.5, align: 'left' });
+				});
+			});
+			range(5).forEach(n => pic.text(`t = ${whole(10 ** n)}`, x0 - 12, y0 + (n + 0.5) * h, C.ink, { size: 11, align: 'right' }));
 		},
 		// a head's keys at their true angles to its query, folded into one half-plane, each as long as makes the
 		// axis read its score
@@ -2363,29 +2703,18 @@
 	};
 	// the tooltip for a cube or a node
 	function describe(c) {
-		const t = TOK[cur];
-		if (c.node) {
-			const n = c.node, v = fmt(n.val, 3), wait = n.fill < 1 ? ' (not reached yet)' : '';
-			if (n.kind === 'zin') return `z[${n.i}] = ${v}${wait}`;
-			if (n.kind === 'voc' || n.kind === 'bar') return `“${VOCAB[n.i]}”: logit ${fmt(t.logits[n.i], 3)}, p = ${t.probs[n.i].toFixed(3)}${wait}`;
-			if (n.kind === 'r') {
-				const k = t.top.indexOf(n.i);
-				return `router score, expert ${n.i} = ${v}` + (wait || (k < 0 ? ' · passed over' : ` · picked, G = ${t.G[k].toFixed(3)}`));
-			}
-			if (n.kind === 'in' || n.kind === 'out') return (n.kind === 'in' ? `input ĥ[${n.i}] = ` : `output f[${n.i}] = `) + v + wait;
-			// a neuron: expert ⌊i/3⌋'s neuron i mod 3, run only if the router picked that expert
-			const e = Math.floor(n.i / FE), j = n.i % FE, x = t.ex.find(y => y.e === e);
+		if (c.node) { // neuron n mod 3 of expert ⌊n/3⌋, run only if the router picked that expert
+			const { kind, n, val, fill } = c.node, e = Math.floor(n / FE), j = n % FE, x = TOK[cur].ex.find(y => y.e === e), v = fmt(val, 3);
 			if (!x) return `expert ${e}, neuron ${j}: not run for ${WORDS[cur]}`;
-			return `expert ${e}, ` + { g: `gate g, neuron ${j} = ${v} · SiLU ${fmt(x.sg[j], 3)}`, u: `value u, neuron ${j} = ${v}`, m: `neuron ${j}: SiLU(g) × u = ${v}` }[n.kind] + wait;
+			return `expert ${e}, ` + { g: `gate g, neuron ${j} = ${v} · SiLU ${fmt(x.sg[j], 3)}`, u: `value u, neuron ${j} = ${v}`, m: `neuron ${j}: SiLU(g) × u = ${v}` }[kind] + (fill < 1 ? ' (not reached yet)' : '');
 		}
 		// named for the step its value comes from: mid-move a carried cube already holds the next step's, and an
 		// earlier token's were left by its whole pass
 		if (c.hollow) return `empty: the ${c.b === 'kd' ? 'key' : 'value'} head multi-head attention would keep for head ${c.h * GRP + 1}, ${tokName(c.t)}, ${c.i}`;
 		if (c.b in COPY) return `${c.b === 'kc' ? 'K′' : 'V'} copy[kv head ${c.h}, for head ${c.h * GRP + 1}, ${tokName(c.t)}, ${c.i}] = ${fmt(c.val, 3)} · not cached`;
-		const s = c.t === cur ? c.st : NST - 1, name = wallLabel(c.b, s)[0], who = tokName(c.t);
+		const s = c.t === cur ? c.st : NST - 1, name = wallLabel(c.b, s)[0].replace(/_t?/g, ''), who = tokName(c.t);
 		const past = c.t < cur ? ' · from an earlier pass' : '';
-		const v = c.b === 'a' && s !== ST.scores ? c.val.toFixed(3) : fmt(c.val, 3);
-		if (c.b === 'a') return `${name}[head ${c.h}, query ${who}, key ${tokName(c.i)}] = ${v}${past}`;
+		const v = fmt(c.val, 3);
 		if (c.b === 'k' || c.b === 'v') return `${name}[kv head ${c.h}, for heads ${c.h * GRP} and ${c.h * GRP + 1}, ${who}, ${c.i}] = ${v}`;
 		if (c.b === 'q' || c.b === 'o') return `${name}[head ${c.h}, ${who}, ${c.i}] = ${v}${past}`;
 		return `${name}[${who}, ${c.i}] = ${v}${past}`;
@@ -2449,7 +2778,8 @@
 		started = true;
 		const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: KATEX + '.css', integrity: SRI.css, crossOrigin: 'anonymous' });
 		// the canvas draws in KaTeX's face too, and has to be told when it is there
-		css.onload = () => Promise.all(['', 'bold ', 'italic '].map(f => document.fonts.load(`${f}12px KaTeX_Main`))).then(() => { fitMaths(page); draw(); });
+		css.onload = () => Promise.all(['', 'bold ', 'italic '].map(f => document.fonts.load(`${f}12px KaTeX_Main`)).concat(
+			['italic 12px KaTeX_Math', 'bold italic 12px KaTeX_Math', '12px KaTeX_AMS'].map(f => document.fonts.load(f)))).then(() => { setLines.clear(); fitMaths(page); draw(); });
 		root.append(css);
 		const run = () => {
 			buildMap();
