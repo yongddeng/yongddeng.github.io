@@ -1320,20 +1320,81 @@ $exe-mute: #4d4852;
 	margin-top: 3px;
 }
 
+// ---- a page of maths beside the panes, init.exe's and positional.exe's: the
+// toy's (_toy.scss), with its equations numbered at the right and its tables ruled ----
+.exe .exe-page {
+	overflow: hidden auto;
+	padding: 7px 16px 18px;
+
+	[hidden] { display: none; }
+	p { margin: 0 0 5px; line-height: 1.5; }
+	h4 { margin: 13px 0 4px; }
+	.katex { font-size: 1em; }
+	.exe-eq { margin: 2px 0 9px; }
+	[data-n] { font-variant-numeric: tabular-nums; }
+	table {
+		width: 100%;
+		margin: 4px 0 7px;
+		border: solid #111111;
+		border-width: 1.4px 0;
+		border-collapse: collapse;
+		font-size: 0.89em;
+	}
+	th, td {
+		padding: 1px 5px;
+		border: 0;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+
+		&:first-child { text-align: left; }
+	}
+	th { border-bottom: 0.8px solid #111111; font-weight: bold; }
+	.on > td { background: #e6e8f3; }
+	// a symbol to a line, what it is, and its value
+	.exe-symbols {
+		margin-bottom: 9px;
+
+		td { padding: 1px 0; line-height: 1.4; text-align: left; }
+		th { padding-inline: 0; }
+		td:first-child { width: 58px; }
+		td:last-child { text-align: right; }
+	}
+	// the properties, one to a line, their names and conditions in columns
+	.exe-items {
+		display: grid;
+		grid-template-columns: 20px auto 1fr;
+		gap: 3px 12px;
+		padding-left: 14px;
+	}
+}
+// an equation, its number at the right
+.exe-eq {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	overflow: hidden;
+	padding-left: 14px;
+
+	&.small .katex { font-size: 0.88em; }
+	.katex-display { margin: 3px 0; }
+	.katex-display > .katex { text-align: left; }
+}
+
 // ---- init.exe: Units' ground or Shape's tube down the left, two panes
 // stacked on the right, the readings under them; what to look at is in the
 // readings' What's This? card. Three rows of toolbar at this width ----
 .ini-win {
-	width: 730px;
+	width: 835px;
 
 	.post_content {
-		height: 500px;
+		height: 540px;
 	}
 }
 .ini {
 	.exe-body {
-		grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-		grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr) 360px;
+		grid-template-rows: minmax(0, 0.84fr) minmax(0, 1.16fr);
 		grid-auto-flow: row;
 
 		> :first-child {
@@ -1341,8 +1402,25 @@ $exe-mute: #4d4852;
 			grid-row: 1 / 3;
 		}
 	}
+	// Units' first chart goes to the layer pressed
+	&[data-view="units"] [data-pane="top"] {
+		cursor: pointer;
+	}
+	// the charts and the page have the one column by turns
+	.ini-page {
+		grid-row: 1 / 3;
+
+		:is(.ini-scales, .ini-phases) :is(th, td) { padding-inline: 3px; white-space: nowrap; }
+		.ini-scales :is(th, td):is(:nth-child(3), :nth-child(4), :nth-child(5)) { width: 24px; text-align: center; font-weight: normal; }
+		.ini-phases :is(th, td) { text-align: left; }
+		.ini-no { color: #b03a2e; }
+	}
+	&[data-beside="charts"] .ini-page,
+	&[data-beside="page"] :is([data-wt="top"], [data-wt="foot"]) {
+		display: none;
+	}
 	.exe-lbl input[type="range"] {
-		width: 90px;
+		width: 56px;
 	}
 	// the words' buttons narrower than the players', so that two rows hold
 	// them all, as optimiser.exe's
@@ -1354,11 +1432,11 @@ $exe-mute: #4d4852;
 		min-width: 5ch;
 	}
 	output[data-out="b"] {
-		min-width: 9ch;
+		min-width: 6ch;
 	}
-	// as wide as “layer 64 of 64”
+	// as wide as “↓ layer 16 of 16”
 	.exe-at {
-		min-width: 14ch;
+		min-width: 16ch;
 	}
 }
 // the ground and the tube turn under a drag, which on a touch screen is not a
@@ -2556,48 +2634,60 @@ $trn-scale: 0.95;
 	}
 }
 
-// ---- positional.exe: seven cards of methods, or a view of the two words over a
+// ---- positional.exe: seven cards of methods, or a view of the two tokens over a
 // row of their pairs, down the left; a page of the maths down the right, in the
 // toy's face (_toy.scss) ----
 .pos-win {
-	width: 900px;
+	width: 852px;
 
 	.post_content {
-		height: 532px;
+		height: 560px;
 	}
 }
 .pos {
 	.lit-tool input[type="range"] {
 		width: 38px;
 	}
-	// as wide as “place 64 of 64”
+	// as wide as “position 250 of 250”
 	.exe-at {
-		min-width: 14ch;
+		min-width: 19ch;
 	}
+	// the page of maths as wide as 307's
 	.exe-body {
-		grid-template-columns: minmax(0, 1fr) 346px;
+		grid-template-columns: minmax(0, 1fr) 403px;
 		grid-template-rows: minmax(0, 1fr);
 	}
-	&[data-view="family"]:not(.pos-close) .exe-body {
-		grid-template-columns: minmax(446px, 1fr) minmax(0, 1fr);
-	}
-	&[data-view="family"] :is(.pos-left, [data-page="score"]),
-	&:not([data-view="family"]) :is(.pos-family, [data-page="family"]),
-	&[data-view="goal"] :is(.pos-graphs, [data-held]),
+	&:not(.in-room, .opening) .pos-left,
+	&.in-room:not(.opening) .pos-methods,
+	&:not(.opening) .pos-over,
 	[hidden] {
 		display: none;
+	}
+	// a card opening: the room over the cards, and the card's map over both, each as
+	// strong as the script says
+	&.opening {
+		.exe-body { pointer-events: none; }
+		:is(.pos-methods, .pos-left, .pos-over) { position: relative; grid-area: 1 / 1; }
+		.pos-methods > * { opacity: var(--cards); }
+		.pos-left { opacity: var(--room); }
+		.pos-text, .pos-graphs, .pos-doors { opacity: var(--graphs); }
+		.opens canvas { visibility: hidden; }
 	}
 	.katex {
 		font-size: 1em;
 	}
 }
-.pos-ink-added { color: #b8780f; }
-.pos-ink-turned { color: #1d3c8f; }
-.pos-ink-score { color: #2f6f6a; }
-.pos-ink-none { color: $exe-mute; }
-.pos-bad { color: #a40000; }
+.pos-over {
+	width: 100%;
+	height: 100%;
+}
+// a method whose score sees only the distance, one whose score does not, and
+// one with no position at all; the script's INK
+.pos-kept { color: #23518f; }
+.pos-broken { color: #b03a2e; }
+.pos-none { color: $exe-mute; }
 
-// the view, and under it each pair's part of the score
+// the view, under it the text, and then the numbers and the clock of each pair
 .pos-left {
 	display: flex;
 	flex-direction: column;
@@ -2610,25 +2700,36 @@ $trn-scale: 0.95;
 		flex: 1;
 		min-height: 0;
 	}
-	[data-held] {
-		position: absolute;
-		right: 7px;
-		bottom: 7px;
-	}
+}
+.pos-text {
+	flex: none;
+	height: 57px;
+}
+// the room's buttons at the right of its foot, and the way back over them
+.pos-doors {
+	position: absolute;
+	inset: 7px;
+	display: flex;
+	align-items: end;
+	justify-content: end;
+	gap: 4px;
+	pointer-events: none;
+
+	> * { pointer-events: auto; }
+}
+.pos-home {
+	position: absolute;
+	inset: 0 0 auto auto;
 }
 .pos-main {
 	cursor: grab;
 	touch-action: none;
-
-	[data-view="goal"] & {
-		cursor: default;
-	}
 }
 .pos-graphs {
 	flex: none;
 	display: grid;
 	grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr));
-	height: 94px;
+	height: 166px;
 
 	button {
 		min-width: 0;
@@ -2637,17 +2738,18 @@ $trn-scale: 0.95;
 		background: none;
 		cursor: pointer;
 
-		&.on { background: #e6e8f3; }
+		&.on { background: #e8edf5; }
 		& + & { border-left: 1px solid #ebe8e2; }
 	}
 }
 
 // the cards, three to a row whichever way they are sorted. A card is at its
 // column and row, --c and --r, and so are the names round them, which can take
-// more than one, --w and --h; --x leaves room for the names down the side
-$pos-col: "(100% - var(--x) - 14px) / 3";
-$pos-row: "(100% - 32px) / 3";
-.pos-family {
+// more than one, --w; --x leaves room for the names down the side
+$pos-gap: 14px;
+$pos-col: "(100% - var(--x) - #{2 * $pos-gap}) / 3";
+$pos-row: "(100% - #{18px + 2 * $pos-gap}) / 3";
+.pos-methods {
 	position: relative;
 	display: flex;
 	flex-direction: column;
@@ -2663,7 +2765,6 @@ $pos-row: "(100% - 32px) / 3";
 	gap: 4px;
 	font: 11px main.$ui;
 
-	[data-all] { margin-left: auto; }
 }
 .pos-table {
 	--x: 0px;
@@ -2679,7 +2780,7 @@ $pos-row: "(100% - 32px) / 3";
 	opacity: 0;
 	transition: opacity 0.3s;
 
-	@each $sort in kind, year, long {
+	@each $sort in kind, year {
 		[data-sort="#{$sort}"] > &[data-names="#{$sort}"] {
 			opacity: 1;
 			transition: opacity 0.4s 0.35s;
@@ -2687,12 +2788,12 @@ $pos-row: "(100% - 32px) / 3";
 	}
 	> * { position: absolute; }
 	> :is(b, p) {
-		left: calc(var(--x) + var(--c, 0) * (#{$pos-col} + 7px));
-		width: calc(var(--w, 1) * (#{$pos-col} + 7px) - 7px);
+		left: calc(var(--x) + var(--c, 0) * (#{$pos-col} + #{$pos-gap}));
+		width: calc(var(--w, 1) * (#{$pos-col} + #{$pos-gap}) - #{$pos-gap});
 	}
 	> :is(span, p) {
-		top: calc(18px + var(--r, 0) * (#{$pos-row} + 7px));
-		height: calc(var(--h, 1) * (#{$pos-row} + 7px) - 7px);
+		top: calc(18px + var(--r, 0) * (#{$pos-row} + #{$pos-gap}));
+		height: calc(#{$pos-row});
 	}
 	> b {
 		top: 0;
@@ -2729,7 +2830,7 @@ $pos-row: "(100% - 32px) / 3";
 	top: 18px;
 	width: calc(#{$pos-col});
 	height: calc(#{$pos-row});
-	transform: translate(calc(var(--c) * (100% + 7px)), calc(var(--r) * (100% + 7px)));
+	transform: translate(calc(var(--c) * (100% + #{$pos-gap})), calc(var(--r) * (100% + #{$pos-gap})));
 	transition: transform 0.7s ease-in-out;
 	perspective: 900px;
 	container-type: size;
@@ -2756,13 +2857,25 @@ $pos-row: "(100% - 32px) / 3";
 	text-align: left;
 	cursor: pointer;
 
-	> b { font-size: 12px; white-space: nowrap; }
+	> b { font-size: 11.5px; white-space: nowrap; }
 	> i {
 		position: absolute;
 		right: 7px;
 		top: 6px;
 		font-size: 10.5px;
 		color: #6d6771;
+	}
+	// a card that opens in 3D, marked over a corner of its map
+	> small {
+		position: absolute;
+		left: 9px;
+		bottom: 7px;
+		z-index: 1;
+		padding: 1px 5px;
+		background: main.$face;
+		border: 1px solid;
+		border-color: #ffffff #000000 #000000 #ffffff;
+		font: bold 11px main.$ui;
 	}
 	// the largest square under the name
 	canvas {
@@ -2775,9 +2888,6 @@ $pos-row: "(100% - 32px) / 3";
 	.over > & { transform: rotateY(-180deg); }
 }
 .pos-back {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
 	background: #fbfaf6;
 	transform: rotateY(180deg);
 
@@ -2785,41 +2895,10 @@ $pos-row: "(100% - 32px) / 3";
 	dl {
 		display: grid;
 		grid-template-columns: 44px minmax(0, 1fr);
-		line-height: 1.24;
-		white-space: nowrap;
+		margin: 5px 0;
 	}
 	dt { color: #6d6771; }
-	.pos-used { grid-column: 1 / -1; font-style: italic; }
-	.lit-btn { align-self: flex-start; margin-top: auto; }
 	.over > & { transform: none; }
-}
-.pos-tex {
-	font-size: 12.5px;
-	white-space: nowrap;
-}
-// one of them opened, over the rest
-.pos-near {
-	position: absolute;
-	inset: 0;
-	background: var(--paper, #fbfafb);
-
-	canvas {
-		position: absolute;
-		inset: 0;
-		cursor: crosshair;
-		touch-action: none;
-	}
-}
-.pos-about {
-	position: absolute;
-	right: 4px;
-	bottom: 10px;
-	width: 200px;
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-
-	> b { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
 	.pos-names, .pos-card, .pos-front, .pos-back {
@@ -2827,79 +2906,52 @@ $pos-row: "(100% - 32px) / 3";
 	}
 }
 
-// the page of maths: the toy's, its sections folded under their titles
+// its page of the maths
 .pos .pos-page {
-	overflow: hidden auto;
-	padding: 7px 16px 18px;
+	canvas { margin: 3px 0 5px; }
+	.pos-map { height: 140px; }
+	// a method in detail, folded as the toy's prerequisites are, but as wide as the page and ruled as its tables
+	.toy-pre {
+		padding: 0;
+		border-top: 1.4px solid #111111;
 
-	p { margin: 0 0 4px; line-height: 1.45; }
-	h4 { margin: 9px 0 2px; }
-	.toy-nh { margin-bottom: 0; }
-	.toy-nt > div { grid-template-columns: 42px 1fr; }
-	canvas { height: 178px; margin: 4px 0 6px; }
-	.pos-scores { height: 156px; }
-	details {
-		border-top: 0.8px solid #111111;
-
-		&[open] { padding-bottom: 5px; }
-		&:last-of-type { margin-bottom: 8px; border-bottom: 0.8px solid #111111; }
+		&:last-of-type { border-bottom: 1.4px solid #111111; }
+		&[open] { padding-bottom: 7px; }
+		&[open] > summary { border-bottom: 0.8px solid #111111; }
+		> summary { padding: 4px 0; cursor: pointer; }
+		h4 { margin: 0; }
+		> :not(summary) { margin-left: 0; }
+		> h4 { margin-top: 10px; }
+		> p:first-of-type { margin-top: 5px; }
 	}
-	.toy-nt + details { border-top: 0; }
-	summary {
-		display: flex;
-		align-items: baseline;
-		gap: 7px;
-		padding: 2px 0;
-		list-style: none;
-		font-weight: normal;
-		font-size: 1.04em;
-
-		&::-webkit-details-marker { display: none; }
-		span { font-size: 0.9em; color: #444444; }
-		&::after { content: "+"; margin-left: auto; font-weight: bold; }
-	}
-	[open] > summary::after { content: "−"; }
-	table {
-		width: 100%;
-		margin: 5px 0 8px;
-		border: solid #111111;
-		border-width: 1.4px 0;
-		border-collapse: collapse;
-		font-size: 0.92em;
-	}
-	th, td {
-		padding: 1px 5px;
+	// a name that opens its fold
+	[data-opens] {
+		padding: 0;
 		border: 0;
-		text-align: right;
-		font-variant-numeric: tabular-nums;
-
-		&:first-child { text-align: left; }
+		background: none;
+		font: inherit;
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		cursor: pointer;
 	}
-	th { border-bottom: 0.8px solid #111111; font-weight: bold; }
-	.on > td, td.on, th.on { background: #e6e8f3; }
-	.pos-ways :is(th, td):not(:first-child) { padding: 2px 4px; text-align: center; }
 	.pos-kin {
-		font-size: 0.88em;
-
-		th, td { padding: 1px 3px; text-align: left; white-space: nowrap; }
-		td:first-child { font-weight: bold; }
+		th, td { padding-inline: 3px; white-space: nowrap; }
+		td { height: 20px; padding-block: 0; line-height: 1; vertical-align: middle; }
+		th:first-child { width: 80px; }
+		:is(th, td):not(:first-child) { text-align: left; }
+		:is(th, td):first-child { padding-left: 0; }
+		:is(th, td):last-child { padding-right: 0; }
 	}
-}
-// an equation, its number at the right
-.pos-eq {
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	gap: 8px;
-	overflow: hidden;
-	padding-left: 14px;
+	// the marks a strip a row, touching, so that the axis's lines run down them all
+	.pos-spread {
+		table-layout: fixed;
 
-	&.small .katex { font-size: 0.88em; }
-	.katex-display { margin: 3px 0; }
-	.katex-display > .katex { text-align: left; }
-}
-.pos-qed {
-	float: right;
+		// the four properties, then the marks and the two numbers
+		:is(th, td):nth-child(n + 2):nth-child(-n + 5) { width: 23px; padding-inline: 0; text-align: center; font-weight: normal; }
+		:is(th, td):nth-child(n + 7) { width: 40px; padding-inline: 2px; text-align: right; }
+		canvas { display: block; height: 20px; margin: 0; }
+	}
 }
 
 // On a phone the window is the page: the panes stack, each as tall as a share
@@ -2920,7 +2972,7 @@ $pos-row: "(100% - 32px) / 3";
 	.lil .exe-body .lit-pane {
 		aspect-ratio: 5 / 4;
 	}
-	.opt .exe-body, .ini .exe-body, .grd .exe-body, .grd[data-view] .exe-body, .pos[data-view] .exe-body {
+	.opt .exe-body, .ini .exe-body, .grd .exe-body, .grd[data-view] .exe-body, .pos .exe-body {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: none;
 
@@ -2946,7 +2998,7 @@ $pos-row: "(100% - 32px) / 3";
 	.opt .opt-cards {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
-	.pos-family {
+	.pos-methods {
 		height: 440px;
 	}
 	.pos .pos-page {

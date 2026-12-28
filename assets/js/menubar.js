@@ -108,13 +108,13 @@
 		drop.addEventListener('scroll', hideFly);
 	}
 
-	// A program's views, one entry per [data-view] button, or per editor tab
-	// as device.exe has, named as the button is: by its words, or for an icon
+	// A program's views, one entry per [data-view] button, per fold named so
+	// as positional.exe has, or per editor tab as device.exe has, named as the button is: by its words, or for an icon
 	// by its title up to the colon. Choosing one presses the button, so the
 	// program switches as it would. The tabs of files stepped into are the
 	// debugger's, not views
 	function listViews(win, drop) {
-		var views = win.querySelectorAll('.post_content button[data-view], .post_content [data-tab]:not([data-tab^="in"])');
+		var views = win.querySelectorAll('.post_content :is(button, summary *)[data-view], .post_content [data-tab]:not([data-tab^="in"])');
 		views.forEach(function (b) {
 			var item = document.createElement('button');
 			item.type = 'button';

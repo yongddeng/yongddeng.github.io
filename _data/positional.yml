@@ -1,90 +1,79 @@
-# 306. positional.exe: the seven methods of its Family view, a card, a row of the table and a section of
-# the page each (_programs/positional.html). The script scores two words under each by its id
-# (assets/js/positional.js), and ink names the colour of what the method goes into there. Strings are HTML,
-# with $…$ and $$…$$ TeX; map draws the map of words, turned or slid, in the section
+# 306. positional.exe: its seven methods, a card and a row of each table
+# (_programs/positional.html). The script scores two tokens under each by its id
+# (assets/js/positional.js). Has is which of the four properties it has, and ink its colour, kept if its
+# score sees only the distance and broken if not. Score is TeX, and acts is
+# what the method is applied to. A card turns into the view that room
+# names, or over to its back: what it learns, what it does past the positions trained on, and a note
 - id: sin
   name: Sinusoidal
   year: 2017
-  ink: added
-  used: the first Transformer
-  into: the word
-  learns: nothing
-  sees: m and n
-  past: new vectors
-  tex: 'x+\mathrm{PE}(m)'
-  eq: 'x_k+(\sin\omega_km,\,\cos\omega_km)\quad\text{for each pair }k'
-  map: added
-  text: Words and places mix in the score, so the stripes break. The formula goes on for ever, to vectors never trained on.
+  ink: broken
+  has: [ordered, unbounded]
+  acts: tokens
+  used: Transformer
+  score: '(x+\mathrm{PE}(m))^{\top}(y+\mathrm{PE}(n))'
+  room: added
 - id: alibi
   name: ALiBi
   year: 2021
-  ink: score
+  ink: kept
+  has: [ordered, relative, unbounded, isometric]
+  acts: scores
   used: BLOOM, MPT
-  into: the score
+  score: 'x^{\top}y-s_h\,|\Delta|'
   learns: nothing
-  sees: n − m
-  past: fades on
-  tex: 'x^{\top}y-s_h\,|m-n|'
-  eq: '\frac{q_m^{\top}k_n}{\sqrt{d}}-s_h\,|m-n|'
-  text: The slope $s_h$ is fixed for each head. A steep one looks near, a gentle one far.
+  past: keeps falling
+  note: Each head has a slope of its own.
 - id: rope
   name: RoPE
   year: 2021
-  ink: turned
-  used: Llama, Mistral, Qwen
-  into: the angle
-  learns: nothing
-  sees: n − m
-  past: new angles
-  tex: '(R_mx)^{\top}(R_ny)'
-  eq: '(R_mq)^{\top}(R_nk)=q^{\top}R_{n-m}\,k'
-  map: turned
-  text: A turn keeps every length and every angle between words. Of two turns only the difference is left.
+  ink: kept
+  has: [ordered, relative, unbounded, isometric]
+  acts: $q,k$
+  used: Llama, Qwen
+  score: 'x^{\top}R_{\Delta}\,y'
+  room: turned
 - id: table
   name: Learnt table
   year: 2017
-  ink: added
+  ink: broken
+  has: [ordered]
+  acts: tokens
   used: BERT, GPT-2
-  into: the word
-  learns: a row a place
-  sees: m and n
+  score: '(x+P_m)^{\top}(y+P_n)'
+  learns: one row per position
   past: no row at all
-  tex: 'x+P_m'
-  eq: 'x+P_m,\qquad P\in\mathbb{R}^{L\times d}'
-  text: Nothing ties one row to the next, and there is no row past $L$. Gehring and others (2017) had it before BERT did.
+  note: Nothing ties one row to the next.
 - id: t5
   name: T5 bias
   year: 2019
-  ink: score
+  ink: kept
+  has: [ordered, relative, unbounded, isometric]
+  acts: scores
   used: T5
-  into: the score
-  learns: 32 a head
-  sees: n − m
+  score: 'x^{\top}y+b_{h,\,\beta(\Delta)}'
+  learns: 32 per head
   past: levels off
-  tex: 'x^{\top}y+b_{\,n-m}'
-  eq: 'q_m^{\top}k_n+b_{h,\,\mathrm{bucket}(n-m)}'
-  text: Near distances have a number each. Further ones share, and all from 128 on have one a side. Shaw and others (2018) add a learnt vector to the key instead.
+  note: Far distances share a number.
 - id: mixed
   name: Learnt RoPE
   year: 2024
-  ink: turned
-  used: RoPE-ViT, on images
-  into: the angle
-  learns: the speeds
-  sees: n − m
+  ink: kept
+  has: [ordered, relative, unbounded, isometric]
+  acts: $q,k$
+  used: RoPE-ViT
+  score: 'x^{\top}R_{\Delta}\,y'
+  learns: the frequencies
   past: new angles
-  tex: '(R_mx)^{\top}(R_ny)'
-  eq: '\theta_k=\omega^x_k\,p_x+\omega^y_k\,p_y'
-  text: A place on an image is $(p_x,p_y)$, with learnt speeds for each axis, a set for every head of every layer. The card has one axis.
+  note: On an image, frequencies for each axis.
 - id: none
   name: No encoding
   year: 2023
   ink: none
-  used: NoPE, in studies
-  into: nothing
+  has: [relative, unbounded, isometric]
+  acts: –
+  used: Jamba
+  score: 'x^{\top}y'
   learns: nothing
-  sees: neither
   past: no change
-  tex: 'x^{\top}y'
-  eq: 'q^{\top}k'
-  text: In one layer, shuffling the earlier words changes nothing for the last. Deeper decoders can still find places from the causal mask.
+  note: Deeper, a causal mask still tells position.

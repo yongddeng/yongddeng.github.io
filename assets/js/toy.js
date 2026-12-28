@@ -573,8 +573,7 @@
 	// ---- drawing ---------------------------------------------------------------------
 	const GREY = '#8a848f'; // what is said of the stream itself
 	const FACE = 'KaTeX_Main, "Times New Roman", serif'; // the page's own face, so the drawing reads as one of its figures
-	// it opens on the last token, which attends to all of them
-	let cur = T - 1, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
+	let cur = 0, tau = SETUP, lastStep = null, ended = false, explainTimer = 0, hoverKey = null, faces = [], nodeHits = [];
 
 	// text with a paper-coloured halo, so it reads over edges and cubes
 	function write(str, x, y, font, colour, align = 'left', baseline = 'middle', halo = true) {

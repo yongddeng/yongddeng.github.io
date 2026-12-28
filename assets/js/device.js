@@ -1539,7 +1539,6 @@
 			'    loss.backward()',
 			'    optimizer.step()',
 			'    optimizer.zero_grad()',
-			'',
 			'    if step % 100 == 0:',
 			'        print(f"step {step}: loss {loss.item():.3f}")',
 		];
