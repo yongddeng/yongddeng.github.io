@@ -65,14 +65,14 @@ module Explorer
   # The programs open on controls rather than prose, so say what they hold
   def about(site, post)
     case post.data["title"][0, 3]
-    when "306"
+    when "307"
       toy = site.data["toy"]
       ["#{toy["steps"].size} steps through one decoder layer",
         toy["components"].map { |c| c["name"] }.drop(1).join(" · ")]
-    when "307"
+    when "308"
       d = site.data["decoder_block"]
       ["#{d["models"].size} decoder models, part by part", "#{d["parts"].size} parts, and a diff between any two"]
-    when "308"
+    when "309"
       d = site.data["ml_literature"]
       ["#{d["papers"].size} papers on #{d["shelves"].size} shelves", "from #{d["venues"].size} venues, with a timeline of lineage"]
     when "699"

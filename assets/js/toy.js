@@ -1,4 +1,4 @@
-// 306. toy: one Mixtral decoder layer in the post window. A toy model built to
+// 307. toy: one Mixtral decoder layer in the post window. A toy model built to
 // Mixtral's recipe at d = 8 runs in the browser. The pane on the left plays one token's
 // pass through the layer as the pane is scrolled, with the tensors as cubes or each step
 // as matrices of numbers; the pane on the right is the current step's maths, a page of a

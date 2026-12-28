@@ -1,4 +1,4 @@
-// init.exe, for 307: a plain stack at initialisation, z = W a + b and a = φ(z)
+// init.exe, for 308: a plain stack at initialisation, z = W a + b and a = φ(z)
 // from the input x up, in two views of the one stack. Units is the network unit
 // by unit: three of its layers laid on a ground that turns, each unit a dot at
 // its value on its layer's line, the ground coloured by how densely the values

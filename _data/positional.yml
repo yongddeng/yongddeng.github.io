@@ -1,0 +1,90 @@
+# 306. positional.exe: the seven methods of its Family view, a card, a row of the table and a section of
+# the page each (_programs/positional.html). The script scores two words under each by its id
+# (assets/js/positional.js), and ink names the colour of what the method goes into there. Strings are HTML,
+# with $…$ and $$…$$ TeX; map draws the map of words, turned or slid, in the section
+- id: sin
+  name: Sinusoidal
+  year: 2017
+  ink: added
+  used: the first Transformer
+  into: the word
+  learns: nothing
+  sees: m and n
+  past: new vectors
+  tex: 'x+\mathrm{PE}(m)'
+  eq: 'x_k+(\sin\omega_km,\,\cos\omega_km)\quad\text{for each pair }k'
+  map: added
+  text: Words and places mix in the score, so the stripes break. The formula goes on for ever, to vectors never trained on.
+- id: alibi
+  name: ALiBi
+  year: 2021
+  ink: score
+  used: BLOOM, MPT
+  into: the score
+  learns: nothing
+  sees: n − m
+  past: fades on
+  tex: 'x^{\top}y-s_h\,|m-n|'
+  eq: '\frac{q_m^{\top}k_n}{\sqrt{d}}-s_h\,|m-n|'
+  text: The slope $s_h$ is fixed for each head. A steep one looks near, a gentle one far.
+- id: rope
+  name: RoPE
+  year: 2021
+  ink: turned
+  used: Llama, Mistral, Qwen
+  into: the angle
+  learns: nothing
+  sees: n − m
+  past: new angles
+  tex: '(R_mx)^{\top}(R_ny)'
+  eq: '(R_mq)^{\top}(R_nk)=q^{\top}R_{n-m}\,k'
+  map: turned
+  text: A turn keeps every length and every angle between words. Of two turns only the difference is left.
+- id: table
+  name: Learnt table
+  year: 2017
+  ink: added
+  used: BERT, GPT-2
+  into: the word
+  learns: a row a place
+  sees: m and n
+  past: no row at all
+  tex: 'x+P_m'
+  eq: 'x+P_m,\qquad P\in\mathbb{R}^{L\times d}'
+  text: Nothing ties one row to the next, and there is no row past $L$. Gehring and others (2017) had it before BERT did.
+- id: t5
+  name: T5 bias
+  year: 2019
+  ink: score
+  used: T5
+  into: the score
+  learns: 32 a head
+  sees: n − m
+  past: levels off
+  tex: 'x^{\top}y+b_{\,n-m}'
+  eq: 'q_m^{\top}k_n+b_{h,\,\mathrm{bucket}(n-m)}'
+  text: Near distances have a number each. Further ones share, and all from 128 on have one a side. Shaw and others (2018) add a learnt vector to the key instead.
+- id: mixed
+  name: Learnt RoPE
+  year: 2024
+  ink: turned
+  used: RoPE-ViT, on images
+  into: the angle
+  learns: the speeds
+  sees: n − m
+  past: new angles
+  tex: '(R_mx)^{\top}(R_ny)'
+  eq: '\theta_k=\omega^x_k\,p_x+\omega^y_k\,p_y'
+  text: A place on an image is $(p_x,p_y)$, with learnt speeds for each axis, a set for every head of every layer. The card has one axis.
+- id: none
+  name: No encoding
+  year: 2023
+  ink: none
+  used: NoPE, in studies
+  into: nothing
+  learns: nothing
+  sees: neither
+  past: no change
+  tex: 'x^{\top}y'
+  eq: 'q^{\top}k'
+  text: In one layer, shuffling the earlier words changes nothing for the last. Deeper decoders can still find places from the causal mask.

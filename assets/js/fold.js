@@ -53,11 +53,12 @@
 	// Re-runnable for SPA-loaded posts, like initXrefs; each content
 	// pane is boxed exactly once. The box is empty — its glyph is CSS
 	// content — so heading textContent stays clean for the View menu.
+	// A program's page (.exe) folds its own sections, if it has any.
 	function initFold() {
 		document.querySelectorAll('.post_content').forEach(function (c) {
 			if (c.dataset.fold) return;
 			c.dataset.fold = '1';
-			c.querySelectorAll('h2, h3').forEach(function (h) {
+			c.querySelectorAll(':is(h2, h3):not(.exe *)').forEach(function (h) {
 				var box = document.createElement('button');
 				box.type = 'button';
 				box.className = 'fold-box';

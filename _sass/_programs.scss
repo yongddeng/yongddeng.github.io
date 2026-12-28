@@ -1,11 +1,12 @@
 // The programs (_programs), in their dates' order: lil.exe, on (D:), and
-// cs300's init.exe, backward.exe, optimiser.exe, scheduler.exe and device.exe,
-// each in a window of its own (assets/js/lil.js, init.js, backward.js,
-// optimiser.js, scheduler.js, device.js). A toolbar, the panes their canvases
-// fill, a row of readings and a note on what is drawn; the link to the note
-// each draws for moves into the status bar (assets/js/exe.js). Toolbar, buttons
-// and panes reuse the WinHelp chrome from _literature.scss; scheduler.exe draws
-// chat clients and a Disk Defragmenter's map, and device.exe draws VS Code's.
+// cs300's init.exe, backward.exe, optimiser.exe, scheduler.exe, device.exe and
+// positional.exe, each in a window of its own (assets/js/lil.js, init.js,
+// backward.js, optimiser.js, scheduler.js, device.js, positional.js). A toolbar,
+// the panes their canvases fill, a row of readings and a note on what is drawn;
+// the link to the note each draws for moves into the status bar
+// (assets/js/exe.js). Toolbar, buttons and panes reuse the WinHelp chrome from
+// _literature.scss; scheduler.exe draws chat clients and a Disk Defragmenter's
+// map, and device.exe draws VS Code's.
 @use "main";
 
 // grey text on the toolbar's face, main.$face, at 4.6:1
@@ -2206,7 +2207,7 @@ $trn-scale: 0.95;
 	}
 	// a part the line works: numbered in the order the bytes pass, and what it is
 	&.lit {
-		// 308's own .lit is a column
+		// 309's own .lit is a column
 		display: block;
 		padding-left: 29px;
 		background: rgba(15, 18, 22, 0.72);
@@ -2555,6 +2556,352 @@ $trn-scale: 0.95;
 	}
 }
 
+// ---- positional.exe: seven cards of methods, or a view of the two words over a
+// row of their pairs, down the left; a page of the maths down the right, in the
+// toy's face (_toy.scss) ----
+.pos-win {
+	width: 900px;
+
+	.post_content {
+		height: 532px;
+	}
+}
+.pos {
+	.lit-tool input[type="range"] {
+		width: 38px;
+	}
+	// as wide as “place 64 of 64”
+	.exe-at {
+		min-width: 14ch;
+	}
+	.exe-body {
+		grid-template-columns: minmax(0, 1fr) 346px;
+		grid-template-rows: minmax(0, 1fr);
+	}
+	&[data-view="family"]:not(.pos-close) .exe-body {
+		grid-template-columns: minmax(446px, 1fr) minmax(0, 1fr);
+	}
+	&[data-view="family"] :is(.pos-left, [data-page="score"]),
+	&:not([data-view="family"]) :is(.pos-family, [data-page="family"]),
+	&[data-view="goal"] :is(.pos-graphs, [data-held]),
+	[hidden] {
+		display: none;
+	}
+	.katex {
+		font-size: 1em;
+	}
+}
+.pos-ink-added { color: #b8780f; }
+.pos-ink-turned { color: #1d3c8f; }
+.pos-ink-score { color: #2f6f6a; }
+.pos-ink-none { color: $exe-mute; }
+.pos-bad { color: #a40000; }
+
+// the view, and under it each pair's part of the score
+.pos-left {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+	min-height: 0;
+
+	> :first-child {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+	}
+	[data-held] {
+		position: absolute;
+		right: 7px;
+		bottom: 7px;
+	}
+}
+.pos-main {
+	cursor: grab;
+	touch-action: none;
+
+	[data-view="goal"] & {
+		cursor: default;
+	}
+}
+.pos-graphs {
+	flex: none;
+	display: grid;
+	grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr));
+	height: 94px;
+
+	button {
+		min-width: 0;
+		padding: 0;
+		border: 0;
+		background: none;
+		cursor: pointer;
+
+		&.on { background: #e6e8f3; }
+		& + & { border-left: 1px solid #ebe8e2; }
+	}
+}
+
+// the cards, three to a row whichever way they are sorted. A card is at its
+// column and row, --c and --r, and so are the names round them, which can take
+// more than one, --w and --h; --x leaves room for the names down the side
+$pos-col: "(100% - var(--x) - 14px) / 3";
+$pos-row: "(100% - 32px) / 3";
+.pos-family {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	padding: 5px 9px 9px 7px;
+	font: 11.5px/1.35 main.$serif;
+
+	b { font-weight: bold; }
+}
+.pos-sort {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font: 11px main.$ui;
+
+	[data-all] { margin-left: auto; }
+}
+.pos-table {
+	--x: 0px;
+	position: relative;
+	flex: 1;
+	min-height: 0;
+
+	&[data-sort="kind"] { --x: 21px; }
+}
+.pos-names {
+	position: absolute;
+	inset: 0;
+	opacity: 0;
+	transition: opacity 0.3s;
+
+	@each $sort in kind, year, long {
+		[data-sort="#{$sort}"] > &[data-names="#{$sort}"] {
+			opacity: 1;
+			transition: opacity 0.4s 0.35s;
+		}
+	}
+	> * { position: absolute; }
+	> :is(b, p) {
+		left: calc(var(--x) + var(--c, 0) * (#{$pos-col} + 7px));
+		width: calc(var(--w, 1) * (#{$pos-col} + 7px) - 7px);
+	}
+	> :is(span, p) {
+		top: calc(18px + var(--r, 0) * (#{$pos-row} + 7px));
+		height: calc(var(--h, 1) * (#{$pos-row} + 7px) - 7px);
+	}
+	> b {
+		top: 0;
+		font-size: 12px;
+		text-align: center;
+	}
+	> span {
+		left: 0;
+		width: 16px;
+		writing-mode: vertical-rl;
+		transform: rotate(180deg);
+		text-align: center;
+		line-height: 16px;
+		white-space: nowrap;
+
+		b { font-size: 12px; }
+		i { margin-inline-start: 6px; color: #6d6771; }
+	}
+	> p {
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		box-sizing: border-box;
+		padding: 0 7px;
+		line-height: 1.45;
+		color: $exe-mute;
+
+		> b { font-size: 12px; color: #000000; }
+	}
+}
+.pos-card {
+	position: absolute;
+	left: var(--x);
+	top: 18px;
+	width: calc(#{$pos-col});
+	height: calc(#{$pos-row});
+	transform: translate(calc(var(--c) * (100% + 7px)), calc(var(--r) * (100% + 7px)));
+	transition: transform 0.7s ease-in-out;
+	perspective: 900px;
+	container-type: size;
+	cursor: pointer;
+}
+.pos-front, .pos-back {
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	padding: 5px 7px;
+	background: #ffffff;
+	border: 1px solid;
+	border-color: #dfdfdf main.$shade main.$shade #dfdfdf;
+	box-shadow: 1px 1px 0 #c9c4cc;
+	backface-visibility: hidden;
+	transition: transform 0.55s ease-in-out;
+}
+.pos-front {
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr);
+	gap: 3px;
+	font: inherit;
+	color: #000000;
+	text-align: left;
+	cursor: pointer;
+
+	> b { font-size: 12px; white-space: nowrap; }
+	> i {
+		position: absolute;
+		right: 7px;
+		top: 6px;
+		font-size: 10.5px;
+		color: #6d6771;
+	}
+	// the largest square under the name
+	canvas {
+		place-self: end center;
+		width: min(100cqw - 16px, 100cqh - 33px);
+		height: auto;
+		aspect-ratio: 1;
+		outline: 1px solid #c9c4cc;
+	}
+	.over > & { transform: rotateY(-180deg); }
+}
+.pos-back {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	background: #fbfaf6;
+	transform: rotateY(180deg);
+
+	> b { font-size: 13px; }
+	dl {
+		display: grid;
+		grid-template-columns: 44px minmax(0, 1fr);
+		line-height: 1.24;
+		white-space: nowrap;
+	}
+	dt { color: #6d6771; }
+	.pos-used { grid-column: 1 / -1; font-style: italic; }
+	.lit-btn { align-self: flex-start; margin-top: auto; }
+	.over > & { transform: none; }
+}
+.pos-tex {
+	font-size: 12.5px;
+	white-space: nowrap;
+}
+// one of them opened, over the rest
+.pos-near {
+	position: absolute;
+	inset: 0;
+	background: var(--paper, #fbfafb);
+
+	canvas {
+		position: absolute;
+		inset: 0;
+		cursor: crosshair;
+		touch-action: none;
+	}
+}
+.pos-about {
+	position: absolute;
+	right: 4px;
+	bottom: 10px;
+	width: 200px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+
+	> b { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+	.pos-names, .pos-card, .pos-front, .pos-back {
+		transition: none;
+	}
+}
+
+// the page of maths: the toy's, its sections folded under their titles
+.pos .pos-page {
+	overflow: hidden auto;
+	padding: 7px 16px 18px;
+
+	p { margin: 0 0 4px; line-height: 1.45; }
+	h4 { margin: 9px 0 2px; }
+	.toy-nh { margin-bottom: 0; }
+	.toy-nt > div { grid-template-columns: 42px 1fr; }
+	canvas { height: 178px; margin: 4px 0 6px; }
+	.pos-scores { height: 156px; }
+	details {
+		border-top: 0.8px solid #111111;
+
+		&[open] { padding-bottom: 5px; }
+		&:last-of-type { margin-bottom: 8px; border-bottom: 0.8px solid #111111; }
+	}
+	.toy-nt + details { border-top: 0; }
+	summary {
+		display: flex;
+		align-items: baseline;
+		gap: 7px;
+		padding: 2px 0;
+		list-style: none;
+		font-weight: normal;
+		font-size: 1.04em;
+
+		&::-webkit-details-marker { display: none; }
+		span { font-size: 0.9em; color: #444444; }
+		&::after { content: "+"; margin-left: auto; font-weight: bold; }
+	}
+	[open] > summary::after { content: "−"; }
+	table {
+		width: 100%;
+		margin: 5px 0 8px;
+		border: solid #111111;
+		border-width: 1.4px 0;
+		border-collapse: collapse;
+		font-size: 0.92em;
+	}
+	th, td {
+		padding: 1px 5px;
+		border: 0;
+		text-align: right;
+		font-variant-numeric: tabular-nums;
+
+		&:first-child { text-align: left; }
+	}
+	th { border-bottom: 0.8px solid #111111; font-weight: bold; }
+	.on > td, td.on, th.on { background: #e6e8f3; }
+	.pos-ways :is(th, td):not(:first-child) { padding: 2px 4px; text-align: center; }
+	.pos-kin {
+		font-size: 0.88em;
+
+		th, td { padding: 1px 3px; text-align: left; white-space: nowrap; }
+		td:first-child { font-weight: bold; }
+	}
+}
+// an equation, its number at the right
+.pos-eq {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	overflow: hidden;
+	padding-left: 14px;
+
+	&.small .katex { font-size: 0.88em; }
+	.katex-display { margin: 3px 0; }
+	.katex-display > .katex { text-align: left; }
+}
+.pos-qed {
+	float: right;
+}
+
 // On a phone the window is the page: the panes stack, each as tall as a share
 // of its width, and the note's link stays in the program, as its last line
 @media only screen and (max-width: 700px) {
@@ -2573,7 +2920,7 @@ $trn-scale: 0.95;
 	.lil .exe-body .lit-pane {
 		aspect-ratio: 5 / 4;
 	}
-	.opt .exe-body, .ini .exe-body, .grd .exe-body, .grd[data-view] .exe-body {
+	.opt .exe-body, .ini .exe-body, .grd .exe-body, .grd[data-view] .exe-body, .pos[data-view] .exe-body {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: none;
 
@@ -2598,6 +2945,12 @@ $trn-scale: 0.95;
 	}
 	.opt .opt-cards {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.pos-family {
+		height: 440px;
+	}
+	.pos .pos-page {
+		aspect-ratio: auto;
 	}
 	.exe :is(.exe-for, .exe-ref) {
 		padding: 4px 6px 0;

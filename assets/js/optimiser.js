@@ -1,4 +1,4 @@
-// optimiser.exe, for 306: SGD, Momentum, RMSProp, AdamW and Muon set off together
+// optimiser.exe, for 307: SGD, Momentum, RMSProp, AdamW and Muon set off together
 // down a loss surface over two parameters. The map, on the left, draws the
 // surface, L over θ, as contours or as a mesh to turn; the top right, how far
 // each run is above the surface's lowest point, L − L*, step by step on a log

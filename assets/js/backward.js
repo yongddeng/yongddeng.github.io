@@ -1,4 +1,4 @@
-// backward.exe, for 307: one backward pass through a small network, x → Linear → φ
+// backward.exe, for 308: one backward pass through a small network, x → Linear → φ
 // → Linear → φ → Linear, under nn.MSELoss over a batch of 8, in float64, run a
 // node at a time in the order torch.autograd's engine runs it. Every partial
 // derivative has one of three roles: ∂J/∂W and ∂J/∂b update, kept in .grad;
