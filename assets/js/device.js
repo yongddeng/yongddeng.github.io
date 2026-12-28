@@ -902,7 +902,7 @@
 	// ---- the camera: five places, and the distance between them on a log;
 	// where it looks, from where, follow from how far it is ----
 	const PLACES = [
-		{ level: 'server', at: new THREE.Vector3(-0.01, 0, 0.013), d: 1.05, az: -1.265, el: 0.613 },
+		{ level: 'server', at: new THREE.Vector3(-0.01, 0, 0.013), d: 1.2, az: -1, el: 0.613 },
 		{ level: 'module', at: new THREE.Vector3(PKG[0].x, 0.0135, PKG[0].z + 0.004), d: 0.185, az: -1.15, el: 0.66 },
 		{ level: 'package', at: new THREE.Vector3(PKG[0].x, 0.0084, PKG[0].z), d: 0.1, az: -1.1, el: 0.92 },
 		{ level: 'die', at: new THREE.Vector3(PKG[0].x, Y.die, PKG[0].z), d: 0.043, az: -1, el: 1.04 },
@@ -912,7 +912,7 @@
 	let d = PLACES[0].d, turn = { az: 0, el: 0 }, flight = null;
 	// the server framed to fill the pane, whatever its shape
 	function frameServer(aspect) {
-		const was = PLACES[0].d, to = Math.max(1.05, 1.26 / aspect);
+		const was = PLACES[0].d, to = Math.max(1.2, 1.44 / aspect);
 		PLACES[0].d = to;
 		if (flight && flight.to === was) flight.to = to;
 		else if (!flight && Math.abs(Math.log(d / was)) < 0.08) d = to;
@@ -1381,7 +1381,10 @@
 		}
 		if (root.isConnected) requestAnimationFrame(frame);
 		// a closed window lets go of its GPU, of which a browser gives a page only a few contexts
+		// three.js draws every pass on one shape its windows share, which would keep this one's render if
+		// the passes did not let go of it
 		else {
+			composer.passes.forEach(pass => pass.dispose());
 			composer.dispose();
 			renderer.dispose();
 			renderer.forceContextLoss();
