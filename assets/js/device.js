@@ -11,15 +11,10 @@
 // window opened again runs it again; three.js 0.160 comes from jsDelivr, its
 // add-ons built to share its one copy.
 (async function () {
-	const THREE_AT = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
-	const addon = path => import(THREE_AT + 'examples/jsm/' + path + '/+esm');
 	const [THREE, { RoomEnvironment }, { EffectComposer }, { RenderPass }, { GTAOPass },
-		{ UnrealBloomPass }, { OutputPass }, { RoundedBoxGeometry }] = await Promise.all([
-		import(THREE_AT + '+esm'), addon('environments/RoomEnvironment.js'),
-		addon('postprocessing/EffectComposer.js'), addon('postprocessing/RenderPass.js'),
-		addon('postprocessing/GTAOPass.js'), addon('postprocessing/UnrealBloomPass.js'),
-		addon('postprocessing/OutputPass.js'), addon('geometries/RoundedBoxGeometry.js'),
-	]);
+		{ UnrealBloomPass }, { OutputPass }, { RoundedBoxGeometry }] = await exeThree('environments/RoomEnvironment.js',
+		'postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
+		'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js', 'geometries/RoundedBoxGeometry.js');
 
 	const SE = ServeEngine;
 

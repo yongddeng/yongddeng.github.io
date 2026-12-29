@@ -2,7 +2,7 @@
 // scheduler.js, device.js, positional.js, and the toy's toy.js): a place in their
 // window's status bar beside the note they draw for, canvases drawn at the screen's
 // density and drawn again as they resize, the hatching for room set aside that
-// nothing fills, toggles pressed, and one frame for a run: Run and the
+// nothing fills, three.js, toggles pressed, and one frame for a run: Run and the
 // transport, a seek bar, a speed and the word the status bar opens with; and
 // chance and numbers as they draw and write them. Declared as functions, as the
 // desktop runs this file again for each window. Their notes are What's This?
@@ -98,6 +98,13 @@ function exeSeekBar(field, to) {
 		field.addEventListener('pointerup', up, { once: true });
 		field.addEventListener('pointercancel', up, { once: true });
 	});
+}
+
+// three.js 0.160 and its add-ons, each by its path in examples/jsm, from
+// jsDelivr, for the programs drawn in 3D: a promise of the modules, in that order
+function exeThree(...addons) {
+	const from = 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
+	return Promise.all(['', ...addons.map(path => 'examples/jsm/' + path + '/')].map(path => import(from + path + '+esm')));
 }
 
 // The pixels a wheel, or two fingers on a trackpad, moved, down or right on, a

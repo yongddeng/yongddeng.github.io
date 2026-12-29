@@ -6,136 +6,128 @@ note: "307"
 icon: executable-gear.png
 winclass: exe-win pos-win
 use_math: true
-description: Positional encoding, how a Transformer is told where a token stands. Seven methods, sinusoidal, ALiBi, RoPE, a learnt table, T5's bias, learnt RoPE and none, a card each with the score of the same two tokens at every pair of positions, sorted by kind or by year, blue where only the distance counts and red where it does not. The text is 32 to 256 positions long. The cards of Sinusoidal and RoPE open into one pair of entries of each token in 3D along the positions, beside a page of the maths, with each of the two and the sinusoid by itself in a fold.
+description: Positional encoding, how a Transformer is told where a token stands. Seven methods, sinusoidal, ALiBi, RoPE, a learnt table, T5's bias, learnt RoPE and none, a shape each in 3D, as high as the score of the same two words at every pair of positions, blue where only the distance counts and red where it does not. A shape opens into the scores of six words and one of them over the whole text, and Embedding has the words in every pair of entries, slid by the sinusoid and turned by RoPE, beside a page of the maths with its proofs.
 ---
 
-<div class="exe pos" tabindex="0" role="region" aria-label="positional.exe: Space moves the tokens along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, and ? lights the parts with a What's This? card">
+<div class="exe pos" data-view="shapes" tabindex="0" role="region" aria-label="positional.exe: Space moves the words along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, Escape goes back to the shapes, and ? lights the parts with a What's This? card">
 <div class="lit-tool">
-<button type="button" class="lit-btn exe-run" data-act="run" title="Move both tokens along the text, the distance between them kept (Space); again to pause">&#9654; Run</button>
+<button type="button" class="lit-btn exe-run" data-act="run" title="Move the words along the text, the distance between them kept (Space); again to pause">&#9654; Run</button>
 <span class="exe-buttons">
 <button type="button" class="lit-btn" data-act="start" title="Go to the first position (Home)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM7 2v8L3 6zM11 2v8L7 6z"/></svg></button>
 <button type="button" class="lit-btn" data-act="back" title="Back one position (←, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M8 2v8L2 6zM9 2h1.5v8H9z"/></svg></button>
 <button type="button" class="lit-btn" data-act="next" title="On one position (→, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
 <button type="button" class="lit-btn" data-act="end" title="Go to the last position (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
 </span>
-<span class="exe-at" data-out="at" title="The position of x, m: press or drag to go to another"></span>
-<label class="exe-lbl" title="How fast Run goes: at ×1, seven positions a second">speed <select data-in="speed"></select></label>
+<span class="exe-at" data-out="at" title="The position of the word followed, m: press or drag to go to another"></span>
+<label class="exe-lbl" title="How fast Run goes: at ×1, eight positions in five seconds">speed <select data-in="speed"></select></label>
 <span class="lit-sep"></span>
 <label class="exe-lbl" title="The base of the frequencies: the larger, the slower the later pairs turn">base <select data-in="base"><option value="100">100</option><option value="10000" selected>10,000</option><option value="1000000">1,000,000</option></select></label>
-<label class="exe-lbl" title="How many positions the text has; the learnt table was trained on 64">length <select data-in="length"><option>32</option><option selected>64</option><option>128</option><option>256</option></select></label>
-<span class="lit-sep"></span>
-<label class="exe-lbl" title="How far y is ahead of x, n − m"><i>Δ</i> <input type="range" min="0" max="16" value="5" data-in="gap"></label><output data-out="gap"></output>
+<label class="exe-lbl" title="How many positions the text has">length <select data-in="length"><option>16</option><option selected>32</option></select></label>
+<span class="exe-views" role="group" aria-label="View">
+<button type="button" class="lit-btn" data-view="shapes" title="A shape a method, as high as its score of two words at every pair of positions">Shapes</button>
+<button type="button" class="lit-btn" data-view="scores" title="Six words, their scores, and one of those over the whole text">Scores</button>
+<button type="button" class="lit-btn" data-view="space" title="The words in every pair of entries, with the sinusoid added and with RoPE">Embedding</button>
+</span>
 </div>
 <div class="exe-body">
-<div class="lit-pane pos-methods" data-wt="methods">
-<div class="pos-sort"><span class="exe-lbl">sort by</span>
-<button type="button" class="lit-btn" data-sort="kind" title="By what a method goes into, across, and what sets it, down">Kind</button>
-<button type="button" class="lit-btn" data-sort="year" title="By the year each was published">Year</button>
+<div class="lit-pane pos-open faced" data-wt="shapes">
+<canvas class="pos-gl" aria-label="The seven methods as shapes in 3D, each as high as its score of two words at every pair of positions, with a ball that keeps the two as far apart as they are"></canvas>
+<div class="pos-tags">{% for m in site.data.positional %}<b class="pos-{{ m.ink }}" data-method="{{ m.id }}">{{ m.name }}</b>{% endfor %}<span>added to tokens</span><span>added to scores</span><span>rotates <i>q</i> and <i>k</i></span></div>
+<p class="pos-head"><b></b><span>at every <i>m</i>, down, and every <i>n</i>, across</span></p>
+<p class="pos-how"><b>How to read a shape</b>It is as high as the score. The ball keeps the two tokens <i>Δ</i> apart as Run moves them along. Where only the distance matters it rolls level. Press a shape for its numbers.</p>
+<p class="pos-key"><span class="pos-kept"><b>the same at every <i>m</i></b></span><span class="pos-broken"><b>not the same</b></span><span class="pos-none"><b>no position at all</b></span></p>
+<p class="pos-lost" hidden>The shapes need WebGL 2 and three.js, which this browser did not get.</p>
 </div>
-<div class="pos-table" data-sort="kind">
-<div class="pos-names" data-names="kind">
-<b class="pos-broken">Added to tokens</b><b class="pos-kept" style="--c:1">Added to scores</b><b class="pos-kept" style="--c:2">Rotates q and k</b>
-<span><b>Deterministic</b><i>a formula</i></span><span style="--r:1"><b>Learnable</b><i>training</i></span><span style="--r:2"><b>None</b><i>left out</i></span>
-<p style="--c:1;--r:2;--w:2"><b>How to read a card</b><span>The same two tokens, <i>x</i> at every <i>m</i>, down, and <i>y</i> at every <i>n</i>, across. Whole stripes along the diagonal mean that only the distance matters. Past 64 positions, a dashed box holds the ones trained on. Press a card to turn it, and the two marked 3D open.</span></p>
-</div>
-<div class="pos-names" data-names="year">
-<b style="--w:3">Read across, the oldest first</b>
-<p style="--c:1;--r:2;--w:2"><b>Out of the token</b><span>The first two add the position to the token, and their stripes are broken. From T5 on it goes into the score or into a rotation, and the stripes are whole.</span></p>
-</div>
-{% for m in site.data.positional %}<div class="pos-card" data-card="{{ m.id }}" data-ink="{{ m.ink }}"{% if m.room %} data-room="{{ m.room }}"{% endif %}><button type="button" class="pos-front" aria-label="{{ m.name }}, {{ m.year }}: {% if m.room %}open it in 3D{% else %}turn the card over{% endif %}"><b class="pos-{{ m.ink }}">{{ m.name }}</b><i>{{ m.year }}</i>{% if m.room %}<small>3D</small>{% endif %}<canvas></canvas></button>
-{% unless m.room %}<div class="pos-back"><b class="pos-{{ m.ink }}">{{ m.name }}</b><dl><dt>learns</dt><dd>{{ m.learns }}</dd><dt>past 64</dt><dd>{{ m.past }}</dd></dl><p>{{ m.note }}</p></div>{% endunless %}</div>
-{% endfor %}</div>
-</div>
-<div class="pos-left">
-<div class="lit-pane" data-wt="main"><canvas class="pos-main"></canvas>
-
-<div class="pos-doors"><button type="button" class="lit-btn pos-home" data-home title="Back to the seven cards (Esc)">Back</button>
-<button type="button" class="lit-btn" data-bare title="Take the tokens out, and leave the sinusoid by itself">PE alone</button>
-<button type="button" class="lit-btn" data-held title="Turn the picture with x, so that x keeps still and only what y does beside it shows">Untwist</button></div></div>
-<div class="lit-pane pos-text" data-wt="text"><canvas></canvas></div>
-<div class="lit-pane pos-graphs" data-wt="pairs">{% for i in (0..3) %}<button type="button" data-pair="{{ i }}" aria-label="Pair {{ i }}"><canvas></canvas></button>{% endfor %}</div>
-</div>
-<canvas class="pos-over"></canvas>
-{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% assign roman = "i,ii,iii,iv" | split: "," %}
+<div class="lit-pane pos-sheet"><canvas aria-label="Six words: under Scores the score of each with each and one of them over the whole text, by three methods, and under Embedding each word in the plane of every pair of entries, by Sinusoidal and by RoPE, with the norm and the angle of one of them along the text"></canvas></div>
 <div class="lit-pane toy-page exe-page pos-page" data-wt="page">
 <h3>Positional encoding</h3>
 <table class="exe-symbols"><tr><th colspan="2">Notation</th><th>Value</th></tr>
 <tr><td>$x,y$</td><td>two token vectors in $\mathbb{R}^d$</td><td>$d=8$</td></tr>
-<tr><td>$m,n$</td><td>their positions</td><td><span data-n="where"></span></td></tr>
-<tr><td>$\Delta$</td><td>the distance $n-m$</td><td><span data-n="gap"></span></td></tr>
-<tr><td>$x_m,y_n$</td><td>each with its position in</td><td></td></tr>
-<tr><td>$i$</td><td>a pair of entries</td><td>0 to 3</td></tr>
-<tr><td>$\omega_i$</td><td>its frequency</td><td>$\text{base}^{-i/4}$</td></tr>
-<tr><td>$R(\theta)$</td><td>a rotation by $\theta$</td><td></td></tr>
+<tr><td>$q,k$</td><td>$W_qx$ and $W_ky$</td><td>$W_q=W_k=I$</td></tr>
+<tr><td>$m,n$</td><td>the positions of $x$ and $y$</td><td><span data-n="where"></span></td></tr>
+<tr><td>$\Delta$</td><td>their distance $n-m$</td><td><span data-n="gap"></span></td></tr>
+<tr><td>$b_\Delta$</td><td>a bias on the score, by distance alone</td><td>ALiBi, T5</td></tr>
+<tr><td>$i$</td><td>the pair of entries $2i,\,2i+1$</td><td>0 to 3</td></tr>
+<tr><td>$\omega_i$</td><td>the frequency of pair $i$</td><td>$\text{base}^{-2i/d}$</td></tr>
+<tr><td>$R(\theta)$</td><td>the rotation $\left[\begin{smallmatrix}\cos\theta&amp;-\sin\theta\\\sin\theta&amp;\cos\theta\end{smallmatrix}\right]$</td><td></td></tr>
 </table>
-<p>Attention sees no order, so a token's position goes into the token, into $q$ and $k$, or into the score. Before scaling and softmax, the query of $x$ at $m$ and the key of $y$ at $n$ score, with a bias $b$,</p>
+<p>The word vectors and the learnt parameters are made up for this example, not trained. Among the words “dog” is the nearest to “cat”.</p>
+<p>Self-attention without a mask is equivariant to permutations of its tokens, so position has to be encoded. Before scaling and softmax, $x$ at $m$ and $y$ at $n$ score</p>
 <div class="exe-eq">$$s(m,n)=q_m^{\top}k_n+b_{n-m}.$$<span>(1)</span></div>
-<p>A method acts before $W_q$ and $W_k$, after them, or on $b$ alone,</p>
-<div class="exe-eq small">$$\begin{aligned}&amp;\text{tokens}&amp;&amp;q_m=W_q(x+\mathrm{PE}(m)),&amp;&amp;k_n=W_k(y+\mathrm{PE}(n))\\&amp;q,k&amp;&amp;q_m=R_mW_qx,&amp;&amp;k_n=R_nW_ky\\&amp;\text{scores}&amp;&amp;q_m=W_qx,&amp;&amp;k_n=W_ky.\end{aligned}$$<span>(2)</span></div>
-<p>Taking $W_q=W_k=I$ gives $q_m=x_m$ and $k_n=y_n$.</p>
-<h4>Desired properties</h4>
-<p>For all positions $m,n\ge0$, an encoding should be</p>
-<div class="exe-items"><span>(i)</span><span>ordered</span><span>$s$ is not constant in $m,n$</span><span>(ii)</span><span>relative</span><span>$s$ depends on $m,n$ by $n-m$ alone</span><span>(iii)</span><span>unbounded</span><span>$s(m,n)$ exists for every $m,n$</span><span>(iv)</span><span>isometric</span><span>$\lVert x_m\rVert=\lVert x\rVert$</span></div>
-<h4>The methods</h4>
-<table class="pos-kin"><tr><th>encoding</th><th>$s(m,n)$</th><th>acts on</th><th>used in</th></tr>
-{% for m in site.data.positional %}<tr><td class="pos-{{ m.ink }}">{% if m.room %}<button type="button" data-opens="{{ m.room }}" title="Open its maths, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>${{ m.score }}$</td><td>{{ m.acts }}</td><td>{{ m.used }}</td></tr>
+<h4>Definitions</h4>
+<p><b>Sinusoidal</b> (Vaswani et al., 2017).</p>
+<div class="exe-eq">$$\begin{aligned}\mathrm{PE}(m)_{2i}&amp;=\sin\!\big(m/10000^{2i/d}\big)=\sin\omega_im,\\\mathrm{PE}(m)_{2i+1}&amp;=\cos\!\big(m/10000^{2i/d}\big)=\cos\omega_im.\end{aligned}$$<span>(2)</span></div>
+<p><b>RoPE</b> (Su et al., 2021).</p>
+<div class="exe-eq">$$R_m=\operatorname{diag}\!\big(R(\omega_0m),\dots,R(\omega_{d/2-1}m)\big).$$<span>(3)</span></div>
+<p>307 has its vectors as rows, and writes the same rotation $q_tR_t$, with $t$ for $m$, $\theta_i$ for $\omega_i$ and $R_t=R_m^{\top}$.</p>
+<h4>Properties</h4>
+<p>For all $x,y$ and all $m,n,r\ge0$, an encoding should be</p>
+<div class="exe-items"><span>(i)</span><span>ordered</span><span>$s(m,n)$ is not constant in $m,n$</span><span>(ii)</span><span>relative</span><span>$s(m+r,\,n+r)=s(m,n)$</span><span>(iii)</span><span>unbounded</span><span>$s(m,n)$ is defined</span><span>(iv)</span><span>isometric</span><span>$\lVert q_m\rVert=\lVert q\rVert,\ \lVert k_n\rVert=\lVert k\rVert$</span></div>
+<h4>Methods</h4>
+<table class="pos-kin"><tr><th>encoding</th><th>position enters by</th><th>used in</th></tr>
+{% for m in site.data.positional %}<tr><td class="pos-{{ m.ink }}">{% if m.fold %}<button type="button" data-opens="{{ m.fold }}" title="Open its proof, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>{% if m.enters %}${{ m.enters }}${% else %}–{% endif %}</td><td>{{ m.used }}</td></tr>
 {% endfor %}</table>
-<p>$P$ is a learnt table, $s_h$ a slope for head $h$, and $\beta$ the bucket of a distance. On tokens a method acts once, at the input. On $q,k$ or on scores it acts in every layer.</p>
-<h4>Properties of each method</h4>
-<table class="pos-kin pos-spread"><tr><th>encoding</th>{% for n in roman %}<th>({{ n }})</th>{% endfor %}<th>$s(m,\,m+\Delta)$</th><th>at $m$</th><th>at $0$</th></tr>
-{% for m in site.data.positional %}<tr><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
+<p>$k_n$ is as $q_m$. Where not given, $q_m=q$ and $b=0$. $P$ is a learnt table, $s_h$ a slope for head $h$, and $\beta$ the bucket of a distance.</p>
+<table class="pos-kin pos-spread"><tr><th>encoding</th><th>(i)</th><th>(ii)</th><th>(iii)</th><th>(iv)</th><th>$s(m,\,m+\Delta)$</th><th>at $m$</th><th>at <span data-n="first"></span></th></tr>
+{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% for m in site.data.positional %}<tr data-method="{{ m.id }}" data-ink="{{ m.ink }}"><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
 {% endfor %}<tr><td colspan="5"></td><td><canvas></canvas></td><td></td><td></td></tr></table>
-<p>A strip has one mark per position $m$. For a relative encoding they all coincide.</p>
-<h4>Relative encodings</h4>
-<p>Let $x_m=A_mx$ and $y_n=A_ny$, with $A_0=I$ and $b=0$. If the encoding is relative, then it is isometric too, and one matrix gives all the rest,</p>
-<div class="exe-eq">$$A_m=A_1^{\,m},\quad A_1^{\top}A_1=I.$$<span>(3)</span></div>
-<p><b>Proof.</b> By (ii), for all $x,y$ and $n\ge m$,</p>
-<div class="exe-eq">$$A_m^{\top}A_n=A_{n-m}.$$<span>(4)</span></div>
-<p>At $n=m$, $A_m^{\top}A_m=I$. At $n=m+1$, $A_{m+1}=A_mA_1$.</p>
-<p>RoPE takes for $A_1$ a rotation of each pair.</p>
-<h4>Three in detail</h4>
+<p>One mark per $m$. They coincide if and only if $s$ is the same at every $m$.</p>
+<h4>Relative linear encodings</h4>
+<p><b>Proposition 1.</b> Let $q_m=A_mq$, $k_n=A_nk$, $A_0=I$ and $b=0$. The encoding is relative if and only if</p>
+<div class="exe-eq">$$A_m=A_1^{\,m}\quad\text{and}\quad A_1^{\top}A_1=I.$$<span>(4)</span></div>
+<p>It is then isometric.</p>
+<p><b>Proof.</b> If it is relative, $q^{\top}A_m^{\top}A_nk=q^{\top}A_{n-m}k$ for all $q,k$ and $n\ge m$, so</p>
+<div class="exe-eq">$$A_m^{\top}A_n=A_{n-m}.$$<span>(5)</span></div>
+<p>$n=m$ gives $A_m^{\top}A_m=I$, and $n=m+1$ gives $A_{m+1}=A_mA_1$. Conversely,</p>
+<div class="exe-eq">$$A_{m+r}^{\top}A_{n+r}=A_m^{\top}(A_1^{\,r})^{\top}A_1^{\,r}A_n=A_m^{\top}A_n.\qquad\square$$<span>(6)</span></div>
+<h4>The sinusoid and RoPE</h4>
 <details class="toy-pre" data-fold="pe"><summary><h4 class="toy-preh"><span class="pos-none" data-view="pe">PE alone</span></h4></summary>
-<p>A position is encoded as one unit vector per pair, each rotating at its own frequency,</p>
-<div class="exe-eq">$$\mathrm{PE}(m)_i=\begin{bmatrix}\sin\omega_im\\\cos\omega_im\end{bmatrix}.$$<span>(5)</span></div>
-<p>By itself it is relative, since the score of two positions depends on their distance alone,</p>
-<div class="exe-eq">$$\mathrm{PE}(m)^{\top}\mathrm{PE}(n)=\textstyle\sum_i\cos\omega_i\Delta.$$<span>(6)</span></div>
-<p><b>Proof.</b> For each pair,</p>
-<div class="exe-eq">$$\begin{aligned}&amp;\sin\omega_im\sin\omega_in+\cos\omega_im\cos\omega_in\\&amp;\quad=\cos(\omega_in-\omega_im)=\cos\omega_i\Delta.\end{aligned}$$<span>(7)</span></div>
-<p>Its norm is $\sqrt{d/2}$ at every position, and a step of $r$ positions is a rotation,</p>
-<div class="exe-eq">$$\mathrm{PE}(m+r)_i=R(-\omega_ir)\,\mathrm{PE}(m)_i.$$<span>(8)</span></div>
-<p>The score is <span data-n="self"></span> at every $m$.</p>
+<p><b>Lemma.</b> The product of two encodings depends on $\Delta$ alone,</p>
+<div class="exe-eq">$$\mathrm{PE}(m)^{\top}\mathrm{PE}(n)=\textstyle\sum_i\cos\omega_i\Delta,\quad\lVert\mathrm{PE}(m)\rVert^2=\tfrac d2.$$<span>(7)</span></div>
+<p><b>Proof.</b> Pair $i$ contributes</p>
+<div class="exe-eq">$$\sin\omega_im\sin\omega_in+\cos\omega_im\cos\omega_in=\cos\omega_i(n-m),$$<span>(8)</span></div>
+<p>which is $1$ at $n=m$, for each of the $d/2$ pairs. $\square$</p>
+<p>A step of $r$ is one linear map at every $m$, the paper’s reason for the choice,</p>
+<div class="exe-eq">$$\begin{bmatrix}\sin\omega_i(m+r)\\\cos\omega_i(m+r)\end{bmatrix}=R(-\omega_ir)\begin{bmatrix}\sin\omega_im\\\cos\omega_im\end{bmatrix}.$$<span>(9)</span></div>
+<p><b>Value.</b> <span data-n="pe"></span> at every $m$.</p>
 </details>
-<details class="toy-pre" data-fold="added"><summary><h4 class="toy-preh"><span class="pos-broken" data-view="added">Sinusoidal</span></h4></summary>
-<p>The encoding of its position is added to each token,</p>
-<div class="exe-eq">$$x_m=x+\mathrm{PE}(m),\quad y_n=y+\mathrm{PE}(n).$$<span>(9)</span></div>
-<p>It is not relative. The score has the tokens, their distance, and a remainder $\varepsilon$ that depends on $m$,</p>
-<div class="exe-eq small">$$s=\underbrace{x^{\top}y}_{\text{tokens}}+\underbrace{\textstyle\sum_i\cos\omega_i\Delta}_{\text{distance}}+\underbrace{x^{\top}\mathrm{PE}(n)+\mathrm{PE}(m)^{\top}y}_{\varepsilon(m,n)}.$$<span>(10)</span></div>
-<p>At the same distance $\varepsilon$ is <span data-n="leak" data-was="leakWas"></span> at $m=$ <span data-n="m"></span> and <span data-n="leakWas"></span> at $m=0$. For general $W_q$ and $W_k$ the middle term depends on $m$ too.</p>
-<h4>One pair of five tokens</h4>
-<canvas class="pos-map" data-map="added"></canvas>
-<p>All shift by one vector, so norms and angles change.</p>
+<details class="toy-pre" data-fold="sin"><summary><h4 class="toy-preh"><span class="pos-broken" data-view="sin">Sinusoidal</span></h4></summary>
+<p><b>Proposition 2.</b> For $W_q=W_k=I$,</p>
+<div class="exe-eq">$$s(m,n)=\underbrace{x^{\top}y+\textstyle\sum_i\cos\omega_i\Delta}_{\textcolor{#23518f}{\text{stays}}}+\underbrace{x^{\top}\mathrm{PE}(n)+\mathrm{PE}(m)^{\top}y}_{\textcolor{#b83227}{\varepsilon(m,n)\text{, moves}}},$$<span>(10)</span></div>
+<p>and the encoding is neither relative nor isometric.</p>
+<p><b>Proof.</b> Expand $(x+\mathrm{PE}(m))^{\top}(y+\mathrm{PE}(n))$ and apply the lemma. For $m\ge1$ take $x=0$ and $y=\mathrm{PE}(m)-\mathrm{PE}(0)$. Then</p>
+<div class="exe-eq">$$\begin{aligned}s(m,m+\Delta)-s(0,\Delta)&amp;=\lVert\mathrm{PE}(m)-\mathrm{PE}(0)\rVert^2\\&amp;=2\textstyle\sum_i(1-\cos\omega_im)>0,\end{aligned}$$<span>(11)</span></div>
+<p>as $\omega_0=1$ and no integer $m\ge1$ is a multiple of $2\pi$. The norm of $x=0$ goes from $0$ to $\sqrt{d/2}$. $\square$</p>
+<p>For any token the norm moves with $x^{\top}\mathrm{PE}(m)$,</p>
+<div class="exe-eq">$$\lVert x+\mathrm{PE}(m)\rVert^2=\lVert x\rVert^2+2\,x^{\top}\mathrm{PE}(m)+\tfrac d2.$$<span>(12)</span></div>
+<p>For general $W_q,W_k$ the term $\mathrm{PE}(m)^{\top}W_q^{\top}W_k\mathrm{PE}(n)$ depends on $m$ as well.</p>
+<p><b>Value.</b> $\varepsilon=$ <span data-n="leak" data-was="leakWas"></span> at $m=$ <span data-n="m"></span>, and <span data-n="leakWas"></span> at $m=$ <span data-n="first"></span>.</p>
+<p>One pair of entries of five tokens, dotted before $\mathrm{PE}(m)$ is added.</p>
+<canvas class="pos-map" data-map="sin"></canvas>
 </details>
-<details class="toy-pre" data-fold="turned"><summary><h4 class="toy-preh"><span class="pos-kept" data-view="turned">RoPE</span></h4></summary>
-<p>At position $m$ each pair $i$ is rotated by $\omega_im$,</p>
-<div class="exe-eq">$$x_m=R_mx,\quad R_m=\operatorname{diag}_i R(\omega_im).$$<span>(11)</span></div>
-<p>It is relative, since two rotations leave only their difference,</p>
-<div class="exe-eq">$$\begin{aligned}x_m^{\top}y_n&amp;=x^{\top}R_m^{\top}R_n\,y\\&amp;=x^{\top}R_{-m}R_n\,y&amp;&amp;R(\alpha)^{\top}=R(-\alpha)\\&amp;=x^{\top}R_{n-m}\,y&amp;&amp;R(\alpha)R(\beta)=R(\alpha+\beta).\end{aligned}$$<span>(12)</span></div>
-<p>The score is <span data-n="turned"></span> at every $m$, and $\lVert x_m\rVert=\lVert x\rVert$.</p>
-<h4>One pair of five tokens</h4>
-<canvas class="pos-map" data-map="turned"></canvas>
-<p>All are rotated by the same angle, so norms and angles stay. $R_m$ comes after $W_q$ and $W_k$, so the score is relative whatever they are. It acts in every layer, and never on $v$.</p>
+<details class="toy-pre" data-fold="rope"><summary><h4 class="toy-preh"><span class="pos-kept" data-view="rope">RoPE</span></h4></summary>
+<p><b>Proposition 3.</b> For any $W_q,W_k$ RoPE is relative and isometric, with</p>
+<div class="exe-eq">$$s(m,n)=q^{\top}R_{\Delta}\,k.$$<span>(13)</span></div>
+<p><b>Proof.</b> $R(\alpha)^{\top}=R(-\alpha)$ and $R(\alpha)R(\beta)=R(\alpha+\beta)$, so</p>
+<div class="exe-eq">$$\begin{aligned}(R_mq)^{\top}(R_nk)&amp;=q^{\top}R_{-m}R_n\,k=q^{\top}R_{n-m}\,k,\\\lVert R_mq\rVert^2&amp;=q^{\top}R_{-m}R_m\,q=\lVert q\rVert^2.\qquad\square\end{aligned}$$<span>(14)</span></div>
+<p>Only the angle $\theta$ from $q$ to $R_mq$ changes,</p>
+<div class="exe-eq">$$\cos\theta=\textstyle\sum_i\lVert q_{(i)}\rVert^2\cos\omega_im\,\big/\,\lVert q\rVert^2.$$<span>(15)</span></div>
+<p>By pairs, with $\varphi_i$ the angle from $q_{(i)}$ to $k_{(i)}$,</p>
+<div class="exe-eq">$$s=\textstyle\sum_i\lVert q_{(i)}\rVert\,\lVert k_{(i)}\rVert\cos(\varphi_i+\omega_i\Delta).$$<span>(16)</span></div>
+<p><b>Value.</b> <span data-n="rope"></span> at every $m$. $R_m$ acts on $q$ and $k$ in every layer, never on $v$.</p>
+<p>The same pair of the same tokens.</p>
+<canvas class="pos-map" data-map="rope"></canvas>
 </details>
 </div>
 </div>
-<dl class="exe-read" data-wt="read"><div><dt>all pairs, <b>PE alone</b></dt><dd data-sum="pe"></dd></div><div><dt><b class="pos-broken">Sinusoidal</b></dt><dd data-sum="added"></dd></div><div><dt><b class="pos-kept">RoPE</b></dt><dd data-sum="turned"></dd></div></dl>
 <div class="exe-notes" hidden>
-<p data-note="methods">Seven ways to tell a Transformer where a token stands. A card has the score of the same two tokens, <i>x</i> at position <i>m</i>, down, and <i>y</i> at position <i>n</i>, across, for every pair of positions in the text, its method’s colour above the middle and grey below. Blue is a method whose score sees only the distance, red one whose score does not. Along a stripe the distance <i>n</i> − <i>m</i> is the same, so a stripe of one colour is a method that sees only the distance. The ring is where the tokens are now.</p>
-<p data-note="methods">Press a card to turn it over for what it learns and what it does past 64 positions. Sinusoidal and RoPE open into a view of their own in 3D, where their stripe becomes the axis of positions. Past 64 positions a dashed box holds the ones trained on, and the learnt table has no row outside it. The learnt table, T5’s numbers and learnt RoPE’s frequencies are made up, as finding them would take a model.</p>
-<p data-note="text">The text, a box per position, with the two tokens in theirs. <i>x</i> is “cat”, at <i>m</i>, and <i>y</i> is “dog”, Δ positions on, at <i>n</i>. Run moves both along.</p>
-<p data-note="main">One pair of <i>x</i> at <i>m</i>, slate, and of <i>y</i> at <i>n</i>, mauve, drawn as two arms from the axis at the position of <i>x</i>. The dots on the floor’s edge are where the two tokens stand. With the line between their ends they make a triangle, pushed along the positions into a bar. The norms of the two arms and the angle between them are all that the pair’s part of the score is made of, so a triangle that keeps its shape is a score that keeps its value. The floor and the wall have the bar’s shadows, an entry each, and the end wall a cut every sixteenth of the text. Drag to turn it. Untwist turns it back by as much as <i>x</i> has turned, so that only what <i>y</i> does beside it is left, and RoPE’s bar comes out straight. PE alone takes the tokens out of Sinusoidal, and Back, in the corner, goes to the cards again.</p>
-<p data-note="pairs">The eight entries of each token as they are at its position, in four pairs. A pair’s two entries are a hand on its clock, slate for <i>x</i> and mauve for <i>y</i>. The rim is how far the clock has gone round since 0, which is said under it, with what the pair adds to the score. Each clock is slower than the last, by ten times at base 10,000. Press one to see its pair above.</p>
-<p data-note="page">The maths of what is drawn, with its numbers as they are now. It has the four properties an encoding should have, ticked for each method, and what a relative encoding must be. PE alone, Sinusoidal and RoPE each have a fold at its foot, and the names of the last two in the first table open theirs. Red is a number that has changed since <i>m</i> = 0.</p>
-<p data-note="read">The score of the two tokens over all four pairs, now and as it was with <i>x</i> at 0: for the sinusoid by itself, added to the tokens, and for the tokens rotated.</p>
+<p data-note="shapes">Seven ways to tell a Transformer where a token stands, a shape each. A shape is as high as the score of the same two words at every pair of positions, <i>m</i> down and <i>n</i> across. Blue is a method whose score sees only the distance <i>n</i> − <i>m</i>, so its stripes run whole along the diagonal. Red is one whose score does not. The ball is where the two words are now, and the dashes are its way as Run moves them along.</p>
+<p data-note="shapes">Drag to turn the shapes, and roll the wheel to come nearer. Shapes pressed again lays them straight. Press one to see its numbers. The learnt table, T5’s numbers and learnt RoPE’s frequencies are made up, as finding them would take a model.</p>
+<p data-note="scores">The same six words by three methods, a row each. The grid has the score of every word, down, with every other, across, where they stand now. The map has the score of the two outlined at every <i>m</i> and <i>n</i>, and its dashed line is where they stay <i>Δ</i> apart. The chart has the scores along that line. It is flat if only the distance counts.</p>
+<p data-note="scores">Press a score in a grid to follow its two words. The first row is PE alone, or the method whose shape was pressed. A score is <i>QK</i><sup>⊤</sup>, before it is scaled and before the softmax. Esc goes back to the shapes.</p>
+<p data-note="space">The eight entries of a word are four pairs, and a pair is a point of a plane, a column each. A grey dot is a word with no position, and an arrow or a dot in colour the same word at its position. Sinusoidal adds a vector that goes round the dashed circle, so words slide, their norms change, and another word can come nearest. RoPE turns every word round the origin, so norms stay.</p>
+<p data-note="space">Each word is one position on from the last, so by RoPE it is turned by <i>ω<sub>i</sub></i> more. The two rows of charts follow the first word picked along the text, its norm and the angle between it and its grey dot, which the wedge in the plane is too. Pick another word in Scores.</p>
+<p data-note="page">The maths of what is drawn, with its numbers as they are now. It has the four properties an encoding should have, ticked for each method, and what a relative encoding must be. PE alone, Sinusoidal and RoPE each have a fold at its foot, and the names of the last two in the first table open theirs. Red is a number that has changed since the first position.</p>
 </div>
 <a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>
 </div>

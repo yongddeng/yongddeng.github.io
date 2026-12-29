@@ -1,32 +1,39 @@
 // optimiser.exe, for 307: SGD, Momentum, RMSProp, AdamW and Muon set off together
-// down a loss surface over two parameters. The map, on the left, draws the
-// surface, L over θ, as contours or as a mesh to turn; the top right, how far
-// each run is above the surface's lowest point, L − L*, step by step on a log
-// axis; the bottom right, the sweep: where each ends after its budget of steps
-// at every η the sliders have, which is how each optimiser's η is tuned. Under
-// the panes, a card for each optimiser holds its η and knobs, named and set at
-// first as PyTorch's are, over its own map of where it ends across η and a knob.
-// An η schedule acts on all. Each run follows its gradient, plus Gaussian noise
-// of size σ when the noise is up, as a minibatch's gradient wobbles about the
-// full one, clipped if clipping is on, and in bf16 or fp16 under AMP, and of
-// the loss scaled up, if it is, as summing it over a batch rather than
-// averaging would. An init can start 16 seeds at once, to show what the draw
-// decides.
+// down a loss surface over two parameters. The scene, drawn in 3D, is Local, a
+// lane an optimiser, the ground round its θ stretched by what its step is
+// divided by, with what it remembers of its gradients running back behind it;
+// or Global, the whole surface with every run on it. A lane pressed is looked at
+// by itself, its memory side on and the ground as it is beside it. Under the
+// scene, a table has each optimiser's readings, its η and knobs, named as
+// PyTorch's are. Down the right, a page of the maths with the numbers of the
+// step opened, the loss, how far each run is above the surface's lowest point,
+// L − L*, step by step on a log axis, and at its foot the sweep: where each ends
+// after its budget of steps at every η the sliders have, which is how each
+// optimiser's η is tuned. An η schedule acts on all. Each run follows its
+// gradient, plus Gaussian noise of size σ when the noise is up, as a minibatch's
+// gradient wobbles about the full one, clipped if clipping is on, and in bf16 or
+// fp16 under AMP, and of the loss scaled up, if it is, as summing it over a
+// batch rather than averaging would. An init can start 16 seeds at once, to show
+// what the draw decides.
 //
 // From the top: the maths (the optimisers, schedules, mixed precision,
-// surfaces and inits), the settings the controls change, the runs, the sweep
-// and the cards' maps, which run them in the background, the race on screen,
-// then the panes, the cards, the status bar and the controls. The desktop runs a
+// surfaces and inits), the settings the controls change, the runs, the sweep,
+// which runs them in the background, the race on screen and how it is told,
+// then the charts, the step opened and the page, the table, the status bar and
+// the controls, and last the scene, which joins once three.js 0.160 has come
+// from jsDelivr, the rest of the window going on without it. The desktop runs a
 // window's scripts each time it opens one, so this runs once per window and
 // claims it with data-ready.
-(function () {
+(async function () {
 	const root = document.querySelector('.opt:not([data-ready])');
 	if (!root) return;
 	root.dataset.ready = '1';
 	const $ = sel => root.querySelector(sel), $$ = sel => [...root.querySelectorAll(sel)];
-	const map = $('.opt-map'), plot = $('.opt-loss'), rates = $('.opt-sweep');
+	const pane = $('.opt-scene'), plot = $('.opt-loss'), rates = $('.opt-sweep');
 	const say = exeStatus(root);
 	const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+	// asked for at once, as the scene waits on it
+	const loading = exeThree('environments/RoomEnvironment.js');
 
 	// ---- numbers, as the window writes them ----
 	const FLOOR = 1e-12; // gaps below this are drawn and read at it
@@ -97,7 +104,9 @@
 	// it is, for the weight decay. Its knobs: PyTorch's name for each, and for
 	// AdamW's where its betas hold them, the symbol shown, the values its slider
 	// steps through and PyTorch's default. Its lr, PyTorch's default η; its
-	// class in torch.optim and the arguments it takes there
+	// class in torch.optim and the arguments it takes there. parts: what a step
+	// makes on its way, once s has taken g, by the names the page has them under;
+	// by, what the step goes by, and over, what each weight of that is divided by
 	const BETAS = [0, 0.5, 0.9, 0.95, 0.99], DECAYS = [0.5, 0.9, 0.99, 0.999], SQUARES = [0.9, 0.99, 0.999, 0.9999];
 	const WEIGHT_DECAYS = [0, 0.001, 0.01, 0.1, 1];
 	// torch's lerp, as Muon's buffers take it: from s towards e by w
@@ -106,25 +115,31 @@
 	// each step taken, beside the step the gradient gives
 	const decayed = (d, k, θ) => d.map((dj, j) => dj + k.weight_decay * θ[j]);
 	const OPTIMISERS = [
-		{ name: 'SGD', colour: '#0072b2', lr: 1e-3, knobs: [],
+		{ name: 'SGD', colour: '#1a84e0', lr: 1e-3, knobs: [],
 			cls: 'SGD', args: 'lr={lr}',
-			step: g => g },
-		{ name: 'Momentum', colour: '#e69f00', lr: 1e-3, knobs: [{ key: 'momentum', sym: 'β', values: BETAS, def: 0.9 }],
+			step: g => g,
+			parts: g => ({ by: g }) },
+		{ name: 'Momentum', colour: '#c98a10', lr: 1e-3, knobs: [{ key: 'momentum', sym: 'β', values: BETAS, def: 0.9 }],
 			cls: 'SGD', args: 'lr={lr}, momentum={momentum}',
 			step: (g, s, t, k) => {
 				s.m = s.m.map((m, j) => k.momentum * m + g[j]);
 				return s.m;
-			} },
+			},
+			parts: (g, s) => ({ b: s.m, by: s.m }) },
 		// as PyTorch's, with no bias correction: v starts at 0, so the first
 		// steps are up to 1/√(1 − α) times as long
-		{ name: 'RMSProp', colour: '#cc79a7', lr: 1e-2, knobs: [{ key: 'alpha', sym: 'α', values: DECAYS, def: 0.99 }],
+		{ name: 'RMSProp', colour: '#dc559f', lr: 1e-2, knobs: [{ key: 'alpha', sym: 'α', values: DECAYS, def: 0.99 }],
 			cls: 'RMSprop', args: 'lr={lr}, alpha={alpha}',
 			step: (g, s, t, k) => {
 				s.v = s.v.map((v, j) => k.alpha * v + (1 - k.alpha) * g[j] ** 2);
 				return g.map((gj, j) => gj / (Math.sqrt(s.v[j]) + EPS));
+			},
+			parts: (g, s) => {
+				const root = s.v.map(v => Math.sqrt(v) + EPS);
+				return { root, unit: g.map((gj, j) => gj / root[j]), by: g, over: root };
 			} },
 		// Adam, its weight decay decoupled
-		{ name: 'AdamW', colour: '#d55e00', lr: 1e-3,
+		{ name: 'AdamW', colour: '#9a3412', lr: 1e-3,
 			knobs: [{ key: 'beta1', arg: 'betas[0]', sym: 'β₁', values: BETAS, def: 0.9 }, { key: 'beta2', arg: 'betas[1]', sym: 'β₂', values: SQUARES, def: 0.999 },
 				{ key: 'weight_decay', sym: 'wd', values: WEIGHT_DECAYS, def: 0.01 }],
 			cls: 'AdamW', args: 'lr={lr}, betas=({beta1}, {beta2}), weight_decay={weight_decay}',
@@ -132,15 +147,24 @@
 				s.m = s.m.map((m, j) => k.beta1 * m + (1 - k.beta1) * g[j]);
 				s.v = s.v.map((v, j) => k.beta2 * v + (1 - k.beta2) * g[j] ** 2);
 				return decayed(s.m.map((m, j) => (m / (1 - k.beta1 ** t)) / (Math.sqrt(s.v[j] / (1 - k.beta2 ** t)) + EPS)), k, θ);
+			},
+			parts: (g, s, t, k) => {
+				const mean = s.m.map(m => m / (1 - k.beta1 ** t)), root = s.v.map(v => Math.sqrt(v / (1 - k.beta2 ** t)) + EPS);
+				return { m: s.m, mean, root, unit: mean.map((m, j) => m / root[j]), by: mean, over: root };
 			} },
 		// Nesterov momentum on a running average of the gradient, the update
 		// made orthogonal, and the weight decay decoupled
-		{ name: 'Muon', colour: '#009e73', lr: 1e-3,
+		{ name: 'Muon', colour: '#137f64', lr: 1e-3,
 			knobs: [{ key: 'momentum', sym: 'μ', values: BETAS, def: 0.95 }, { key: 'weight_decay', sym: 'wd', values: WEIGHT_DECAYS, def: 0.1 }],
 			cls: 'Muon', args: 'lr={lr}, momentum={momentum}, weight_decay={weight_decay}',
 			step: (g, s, t, k, shape, θ) => {
 				s.m = s.m.map((m, j) => lerp(m, g[j], 1 - k.momentum));
 				return decayed(shape.orthogonal(g.map((gj, j) => lerp(gj, s.m[j], k.momentum))), k, θ);
+			},
+			// orth divides each weight by however much its size changed
+			parts: (g, s, t, k, shape) => {
+				const ahead = g.map((gj, j) => lerp(gj, s.m[j], k.momentum)), orth = shape.orthogonal(ahead);
+				return { b: s.m, ahead, orth, by: ahead, over: ahead.map((v, j) => (v && orth[j] ? Math.abs(v / orth[j]) : 1)) };
 			} },
 	];
 	const knobOf = (i, key) => OPTIMISERS[i].knobs.find(n => n.key === key);
@@ -204,7 +228,8 @@
 	// start unless an init draws the start; how many steps they take; σ at the
 	// noise slider's top; how many decades of L − L* the shading spans; θ's
 	// shape; where its lowest points run, when they make a line, from u = 0 to 1;
-	// and what else the cards read of θ.
+	// what else the scene reads of θ; and whether it is turned half round, its
+	// wall to the viewer.
 	// Two dips' wells: x, y, width, depth.
 	const SHARP = [-0.9, 0.5, 0.15, 1], WIDE = [0.9, -0.4, 0.7, 0.9];
 	const well = ([cx, cy, s, depth], x, y) => depth * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s));
@@ -219,7 +244,7 @@
 		for (let k = 1; k <= UNROLL; k++) xs.push(w * sigmoid(xs[k - 1]) + b);
 		return xs;
 	}
-	// x at the last step alone, for the loss, which the map asks of every pixel
+	// x at the last step alone, for the loss, which the ground asks all over
 	function unrolled(w, b) {
 		let x = X0;
 		for (let k = 0; k < UNROLL; k++) x = w * sigmoid(x) + b;
@@ -257,7 +282,7 @@
 			box: [-2.5, 2.5, -2.5, 2.5], min: [1, 1], start: [0.012, 0.01], steps: 600,
 			noise: 0.4, decades: 4, shape: SHAPES.layers,
 			lows: u => [5 * u - 2.5, 1 / (5 * u - 2.5)],
-			reading: { label: '<span><i>a</i>² − <i>b</i>²</span>', of: ([a, b]) => exeSigned(a * a - b * b) },
+			reading: ([a, b]) => 'a² − b² = ' + exeSigned(a * a - b * b),
 		},
 		// θ = (w, b), each a 1×1, and the gradient back through the 50 steps;
 		// its lowest points are on the lip, so found by halving, as a step down
@@ -276,7 +301,7 @@
 				return [gw, gb];
 			},
 			box: [3.4, 5.8, -3.2, -0.8], min: [5, lip(5)], exact: true, start: [4.7, -2.7], steps: 600,
-			noise: 0.5, decades: 1, shape: SHAPES.layers, lows: u => [3.4 + 2.4 * u, lip(3.4 + 2.4 * u)],
+			noise: 0.5, decades: 1, shape: SHAPES.layers, lows: u => [3.4 + 2.4 * u, lip(3.4 + 2.4 * u)], turned: true,
 		},
 	};
 	Object.entries(SURFACES).forEach(([key, s]) => (s.key = key));
@@ -319,7 +344,7 @@
 		},
 	};
 	const SEEDS = 16; // how many seeds of an init run at once
-	const CLOUD = 64; // how many of its draws the map shows, round the ones run
+	const CLOUD = 64; // how many of its draws the whole surface shows, round the ones run
 	// seed n's draw of an init on this surface
 	function sample(key, n) {
 		const random = exeRng(n), { draw } = INITS[key], fans = surf.shape.fans;
@@ -328,7 +353,7 @@
 
 	// ---- the settings, as the controls set them ----
 	// The surface, its lowest point, L* there and the η past which SGD diverges
-	// there; where the runs start, a fixed θ₀, unless an init is pressed and
+	// there; where the runs start, a fixed θ₀, unless an init is picked and
 	// draws the start, for one seed or SEEDS; the loss's scale, one of SCALES,
 	// as summing it over a batch of that many instead of averaging would scale
 	// it; the gradient noise σ; the schedule; whether gradients are clipped; and
@@ -339,13 +364,13 @@
 	let starts; // where the runs start: the one start, or the init's draw for each seed
 	// Each optimiser's: its η, an index into ETAS, at first PyTorch's lr; its
 	// knobs, at first PyTorch's; whether it takes the sweep's best η; whether
-	// its runs show; and the knob its card's map spans down, AdamW's and Muon's chosen on the card
+	// its runs show; and the one chosen, whose steps are opened on the page
 	const settings = OPTIMISERS.map(o => ({
 		...torchOf(o),
 		tuned: false,
 		shown: true,
-		axis: o.knobs.length ? o.knobs[0].key : null,
 	}));
+	let chosen = 0;
 	const one = () => starts.length === 1;
 	// whether optimiser i is as PyTorch makes it
 	const asTorch = i => {
@@ -366,11 +391,17 @@
 	const seen = g => (scale === 1 ? g : g.map(gi => gi * scale));
 	// a run from s0 meeting the nth seed's noise, in a precision, AMP's unless
 	// given, with the optimiser's memory, the steps it has taken, and its
-	// GradScaler's multiple and the steps that skipped; keep: its path and
-	// L − L* step by step
+	// GradScaler's multiple and the steps that skipped, and the gradient it took
+	// last, null if it skipped; keep: its path and L − L* step by step
 	function fresh(s0, n, keep, precision = amp) {
-		return { at: s0, p: precision && PRECISIONS[precision], mem: { m: [0, 0], v: [0, 0] }, taken: 0, scaler: { scale: SCALE, good: 0 }, skips: [], random: exeRng(1000 + n),
+		return { at: s0, p: precision && PRECISIONS[precision], mem: { m: [0, 0], v: [0, 0] }, taken: 0, g: null, scaler: { scale: SCALE, good: 0 }, skips: [], random: exeRng(1000 + n),
 			path: keep ? [s0] : null, loss: keep ? [gap(s0)] : null, out: 0, arrive: gap(s0) < TOL ? 0 : -1 };
+	}
+	// a gradient cut to max_norm, if clipping is on
+	function clipped(g) {
+		if (!clip) return g;
+		const cut = Math.min(1, CLIP / (Math.hypot(g[0], g[1]) + CLIP_EPS));
+		return g.map(gi => gi * cut);
 	}
 	// the gradient run r takes at step t: its minibatch's, scaled as the loss
 	// is, through autocast in its precision, then clipped; null if a GradScaler
@@ -394,14 +425,12 @@
 				s.good = 0;
 			}
 		} else if (p) g = g.map(p.round);
-		if (!clip) return g;
-		const cut = Math.min(1, CLIP / (Math.hypot(g[0], g[1]) + CLIP_EPS));
-		return g.map(gi => gi * cut);
+		return clipped(g);
 	}
 	// optimiser i's run r takes step t at the rate, as the schedule scales it, with knobs k
 	function step(r, i, rate, k, t) {
 		if (r.out) return;
-		const g = gradient(r, t);
+		const g = r.g = gradient(r, t);
 		if (g) {
 			const d = OPTIMISERS[i].step(g, r.mem, ++r.taken, k, surf.shape, r.at), lr = rate * SCHEDULES[schedule].at(t, surf.steps);
 			r.at = [r.at[0] - lr * d[0], r.at[1] - lr * d[1]];
@@ -426,63 +455,34 @@
 	// its runs, one from each start
 	const race = (i, rate, k, keep, precision) => starts.map((s0, n) => runOut(i, rate, k, n, keep, precision));
 
-	// ---- work in the background ----
-	// The sweep and the cards' maps race every optimiser to the end hundreds
-	// of times, so each is a queue of jobs, a run each. The queues share BUDGET
-	// ms a frame, the sweep's first, to keep the sliders live, and after a
-	// frame each that worked is drawn(done)
-	const BUDGET = 12, queues = [];
-	let booked = false; // whether a frame's work is asked for
-	// a queue, worked after those made before it, or before them all if first
-	function queue(work, drawn, first = false) {
-		const q = { jobs: [], work, drawn };
-		if (first) queues.unshift(q);
-		else queues.push(q);
-		return {
-			// more jobs, begun on in the next frame
-			add(more) {
-				q.jobs.push(...more);
-				book();
-			},
-			drop(test) {
-				q.jobs = q.jobs.filter(job => !test(job));
-			},
-			// as many as ms allows now; whether that was all
-			lead(ms) {
-				for (const t0 = performance.now(); q.jobs.length && performance.now() - t0 < ms;) work(q.jobs.shift());
-				return !q.jobs.length;
-			},
-			// the rest now, for a step that cannot wait
-			finish() {
-				while (q.jobs.length) work(q.jobs.shift());
-				drawn(true);
-			},
-		};
-	}
-	function book() {
-		if (booked) return;
-		booked = true;
-		requestAnimationFrame(workAFrame);
-	}
-	function workAFrame() {
-		booked = false;
-		if (!root.isConnected) return;
-		const t0 = performance.now();
-		queues.forEach(q => {
-			if (!q.jobs.length) return;
-			while (q.jobs.length && performance.now() - t0 < BUDGET) q.work(q.jobs.shift());
-			q.drawn(!q.jobs.length);
-		});
-		if (queues.some(q => q.jobs.length)) book();
-	}
-
-	// ---- the sweep ----
-	// By optimiser and rate, the median L − L* at the end and arrival over the
+	// ---- the sweep's runs ----
+	// Every optimiser raced to the end at every η, hundreds of runs, so they wait
+	// as jobs, worked in the background for BUDGET ms a frame, to keep the sliders
+	// live. What they give:
+	// by optimiser and rate, the median L − L* at the end and arrival over the
 	// starts, with the knobs as now set, from the ends and arrivals of the
 	// runs so far; done, by optimiser, counts the rates run, in order; best,
 	// each optimiser's rate once all are
-	let sweep;
-	const sweeper = queue(sweepRun, done => (done ? settled() : drawRates()));
+	const BUDGET = 12;
+	let sweep, jobs = [], booked = false; // booked: whether a frame's work is asked for
+	function book() {
+		if (booked) return;
+		booked = true;
+		requestAnimationFrame(sweepAFrame);
+	}
+	function sweepAFrame() {
+		booked = false;
+		if (!root.isConnected || !jobs.length) return;
+		for (const t0 = performance.now(); jobs.length && performance.now() - t0 < BUDGET;) sweepRun(jobs.shift());
+		if (!jobs.length) return settled();
+		drawRates();
+		book();
+	}
+	// the rest of it now, for a step that cannot wait
+	function sweepOut() {
+		while (jobs.length) sweepRun(jobs.shift());
+		settled();
+	}
 	// every optimiser's sweep again, or only's, its knobs changed
 	function resweep(only) {
 		const which = only === undefined ? OPTIMISERS.map((o, i) => i) : [only];
@@ -495,8 +495,8 @@
 			sweep.done[i] = 0;
 		});
 		sweep.best = null;
-		sweeper.drop(([e, i]) => which.includes(i));
-		sweeper.add(ETAS.flatMap((_, e) => which.flatMap(i => starts.map((s0, n) => [e, i, n]))));
+		jobs = jobs.filter(([e, i]) => !which.includes(i)).concat(ETAS.flatMap((_, e) => which.flatMap(i => starts.map((s0, n) => [e, i, n]))));
+		book();
 	}
 	// one of the sweep's runs; with its rate's last start in, the medians
 	function sweepRun([e, i, n]) {
@@ -521,149 +521,143 @@
 		draw();
 	}
 
-	// ---- the cards' maps: L − L* at the last step over η across and a knob down ----
-	const rowsOf = i => (settings[i].axis ? knobOf(i, settings[i].axis).values : [null]);
-	const knobsAt = (i, row) => (settings[i].axis ? { ...settings[i].k, [settings[i].axis]: rowsOf(i)[row] } : settings[i].k);
-	// by optimiser, row and rate, the median L − L* at the last step, and the ends of the runs so far
-	const cells = [], tallies = [];
-	const mapper = queue(([i, row, e, n]) => {
-		const ends = tallies[i][row][e];
-		ends.push(end(runOut(i, ETAS[e], knobsAt(i, row), n)));
-		if (ends.length === starts.length) cells[i][row][e] = median(ends);
-	}, drawHeats);
-	// every optimiser's cells, or only's: its other knobs changed, and the
-	// others' maps hold, as its own does when the knob it spans changes
-	function regrid(only) {
-		const which = only === undefined ? OPTIMISERS.map((o, i) => i) : [only];
-		mapper.drop(([i]) => which.includes(i));
-		which.forEach(i => {
-			cells[i] = rowsOf(i).map(() => []);
-			tallies[i] = rowsOf(i).map(() => ETAS.map(() => []));
-		});
-		mapper.add(which.flatMap(i => rowsOf(i).flatMap((_, row) => ETAS.flatMap((_, e) => starts.map((s0, n) => [i, row, e, n])))));
-	}
-
 	// ---- the race on screen: each optimiser's runs a step at a time, at its own η ----
-	const RUN = 900; // frames a race takes at ×1, 15 s at 60 a second
-	let runs, twins, t, due, playing = false, speed = 1;
+	// Run goes by the steps it opens: on to one, there to wait while it is read,
+	// and on to the next, about STRIDE times as far along. clock is how far into
+	// a step's time it is, from 0 to 1, and TELL that time at ×1, in seconds.
+	// Paused, the clock stands where it is, and Run goes on from there.
+	// The time goes in beats, as shares of it: the runs glide on while each ground
+	// relaxes to what it is; the ground stretches to what its optimiser sees, and
+	// the arrow grows; the balls jump, a turn after one another so that an eye can
+	// follow, or longer where one is looked at by itself; and each lands
+	const TELL = 8, STRIDE = 1.6;
+	const BEAT = { glide: 0.27, fade: 0.08, relax: 0.15, stretch: 0.15, arrow: 0.09, jump: 0.5, turn: 0.06, short: 0.15, long: 0.24, land: 0.07 };
+	const nextStop = n => {
+		const to = n < 3 ? n + 1 : Math.ceil(n * STRIDE);
+		return to * 1.25 > surf.steps ? surf.steps : to;
+	};
+	let runs, twins, t, playing = false, single = false, speed = 1; // single: one step is being told, and no more after it
+	let states; // each optimiser's first run after 0, 1, 2 … steps: where it is, its memory, and the gradient it took to get there
+	let clock = 1, left = 0, asked = 0, frameAt = 0; // into the telling, the step it came from, the frame asked for, and when the last was drawn
 	const runBtn = $('[data-act="run"]'), atField = $('[data-out="at"]'), ends = exeEnds(root);
+	// whether a step is being told
+	const telling = () => playing || single;
+	const keep = () => states.push(runs.map(([r]) => ({ at: r.at, mem: { ...r.mem }, taken: r.taken, g: r.g })));
 	function reset() {
 		runs = OPTIMISERS.map(() => starts.map((s0, n) => fresh(s0, n, true)));
 		// under AMP, the same runs in fp32, to draw beside them
 		twins = amp && OPTIMISERS.map(() => starts.map((s0, n) => fresh(s0, n, true, null)));
 		t = 0;
-		due = 0;
+		states = [];
+		keep();
 	}
 	function advance() {
 		t++;
 		const each = set => set.forEach((its, i) => its.forEach(r => step(r, i, ETAS[settings[i].eta], settings[i].k, t)));
 		each(runs);
 		if (twins) each(twins);
+		keep();
+	}
+	// how far into a beat of a length from a start the clock is; how far the runs have glided on from the step before, and
+	// how much of the step's own move is made
+	const beat = (start, long) => ease(share((clock - start) / long));
+	const glided = () => beat(0, BEAT.glide);
+	const made = () => beat(BEAT.jump, BEAT.long);
+	// where the runs are: a step, and how far its move has come. Gliding on they pass the steps between, and at the one
+	// opened they wait to make its move
+	function tellAt() {
+		const way = glided(), on = left + (t - 1 - left) * way;
+		return way === 1 ? [t, made()] : [Math.min(t, Math.floor(on) + 1), on - Math.floor(on)];
 	}
 	// whether a tuned optimiser waits on the sweep for its η
 	const tuning = () => !sweep.best && settings.some(s => s.tuned);
-	function tick() {
-		if (!playing || !root.isConnected) return;
-		// a share of a step a frame, and a step whenever the shares make one,
-		// once every η is known
-		if (!tuning()) due += REDUCED ? surf.steps : surf.steps / RUN * speed;
-		for (; due >= 1 && t < surf.steps; due--) advance();
-		if (t >= surf.steps) play(false);
+	function tick(now) {
+		if (!telling() || !root.isConnected) return;
+		// waiting while an η is found, and not running on after a hidden tab
+		const dt = Math.min(0.05, Math.max(0, now - frameAt) / 1000);
+		frameAt = now;
+		if (!tuning()) clock += dt * speed / TELL;
+		if (REDUCED && !tuning()) {
+			while (playing && t < surf.steps) advance();
+			clock = 1;
+		}
+		if (clock >= 1 && !tuning()) {
+			if (single || t >= surf.steps) play(false);
+			else tell(nextStop(t));
+		}
 		drawRace();
-		if (playing) requestAnimationFrame(tick);
+		if (telling()) asked = requestAnimationFrame(tick);
+	}
+	// step `to` taken, and its telling begun
+	function tell(to) {
+		left = t;
+		while (t < to) advance();
+		clock = 0;
 	}
 	function play(on) {
-		const was = playing;
 		playing = on;
+		single = false;
 		exeRunning(runBtn, on);
-		if (!on || was) return;
+		if (!on) return;
 		preview = null;
-		requestAnimationFrame(tick);
+		animate();
+	}
+	function animate() {
+		cancelAnimationFrame(asked); // one pressed again before the last is told
+		scrub = null;
+		frameAt = performance.now();
+		asked = requestAnimationFrame(tick);
+	}
+	// one step on, told
+	function tellOne() {
+		goTo(t); // paused, and any tuned η found
+		if (t >= surf.steps) return;
+		tell(t + 1);
+		single = true;
+		animate();
 	}
 	// to a step, paused: on from here, or from step 0 again to go back. A step
 	// cannot wait on the sweep, so a tuned η is found now
 	function goTo(to) {
 		to = Math.max(0, Math.min(surf.steps, to));
-		if (tuning()) sweeper.finish();
+		if (tuning()) sweepOut();
 		play(false);
 		if (to < t) reset();
 		while (t < to) advance();
+		clock = 1;
 		drawRace();
 	}
 	// back to step 0, to wait there for Run, with no other settings' runs on show
 	function rewind() {
 		play(false);
 		reset();
+		clock = 1;
 		preview = null;
 		scrub = null;
 		draw();
 	}
-	// a change to where the runs start or how they step: sweep again, map again, and wait at step 0
+	// a change to where the runs start or how they step: sweep again, and wait at step 0
 	function restart() {
 		starts = !init ? [start] : Array.from({ length: many ? SEEDS : 1 }, (_, n) => sample(init, n + 1));
 		resweep();
-		regrid();
 		rewind();
 	}
 
-	// ---- what the panes show ----
-	let view = 'mesh', yaw = -0.7, pitch = 0.75; // the contours or the mesh, and how the mesh is turned
-	const TURN = 0.01, PITCH = [0.15, 1.5]; // radians a pixel of drag turns the mesh, and how far it tips
+	// ---- what shows ----
+	let view = 'local', closer = false; // a lane each or the whole surface, and whether the one chosen is looked at by itself
+	const alone = () => (closer ? chosen : null); // the one looked at by itself
 	let preview = null; // every run at the rate the pointer is over on the sweep, run to the end, in place of runs
-	let scrub = null; // the step the pointer is over on the loss pane
-	let hover = null; // the card under the pointer, whose torch.optim call the status bar shows
-	let tip = null; // what the status bar says of the point under the pointer, on the map or a card's
+	let scrub = null; // the step the pointer is over on the loss
+	let hover = null; // the row under the pointer, whose torch.optim call the status bar shows
+	let tip = null; // what the status bar says of the point under the pointer on the whole surface
+	// the step the surface and the loss show, and how far its move has come: at another η the run's end, the scrubbed one, or
+	// where the telling is
+	const shownAt = () => (preview ? [surf.steps, 1] : scrub !== null ? [scrub, 1] : tellAt());
+	// the step the readings are of, which while the runs glide on is the one they are on their way to
+	const readAt = () => (preview ? surf.steps : scrub ?? t);
 	const onShow = () => (preview ? preview.runs : runs);
 	const twinsOnShow = () => (preview ? preview.twins : twins);
 
-	// ---- the palettes ----
-	// Each colours the map's bands of log(L − L*), low to high, through its
-	// stops, the contour edges between them, darker, and the cards' maps,
-	// deeper; its ink draws the marks on the map: the casing of a run's trail,
-	// the init's draws, and the mesh. A gradation takes a published ramp of
-	// several hues, light at the low end, and washes it over paper, lightly
-	// behind the runs so they keep their colour, deeply in the cards' maps. The
-	// chips go in this order, the first at the start
-	const PAPER = [251, 250, 247];
-	const wash = (stops, a) => stops.map(c => c.map((v, k) => Math.round(PAPER[k] * (1 - a) + v * a)));
-	const gradation = (name, stops, ink, text) => ({ name, bands: wash(stops, 0.35), heat: wash(stops, 0.85), edge: 0.88, ink, text });
-	const PALETTES = {
-		// viridis remade to read the same under colour blindness (Nuñez et al.,
-		// 2018), matplotlib's own (van der Walt and Smith, 2015), and seaborn's
-		// rocket, cream through red to near black (Waskom, 2021)
-		cividis: gradation('Cividis', [[254, 232, 56], [188, 175, 111], [124, 123, 120], [65, 77, 107], [0, 34, 78]], [20, 30, 50], '#4a4f5a'),
-		paper: { name: 'Paper and ink', bands: [PAPER, [205, 200, 190]], heat: [PAPER, [122, 115, 104]], edge: 0.86, ink: [40, 36, 30], text: '#57524b' },
-		viridis: gradation('Viridis', [[253, 231, 37], [94, 201, 98], [33, 145, 140], [59, 82, 139], [68, 1, 84]], [30, 30, 45], '#4a4a5a'),
-		rocket: gradation('Rocket', [[250, 235, 221], [243, 118, 81], [203, 27, 79], [97, 31, 83], [3, 5, 26]], [45, 15, 30], '#5a4a50'),
-	};
-	const BANDS = 14, BODY = 64, BODY_DEPTH = 0.2; // the contours' bands; the mesh's shades, a smooth run of them, and how deep
-	const css = c => 'rgb(' + c.join(',') + ')';
-	const ramp = (stops, f) => {
-		const x = f * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(x)), u = x - k;
-		return stops[k].map((v, j) => Math.round(v + (stops[k + 1][j] - v) * u));
-	};
-	let palette; // the palette in use, as the panes take it
-	function paint(key) {
-		const p = PALETTES[key], ink = a => 'rgba(' + p.ink.join(', ') + ', ' + a + ')';
-		const banded = stops => Array.from({ length: BANDS }, (_, b) => ramp(stops, b / (BANDS - 1)));
-		const fills = banded(p.bands);
-		palette = {
-			key, fills,
-			edges: fills.map(c => c.map(v => Math.round(v * p.edge))),
-			heats: banded(p.heat),
-			// the mesh's, a little deeper than the bands' wash, BODY_DEPTH of the way to the heat's
-			body: Array.from({ length: BODY }, (_, n) => {
-				const f = n / (BODY - 1), a = ramp(p.bands, f), b = ramp(p.heat, f);
-				return a.map((v, j) => Math.round(v + (b[j] - v) * BODY_DEPTH));
-			}),
-			text: p.text,
-			casing: ink(0.5),
-			cloud: ink(0.5),
-			mesh: ink(0.18),
-		};
-	}
-
-	// ---- the map: log(L − L*) in bands, pale at the bottom ----
 	let level; // a loss from 0 at L* to 1 at the box's highest, on a log scale
 	function shading() {
 		const [x0, x1, y0, y1] = surf.box;
@@ -672,270 +666,21 @@
 		const delta = top * 10 ** -surf.decades, h0 = Math.log10(delta), h1 = Math.log10(top + delta);
 		level = v => Math.min(1, (Math.log10(Math.max(0, v - floor) + delta) - h0) / (h1 - h0));
 	}
-	const shade = v => Math.min(BANDS - 1, Math.floor(level(v) * BANDS));
 
-	// ---- the map: contours ----
-	// the charts' ink, the map's being the palette's. A casing, a thin edge
-	// each side of a run's trail, keeps even Okabe and Ito's orange, 2.2:1 on
-	// white paper, clear of every band
-	const INK = { grid: '#ebe8e2', text: '#57524b', schedule: '#aaa59c', diverged: '#c58f7f', casing: 'rgba(40, 36, 30, 0.5)', start: '#000000', box: 'rgba(255, 255, 255, 0.9)' };
-	const FONT = '11px ' + getComputedStyle(root).fontFamily, SMALL = '9px ' + getComputedStyle(root).fontFamily;
-	const HINT = 19; // the hint at the map's foot sits in a band this high
-	// The contours: their bands, a pixel per screen pixel, worked out a strip
-	// of STRIP rows a job, as many as LEAD ms allows at once and the rest in
-	// the background ahead of the sweep, the map paper until they are done;
-	// then painted, again only when the palette changes. They are kept while
-	// the surface and the pane's size hold; while a grip-resize goes on, the
-	// last stretch, and are worked out again once the size has rested SETTLE ms
-	const STRIP = 8, LEAD = 40, SETTLE = 150;
-	let backdrop = null, working = null; // the contours shown, and those being worked out
-	let wanted = null, settling = null; // the size they are for, and the wait for it to rest
-	const contourer = queue(j0 => {
-		const { bands: { w, h, band }, x, y } = working;
-		for (let j = j0; j < Math.min(j0 + STRIP, h); j++) {
-			const yj = y(j);
-			for (let i = 0; i < w; i++) band[j * w + i] = shade(surf.L(x(i), yj));
-		}
-	}, done => {
-		if (!done || !working) return;
-		backdrop = working;
-		working = null;
-		drawMap();
-	}, true);
-	// the contours for a pane W × H set going, and taken now if they are quick
-	function rework(W, H) {
-		const dpr = window.devicePixelRatio || 1, f = frame(W, H), w = Math.round(W * dpr), h = Math.round(H * dpr);
-		working = { surf: surf.key, bands: { w, h, band: new Uint8Array(w * h) }, x: i => f.x((i + 0.5) / dpr), y: j => f.y((j + 0.5) / dpr) };
-		contourer.drop(() => true);
-		contourer.add(Array.from({ length: Math.ceil(h / STRIP) }, (_, k) => k * STRIP));
-		if (!contourer.lead(LEAD)) return;
-		backdrop = working;
-		working = null;
-	}
-	// the contours' image for a pane W × H, or null while they are first worked out
-	function contoured(W, H) {
-		const size = W + 'x' + H;
-		if (!backdrop && !working) {
-			wanted = size;
-			rework(W, H);
-		} else if (size !== wanted) {
-			wanted = size;
-			clearTimeout(settling);
-			settling = setTimeout(() => {
-				if (!root.isConnected) return;
-				rework(map.clientWidth, map.clientHeight);
-				drawMap();
-			}, SETTLE);
-		}
-		if (backdrop && backdrop.palette !== palette.key) Object.assign(backdrop, { palette: palette.key, image: painted(backdrop.bands) });
-		return backdrop && backdrop.image;
-	}
-	// a new surface's contours, worked out when they are drawn
-	function uncontour() {
-		contourer.drop(() => true);
-		backdrop = working = null;
-	}
-	let lows; // where the lowest points run, in the box, null between where they leave it
+	// a point a share of the way from one to another; a share eased in and out, and one held from 0 to 1
+	const between = (p, q, f) => p.map((v, j) => v + (q[j] - v) * f);
+	const ease = u => u * u * (3 - 2 * u), share = u => Math.min(1, Math.max(0, u));
 	// whether a point of θ is in the box drawn
 	const inBox = ([x, y]) => x >= surf.box[0] && x <= surf.box[1] && y >= surf.box[2] && y <= surf.box[3];
-	// the box at one scale on both axes, so right angles stay right, centred
-	// in the pane and widened to fill it
-	function frame(W, H) {
-		const [x0, x1, y0, y1] = surf.box, k = Math.min(W / (x1 - x0), H / (y1 - y0));
-		const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-		return { X: x => W / 2 + (x - mx) * k, Y: y => H / 2 - (y - my) * k, x: px => mx + (px - W / 2) / k, y: py => my - (py - H / 2) / k };
-	}
-	// the band of each of w × h pixels, pixel (i, j) at θ = (x(i), y(j))
-	function bandsAt(w, h, x, y) {
-		const band = new Uint8Array(w * h);
-		for (let j = 0; j < h; j++) {
-			const yj = y(j);
-			for (let i = 0; i < w; i++) band[j * w + i] = shade(surf.L(x(i), yj));
-		}
-		return { w, h, band };
-	}
-	// bands in the palette's colours, each pixel its band's fill, or its edge where the band changes
-	function painted({ w, h, band }) {
-		const img = new ImageData(w, h);
-		for (let p = 0; p < w * h; p++) {
-			const b = band[p], edge = (p % w < w - 1 && band[p + 1] !== b) || (p + w < w * h && band[p + w] !== b);
-			img.data.set(edge ? palette.edges[b] : palette.fills[b], p * 4);
-			img.data[p * 4 + 3] = 255;
-		}
-		const cv = document.createElement('canvas');
-		cv.width = w;
-		cv.height = h;
-		cv.getContext('2d').putImageData(img, 0, 0);
-		return cv;
-	}
 
-	// ---- the map: the mesh, turned by yaw about the vertical and tipped by pitch towards the eye ----
-	// A solid, lit by a light over the viewer's left shoulder: a quad's shade is
-	// AMBIENT, and DIFFUSE more as it faces the light, and a GLEAM of
-	// highlight as it mirrors the light to the eye (Blinn, 1977); its colour the
-	// palette's body at its height; a line along every GRID-th row and column of
-	// its MESH × MESH quads. Under it, BASE below its lowest point, the floor:
-	// the contours, and each run's shadow on them
-	const MESH = 72, GRID = 4, RISE = 0.45, BASE = 0.1, BASE_PX = 256;
-	const AMBIENT = 0.68, DIFFUSE = 0.38, GLEAM = 0.18, GLOSS = 24, SHADOW = 0.6;
-	const unit = v => {
-		const n = Math.hypot(...v);
-		return v.map(c => c / n);
-	};
-	const dot3 = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-	const LIGHT = unit([-0.45, -0.35, 0.82]); // in the view's terms: to the left, towards the viewer, and up
-	let mesh; // the loss at the mesh's corners, for this surface
-	function meshing() {
-		const [x0, x1, y0, y1] = surf.box;
-		mesh = Array.from({ length: MESH + 1 }, (_, i) => Array.from({ length: MESH + 1 }, (_, j) => {
-			const x = x0 + (x1 - x0) * i / MESH, y = y0 + (y1 - y0) * j / MESH;
-			return [x, y, surf.L(x, y)];
-		}));
-	}
-	// A point of θ into the view: across the screen, along the ground away
-	// from the eye, and up, as high as its loss; the view to the screen, with
-	// its depth, larger further away. at: a point at its loss's height on the
-	// screen; floor: on the floor; eye: towards the viewer
-	function lens(W, H) {
-		const [x0, x1, y0, y1] = surf.box, side = Math.max(x1 - x0, y1 - y0), mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-		const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-		const k = Math.min(W / 1.45, H / (1.42 * sp + (RISE + BASE) * cp + 0.06));
-		const view = (x, y, z) => {
-			const u = (x - mx) / side, w = (y - my) / side;
-			return [u * cy - w * sy, u * sy + w * cy, z];
-		};
-		const screen = ([a, b, z]) => [W / 2 + a * k, H / 2 - (b * sp + (z + BASE / 2) * cp) * k, b * cp - z * sp];
-		const height = v => (level(v) - 0.5) * RISE;
-		return { view, screen, height, eye: [0, -cp, sp],
-			at: (x, y, v) => screen(view(x, y, height(v))), floor: (x, y) => screen(view(x, y, -RISE / 2 - BASE)) };
-	}
-	// The floor and the mesh as last drawn, each on a canvas of its own, kept
-	// while the pane's size, the turn, the surface and the palette hold; and
-	// the floor's contours, their bands while the surface holds and their
-	// image while the palette does too
-	let solid = null, ground = null;
-	function solids(W, H) {
-		const key = [W, H, yaw, pitch, surf.key, palette.key].join(' ');
-		if (!solid || solid.key !== key) {
-			const P = lens(W, H);
-			solid = { key, P, floor: layer(W, H, cx => drawFloor(cx, P)), mesh: layer(W, H, cx => drawMesh(cx, P)) };
-		}
-		return solid;
-	}
-	// a canvas the pane's size at its pixel ratio, drawn on by fill
-	function layer(W, H, fill) {
-		const dpr = window.devicePixelRatio || 1, cv = document.createElement('canvas');
-		cv.width = Math.round(W * dpr);
-		cv.height = Math.round(H * dpr);
-		const cx = cv.getContext('2d');
-		cx.setTransform(dpr, 0, 0, dpr, 0, 0);
-		fill(cx);
-		return cv;
-	}
-	// the contours, BASE_PX a side over the box, laid on the floor
-	function drawFloor(cx, P) {
-		const [x0, x1, y0, y1] = surf.box, n = BASE_PX;
-		if (!ground || ground.surf !== surf.key) ground = { surf: surf.key, bands: bandsAt(n, n, i => x0 + (x1 - x0) * (i + 0.5) / n, j => y1 - (y1 - y0) * (j + 0.5) / n) };
-		if (ground.palette !== palette.key) Object.assign(ground, { palette: palette.key, image: painted(ground.bands) });
-		const o = P.floor(x0, y1), ex = P.floor(x1, y1), ey = P.floor(x0, y0);
-		cx.save();
-		cx.transform((ex[0] - o[0]) / n, (ex[1] - o[1]) / n, (ey[0] - o[0]) / n, (ey[1] - o[1]) / n, o[0], o[1]);
-		cx.drawImage(ground.image, 0, 0);
-		cx.restore();
-	}
-	// the mesh, the furthest quads first so the nearer cover them
-	function drawMesh(cx, P) {
-		const n = MESH, half = unit(LIGHT.map((l, j) => l + P.eye[j]));
-		const at = mesh.map(col => col.map(([x, y, v]) => P.view(x, y, P.height(v)))), on = at.map(col => col.map(P.screen));
-		const quads = [];
-		for (let i = 0; i < n; i++) {
-			for (let j = 0; j < n; j++) {
-				const c = [on[i][j], on[i + 1][j], on[i + 1][j + 1], on[i][j + 1]];
-				const v = (mesh[i][j][2] + mesh[i + 1][j][2] + mesh[i + 1][j + 1][2] + mesh[i][j + 1][2]) / 4;
-				// the quad's normal, across its diagonals, and how it takes the light
-				const p = at[i][j], q = at[i + 1][j], r = at[i + 1][j + 1], s = at[i][j + 1];
-				const d = [r[0] - p[0], r[1] - p[1], r[2] - p[2]], e = [s[0] - q[0], s[1] - q[1], s[2] - q[2]];
-				const normal = unit([d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]]);
-				const lit = AMBIENT + DIFFUSE * Math.max(0, dot3(normal, LIGHT)), gleam = 255 * GLEAM * Math.max(0, dot3(normal, half)) ** GLOSS;
-				const colour = palette.body[Math.round(level(v) * (BODY - 1))].map(ch => Math.min(255, Math.round(ch * lit + gleam)));
-				quads.push({ c, i, j, depth: c.reduce((sum, p) => sum + p[2], 0), fill: css(colour) });
-			}
-		}
-		quads.sort((p, q) => q.depth - p.depth);
-		const edge = (p, q) => {
-			cx.moveTo(p[0], p[1]);
-			cx.lineTo(q[0], q[1]);
-		};
-		quads.forEach(({ c, i, j, fill }) => {
-			// filled, and edged in its own colour to close the seams between quads
-			cx.fillStyle = cx.strokeStyle = fill;
-			cx.lineWidth = 0.6;
-			cx.beginPath();
-			c.forEach((p, m) => (m ? cx.lineTo(p[0], p[1]) : cx.moveTo(p[0], p[1])));
-			cx.closePath();
-			cx.fill();
-			cx.stroke();
-			// then the mesh's lines along its edges that lie on the grid
-			cx.strokeStyle = palette.mesh;
-			cx.beginPath();
-			if (i % GRID === 0) edge(c[0], c[3]);
-			if (j % GRID === 0) edge(c[0], c[1]);
-			if (i + 1 === n) edge(c[1], c[2]);
-			if (j + 1 === n) edge(c[3], c[2]);
-			cx.stroke();
-		});
-	}
-	// each run's shadow on the floor, to the scrubbed step if one is, its ink rationed as its trail's is
-	function shadows(cx, to, reach) {
-		const upto = scrub ?? Infinity;
-		cx.strokeStyle = palette.casing;
-		cx.lineWidth = 1.2;
-		onShow().forEach((its, i) => {
-			if (!settings[i].shown) return;
-			its.forEach(r => {
-				const on = r.path.slice(0, Math.min(r.path.length - 1, upto) + 1).map(to);
-				cx.globalAlpha = SHADOW * presence(i) * rationed(i, reach / inked(on));
-				line(cx, on);
-				cx.stroke();
-			});
-		});
-		cx.globalAlpha = 1;
-	}
-
-	// ---- the map: the runs on it ----
-	// an arrow ARROW pixels long from p along the direction d in θ, which on
-	// the contours is d with y turned down
-	const ARROW = 26;
-	function arrow(cx, p, d, colour, dash) {
-		const n = Math.hypot(d[0], d[1]);
-		if (!n) return;
-		const ux = d[0] / n, uy = -d[1] / n, x = p[0] + ux * ARROW, y = p[1] + uy * ARROW;
-		cx.strokeStyle = colour;
-		cx.lineWidth = 1.4;
-		cx.setLineDash(dash);
-		cx.beginPath();
-		cx.moveTo(p[0], p[1]);
-		cx.lineTo(x, y);
-		cx.stroke();
-		cx.setLineDash([]);
-		cx.beginPath();
-		cx.moveTo(x - 6 * ux + 3.5 * uy, y - 6 * uy - 3.5 * ux);
-		cx.lineTo(x, y);
-		cx.lineTo(x - 6 * ux - 3.5 * uy, y - 6 * uy + 3.5 * ux);
-		cx.stroke();
-	}
-	// a path through points on the pane, broken where one is null
+	// ---- the charts' pens ----
+	const INK = { grid: 'rgba(60, 50, 70, 0.11)', text: '#57524b', schedule: '#aaa59c', casing: 'rgba(40, 36, 30, 0.5)', box: '#fbfafb' };
+	const FONT = '11px ' + getComputedStyle(root).fontFamily, SMALL = '9px ' + getComputedStyle(root).fontFamily;
+	// a path through points on a chart
 	function line(cx, on) {
 		cx.beginPath();
-		let down = false;
-		on.forEach(q => {
-			if (q && down) cx.lineTo(q[0], q[1]);
-			else if (q) cx.moveTo(q[0], q[1]);
-			down = !!q;
-		});
+		on.forEach((q, k) => (k ? cx.lineTo(...q) : cx.moveTo(...q)));
 	}
-	// a path through points of θ, as to puts them on the pane, null off it
-	const trace = (cx, points, to) => line(cx, points.map(p => p && to(p)));
 	function dot(cx, x, y, r, colour, filled, ring = INK.casing) {
 		cx.fillStyle = filled ? colour : '#ffffff';
 		cx.strokeStyle = filled ? ring : colour;
@@ -954,178 +699,30 @@
 		cx.lineTo(x - r, y + r);
 		cx.stroke();
 	}
-	// ---- the trails' ink, as the panes share it ----
-	// A trail is drawn fainter the longer it runs on its pane, down to FAINT, so
+	// ---- the lines' ink, as the charts share it ----
+	// A line is drawn fainter the longer it runs on its chart, down to FAINT, so
 	// a run that thrashes reads as a tint and leaves the others clear; the
-	// busiest go underneath; and the card under the pointer brings its own
-	// forward, whole and on top, and dims the others to DIM
-	const FAINT = 0.3, DIM = 0.15;
-	// a line's length on the pane, through its points there, null off it
+	// busiest go underneath; and the optimiser chosen, or the one whose row is
+	// under the pointer, comes forward, on top, and the others are dimmed to DIM
+	const FAINT = 0.3, FRONT = 0.6, DIM = 0.15;
+	const front = () => hover ?? chosen;
+	// a line's length on its chart, through its points
 	function inked(on) {
-		let n = 0, q0 = null;
-		on.forEach(q => {
-			if (q && q0) n += Math.hypot(q[0] - q0[0], q[1] - q0[1]);
-			q0 = q;
-		});
-		return n;
+		return on.reduce((n, q, k) => n + (k ? Math.hypot(q[0] - on[k - 1][0], q[1] - on[k - 1][1]) : 0), 0);
 	}
-	// how much of optimiser i shows: all, or DIM while another's card is under the pointer
-	const presence = i => (hover !== null && hover !== i ? DIM : 1);
-	// the share of its ink a trail of optimiser i keeps, k being its pane's reach over its length
-	const rationed = (i, k) => (hover === i ? 1 : Math.min(1, Math.max(FAINT, k)));
-	// the order to draw them in: the busiest first, underneath, and the card's under the pointer last
-	const layered = list => list.slice().sort((a, b) => b.ink - a.ink).sort((a, b) => (a.i === hover) - (b.i === hover));
-	// where a trail leaves the picture: the point of its segment from a, inside, to b, outside, still just inside, by bisection
-	function exit(a, b, inside) {
-		for (let k = 0; k < 16; k++) {
-			const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-			if (inside(m)) a = m;
-			else b = m;
-		}
-		return a;
-	}
-	function drawMap() {
-		const { cx, W, H } = fitCanvas(map);
-		if (!W || !H) return;
-		// a point of θ to the pane, or null off the mesh; on the mesh at L − L* = g if that is known
-		let to;
-		if (view === 'flat') {
-			const image = contoured(W, H);
-			cx.fillStyle = css(PAPER);
-			if (image) cx.drawImage(image, 0, 0, W, H);
-			else cx.fillRect(0, 0, W, H);
-			const f = frame(W, H);
-			to = ([x, y]) => [f.X(x), f.Y(y)];
-		} else {
-			// the mesh holds only the box, so a run outside it leaves the picture;
-			// round it, paper, and under it the floor, each run's shadow on that
-			cx.fillStyle = css(PAPER);
-			cx.fillRect(0, 0, W, H);
-			const S = solids(W, H);
-			cx.drawImage(S.floor, 0, 0, W, H);
-			shadows(cx, p => (inBox(p) ? S.P.floor(p[0], p[1]) : null), Math.hypot(W, H));
-			cx.drawImage(S.mesh, 0, 0, W, H);
-			to = (p, g) => (inBox(p) ? S.P.at(p[0], p[1], g === undefined ? surf.L(p[0], p[1]) : floor + g) : null);
-		}
-		const inside = p => {
-			const q = to(p);
-			return !!q && q[0] >= 0 && q[0] <= W && q[1] >= 0 && q[1] <= H;
-		};
-		// paused on the contours, each head points its next step, without the
-		// noise, against plain downhill: Momentum's memory and the rescaling of
-		// RMSProp and Adam turn it off the gradient
-		const pointing = view === 'flat' && !playing && !preview && scrub === null && one() && t > 0 && t < surf.steps;
-		// the init's draws for its first CLOUD seeds, faint, so its spread shows round the ones run
-		if (init) {
-			cx.fillStyle = palette.cloud;
-			for (let n = 1; n <= CLOUD; n++) {
-				const p = to(sample(init, n));
-				if (p) cx.fillRect(p[0] - 1, p[1] - 1, 2, 2);
-			}
-		}
-		// the lowest point, a cross haloed white, named; where they make a line, it dashed
-		const low = to(bottom);
-		if (lows) {
-			cx.strokeStyle = palette.text;
-			cx.lineWidth = 1;
-			cx.setLineDash([4, 3]);
-			trace(cx, lows, to);
-			cx.stroke();
-			cx.setLineDash([]);
-		} else if (low) {
-			[[INK.box, 3], [palette.text, 1]].forEach(([colour, width]) => {
-				cx.strokeStyle = colour;
-				cx.lineWidth = width;
-				cx.beginPath();
-				cx.moveTo(low[0] - 5, low[1]);
-				cx.lineTo(low[0] + 5, low[1]);
-				cx.moveTo(low[0], low[1] - 5);
-				cx.lineTo(low[0], low[1] + 5);
-				cx.stroke();
-			});
-		}
-		if (low) {
-			cx.font = SMALL;
-			cx.fillStyle = palette.text;
-			cx.textAlign = 'left';
-			cx.fillText('L*', low[0] + 5, low[1] - 4);
-		}
-		// the starts, hollow squares
-		cx.strokeStyle = INK.start;
-		cx.lineWidth = 1;
-		starts.forEach(s0 => {
-			const p = to(s0), r = one() ? 3.5 : 2.5;
-			if (p) cx.strokeRect(p[0] - r, p[1] - r, 2 * r, 2 * r);
-		});
-		// each run's trail, to the scrubbed step if one is, its ink rationed
-		// against the pane's diagonal; then, over every trail, each head there,
-		// or the × of a run that diverged
-		const upto = scrub ?? Infinity, reach = Math.hypot(W, H), marks = [];
-		// each run's points on the pane, the mesh's heights from the L − L* it kept at each step
-		const trails = onShow().flatMap((its, i) => (settings[i].shown ? its.map(r => {
-			const last = Math.min(r.path.length - 1, upto), on = r.path.slice(0, last + 1).map((p, k) => to(p, r.loss[k]));
-			return { i, r, last, on, ink: inked(on) };
-		}) : []));
-		layered(trails).forEach(({ i, r, last, on, ink }) => {
-			const o = OPTIMISERS[i];
-			// one run cased in ink; many, faint and bare, so their spread reads
-			cx.globalAlpha = presence(i) * rationed(i, reach / ink) * (one() ? 1 : 0.45);
-			line(cx, on);
-			if (one()) {
-				cx.strokeStyle = palette.casing;
-				cx.lineWidth = 3.4;
-				cx.stroke();
-			}
-			cx.strokeStyle = o.colour;
-			cx.lineWidth = one() ? 1.6 : 1;
-			cx.stroke();
-			cx.globalAlpha = 1;
-			marks.push(() => {
-				cx.globalAlpha = presence(i);
-				// a run that has diverged ends in an × where its trail left the picture, or at its end if it never did
-				if (r.out && last === r.path.length - 1) {
-					let j = last;
-					while (j >= 0 && !inside(r.path[j])) j--;
-					const p = j < 0 ? null : to(j === last ? r.path[last] : exit(r.path[j], r.path[j + 1], inside));
-					if (p) {
-						const x = Math.min(W - 6, Math.max(6, p[0])), y = Math.min(H - HINT - 6, Math.max(6, p[1])); // kept in the pane, above the hint
-						[[INK.box, 3.5], [o.colour, 1.5]].forEach(([colour, width]) => {
-							cx.strokeStyle = colour;
-							cx.lineWidth = width;
-							cross(cx, x, y, 4);
-						});
-					}
-				} else {
-					const head = on[last];
-					if (head && pointing) {
-						const g = seen(surf.grad(...r.at)), mem = { m: r.mem.m.slice(), v: r.mem.v.slice() };
-						arrow(cx, head, [-g[0], -g[1]], palette.text, [3, 2]);
-						arrow(cx, head, o.step(g, mem, r.taken + 1, settings[i].k, surf.shape, r.at).map(d => -d), o.colour, []);
-					}
-					if (head) dot(cx, head[0], head[1], one() ? 3.5 : 2.5, o.colour, true, palette.casing);
-				}
-				cx.globalAlpha = 1;
-			});
-		});
-		marks.forEach(f => f());
-		const from = init && (init === 'zero' ? 'init 0: θ = 0' : INITS[init].name + ': θ ~ ' + INITS[init].law(surf.shape.fans) + ', '
-			+ (many ? SEEDS + ' seeds' : 'one seed, dots more'));
-		const hint = pointing ? 'paused · solid: its next step · dashed: downhill, −∇L'
-			: view === 'flat' ? (from || 'bands of log(L − L*)') + ' · click to start there' : from || 'height log(L − L*) · drag to turn';
-		cx.font = FONT;
-		cx.fillStyle = INK.box;
-		cx.fillRect(4, H - HINT, cx.measureText(hint).width + 10, 15);
-		cx.fillStyle = palette.text;
-		cx.textAlign = 'left';
-		cx.fillText(hint, 9, H - 8);
-	}
+	// how much of optimiser i shows: all of the one in front, and DIM of another
+	const presence = i => (front() === i ? 1 : DIM);
+	// the share of its ink a line of optimiser i keeps, k being its chart's reach over its length
+	const rationed = (i, k) => Math.min(1, Math.max(front() === i ? FRONT : FAINT, k));
+	// the order to draw them in: the busiest first, underneath, and the one in front last
+	const layered = list => list.slice().sort((a, b) => b.ink - a.ink).sort((a, b) => (a.i === front()) - (b.i === front()));
 
-	// ---- the loss pane and the sweep: L − L* up a log axis ----
+	// ---- the loss, and the sweep: L − L* up a log axis ----
 	const EDGE = [40, 10, 18, 22]; // margins: left, right, top and bottom
-	const LOSS_REACH = 1.5; // a loss line this many widths of its pane long keeps all its ink
+	const LOSS_REACH = 1.5; // a loss line this many widths of its chart long keeps all its ink
 	const SKIP = 5; // a skipped step's tick
-	// whole decades up the pane round lo to hi, labelled every few, TOL's dashed;
-	// returns the y of a gap, held to the pane, a diverged run's at the top
+	// whole decades up the chart round lo to hi, labelled every few, TOL's dashed;
+	// returns the y of a gap, held to the chart, a diverged run's at the top
 	function decades(cx, W, H, lo, hi) {
 		const [L, R, T, B] = EDGE;
 		if (!isFinite(lo)) lo = hi = 1;
@@ -1176,12 +773,12 @@
 		cx.setLineDash([]);
 	}
 
-	// the step under a point across the loss pane
+	// the step under a point across the loss
 	const stepAt = px => Math.min(t, Math.max(0, Math.round((px - EDGE[0]) / (plot.clientWidth - EDGE[0] - EDGE[1]) * surf.steps)));
-	// step by step over a set of runs: the lowest, the median and the highest
-	// L − L*, a diverged run's beyond any
-	function bandOf(its) {
-		const len = Math.max(...its.map(r => r.loss.length)), lo = [], mid = [], hi = [];
+	// step by step over a set of runs, to step upto: the lowest, the median and
+	// the highest L − L*, a diverged run's beyond any
+	function bandOf(its, upto) {
+		const len = Math.min(upto + 1, Math.max(...its.map(r => r.loss.length))), lo = [], mid = [], hi = [];
 		for (let n = 0; n < len; n++) {
 			const vs = its.map(r => r.loss[n] ?? Infinity).sort((a, b) => a - b);
 			lo.push(vs[0]);
@@ -1193,16 +790,18 @@
 	function drawLoss() {
 		const { cx, W, H } = fitCanvas(plot), [L, R, T, B] = EDGE;
 		const shown = (set, f) => set.map((its, i) => (settings[i].shown ? f(its) : null));
+		// to the step shown, once its move is half made, or, scrubbed, as far as the race has come
+		const [step, moved] = shownAt(), upto = scrub === null ? step - (moved < 0.5) : t;
 		// each optimiser's spread, and under AMP its median in fp32
-		const spreads = shown(onShow(), bandOf), pale = twinsOnShow() ? shown(twinsOnShow(), its => bandOf(its).mid) : [];
-		// the decades the medians span; a band beyond them is cut at the pane's edge
+		const spreads = shown(onShow(), its => bandOf(its, upto)), pale = twinsOnShow() ? shown(twinsOnShow(), its => bandOf(its, upto).mid) : [];
+		// the decades the medians span; a band beyond them is cut at the chart's edge
 		const mids = [...spreads.filter(Boolean).map(s => s.mid), ...pale.filter(Boolean)];
 		const X = n => L + n / surf.steps * (W - L - R), Y = decades(cx, W, H, ...bounds(mids));
 		[0, 0.5, 1].forEach((k, i) => {
 			cx.textAlign = ['left', 'center', 'right'][i];
 			cx.fillText(exeFmt(k * surf.steps), X(k * surf.steps), H - 6);
 		});
-		// the schedule's share of η, from the pane's foot at 0 to its top at 1
+		// the schedule's share of η, from the chart's foot at 0 to its top at 1
 		const scheduled = schedule !== 'constant';
 		if (scheduled) {
 			cx.strokeStyle = INK.schedule;
@@ -1217,7 +816,7 @@
 			cx.setLineDash([]);
 		}
 		// the steps a GradScaler skipped, ticked up from the foot and named after the last, haloed
-		const skipped = [...new Set(onShow().flatMap((its, i) => (settings[i].shown ? its.flatMap(r => r.skips) : [])))];
+		const skipped = [...new Set(onShow().flatMap((its, i) => (settings[i].shown ? its.flatMap(r => r.skips) : [])))].filter(n => n <= upto);
 		if (skipped.length) {
 			cx.strokeStyle = INK.text;
 			cx.beginPath();
@@ -1248,7 +847,7 @@
 		});
 		cx.globalAlpha = 1;
 		// the band from lowest to highest, then the median, or the one run's
-		// line, its ink rationed against LOSS_REACH widths of the pane
+		// line, its ink rationed against LOSS_REACH widths of the chart
 		const reach = LOSS_REACH * (W - L - R);
 		layered(spreads.flatMap((s, i) => (s ? [{ i, s, ink: inked(s.mid.map((v, n) => point([n, v]))) }] : []))).forEach(({ i, s, ink }) => {
 			const colour = OPTIMISERS[i].colour, a = presence(i) * rationed(i, reach / ink);
@@ -1268,14 +867,158 @@
 			cx.stroke();
 			// a diverged run an × at the top, at the step it went
 			cx.globalAlpha = presence(i);
-			onShow()[i].forEach(r => r.out && cross(cx, X(r.out), T, 3));
+			onShow()[i].forEach(r => r.out && r.out <= upto && cross(cx, X(r.out), T, 3));
+			// and a dot where the line has come to, small, while the run goes on
+			const n = s.mid.length - 1, first = i === front();
+			cx.globalAlpha = first ? 1 : 0.55;
+			if (scrub === null && n === upto && isFinite(s.mid[n])) dot(cx, X(n), Y(s.mid[n]), first ? 3.5 : 2.5, colour, true, INK.box);
 			cx.globalAlpha = 1;
 		});
 		if (scrub !== null) dashed(cx, X(scrub), T, H - B, [3, 2]);
-		title(cx, 'L − L* by step' + (one() ? '' : ', the median of ' + SEEDS + ' seeds, the band all of them') + (pale.length ? ' · pale: fp32' : '')
+		title(cx, 'L − L* by step' + (one() ? '' : ', the median and band of ' + SEEDS + ' seeds') + (pale.length ? ' · pale: fp32' : '')
 			+ (scheduled ? ' · dashed: η’s share' : ''));
 	}
 
+	// ---- the step opened: what an optimiser made of its gradient ----
+	// what it goes by, and what that is divided by, turned round to point downhill, and whether the scene draws that size as a box
+	const TOLD = [
+		{ by: '−g' },
+		{ by: '−b' },
+		{ by: '−g', over: '√v', box: true },
+		{ by: '−m̂', over: '√v̂', box: true },
+		{ by: '−n', over: 'n / orth(n)' },
+	];
+	// a number short enough for a table
+	function brief(v) {
+		const a = Math.abs(v), sign = v < 0 ? '−' : '';
+		if (!a || !isFinite(a)) return a ? sign + '∞' : '0';
+		if (a >= 0.001 && a < 1000) return sign + +a.toPrecision(3);
+		const [m, e] = a.toExponential(1).split('e');
+		return sign + +m + '×' + exePower(+e);
+	}
+
+	// Step n of optimiser i's first run, from where step n − 1 left it: the
+	// gradient g, the parts it makes of it, and the move, with the weight decay's
+	// share of it. A step not taken yet is taken without the noise. Kept with the
+	// state it leaves once the step is taken
+	function opened(i, n) {
+		const was = states[n - 1][i], taken = states[n] && states[n][i];
+		if (taken && taken.opened) return taken.opened;
+		const o = OPTIMISERS[i], k = settings[i].k, mem = { ...was.mem }, skipped = !!taken && !taken.g;
+		const g = (taken && taken.g) || clipped(seen(surf.grad(...was.at)));
+		const lr = ETAS[settings[i].eta] * SCHEDULES[schedule].at(n, surf.steps), d = o.step(g, mem, was.taken + 1, k, surf.shape, was.at);
+		const move = d.map(v => (skipped ? 0 : -lr * v)), decay = was.at.map(v => (skipped ? 0 : -lr * (k.weight_decay || 0) * v));
+		const step = { n, g, lr, at: was.at, move, decay, skipped, ...o.parts(g, mem, was.taken + 1, k, surf.shape) };
+		if (taken) taken.opened = step;
+		return step;
+	}
+	// the step opened for optimiser i: the one read, or the first, none taken; a run that has diverged stays at its last
+	const openedAt = i => Math.max(1, Math.min(scrub ?? t, runs[i][0].out || Infinity));
+	// Its telling: that step, the one it comes from, and how far its beats have come: way, on from the one before; stretch,
+	// the ground's; arrow, its growing; moved, the move; and land, the landing. A step not taken yet waits to be made
+	const near = OPTIMISERS.map(() => 0); // how far each is on its way to being looked at by itself, which gives it longer
+	function opening(i) {
+		const n = openedAt(i), done = { n, from: n, way: 1, stretch: 1, arrow: 1, moved: +(n <= t), land: 1 };
+		if (scrub !== null || n <= left || n > t) return done;
+		const jump = BEAT.jump + (1 - near[i]) * i * BEAT.turn, long = lerp(BEAT.short, BEAT.long, near[i]), on = clock >= BEAT.glide;
+		return { n, from: Math.max(1, left), way: glided(),
+			stretch: on ? beat(BEAT.glide, BEAT.stretch) : 1 - beat(0, BEAT.relax),
+			arrow: on ? beat(jump - BEAT.arrow, BEAT.arrow) : 1 - beat(0, BEAT.fade),
+			moved: beat(jump, long), land: share((clock - jump - long) / BEAT.land) };
+	}
+	// what optimiser i goes by at a step n, between two steps where n is
+	function memoryAt(i, n) {
+		const lo = Math.max(1, Math.floor(n)), f = share(n - lo), a = opened(i, lo), b = f ? opened(i, lo + 1) : a;
+		return { g: between(a.g, b.g, f), by: between(a.by, b.by, f), box: TOLD[i].box && between(a.over, b.over, f) };
+	}
+	// How a step's ground lies on a square two wide, θ at its middle: how far each
+	// weight is pulled out, the root of what divides it, the two about 1, and how
+	// much a unit of θ is as it is and stretched, so that the step and the lowest
+	// point are in both
+	function lieOf(i, n) {
+		const { at, move, decay, over } = opened(i, n);
+		const mean = over ? Math.sqrt(over[0] * over[1]) : 1;
+		const pull = over ? over.map(v => Math.min(60, Math.max(1 / 60, Math.sqrt(v / mean)))) : [1, 1];
+		const reach = at.map((v, j) => Math.max(1.15 * Math.abs(v - bottom[j]), 1.6 * Math.abs(move[j]), 1.6 * Math.abs(move[j] - decay[j])));
+		const fit = by => 1 / Math.max(1e-9, ...reach.map((r, j) => r * by[j]));
+		return { at, pull, flat: fit([1, 1]), bent: fit(pull) };
+	}
+	// the way a step goes from plain downhill, in words
+	function offDownhill({ g, move, skipped }) {
+		if (skipped) return 'skipped, g overflowed';
+		const cos = -(move[0] * g[0] + move[1] * g[1]) / (Math.hypot(...move) * Math.hypot(...g) || 1);
+		const off = Math.round(Math.acos(Math.min(1, Math.max(-1, cos))) * 180 / Math.PI);
+		return off ? off + '° off downhill' : 'straight downhill';
+	}
+
+	// ---- the scene's words: its heading, what it asks for, and what its lines are ----
+	// An optimiser's lines are in its colour, the size paler, and every gradient in one
+	const DEEP = 34; // how many of the last steps a memory shows
+	const AIR = getComputedStyle(root).getPropertyValue('--air').trim(), GRAD = '#262626'; // round the ground, and a gradient's
+	const rgb = hex => [1, 3, 5].map(k => parseInt(hex.slice(k, k + 2), 16));
+	const PALE = OPTIMISERS.map(o => 'rgb(' + between(rgb(o.colour), rgb(AIR), 0.3).map(Math.round).join(', ') + ')');
+	// written only where it changes, as this is asked every frame of a race
+	const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+	const heading = $('.opt-head b'), aside = $('.opt-head span'), legend = $('.opt-key');
+	legend.querySelector('i').style.background = GRAD;
+	const LINES = {
+		by: { all: '−b, −m̂, −n, its memory of g', of: ({ by }) => by !== '−g' && by + ', its memory of g', inks: OPTIMISERS.map(o => o.colour) },
+		over: { all: '±√v, how large g has been', of: ({ over, box }) => box && '±' + over + ', how large g has been', inks: PALE },
+	};
+	const striped = inks => 'linear-gradient(90deg, ' + inks.map((ink, i) => ink + ' ' + i * 20 + '% ' + (i + 1) * 20 + '%').join(', ') + ')';
+	function writeHeads() {
+		const i = alone(), whole = view === 'global', n = openedAt(chosen), its = OPTIMISERS[chosen].name;
+		setText(heading, whole ? 'Step ' + exeFmt(readAt()) + ', the whole surface' : 'Step ' + exeFmt(i === null ? Math.max(1, scrub ?? t) : n)
+			+ (i === null ? ', the ground as each sees it' + (n > 1 ? ', its last ' + Math.min(DEEP, n) + ' steps behind' : '') : ' of ' + its));
+		const path = onShow()[chosen][0].path, read = whole && surf.reading && one() && surf.reading(path[Math.min(readAt(), path.length - 1)]);
+		setText(aside, whole ? (read ? read + ' for ' + its + ' · ' : '') + 'press the surface to start there'
+			: i === null ? 'press one to look closer' : offDownhill(opened(i, n)));
+		pane.dataset.wt = view;
+		pane.classList.toggle('closer', i !== null);
+		// the lines of the one looked at by itself are its own; of all five, a stripe of theirs
+		legend.hidden = whole;
+		Object.entries(LINES).forEach(([key, { all, of, inks }]) => {
+			const row = legend.querySelector('[data-line="' + key + '"]'), says = i === null ? all : of(TOLD[i]);
+			row.hidden = !says;
+			setText(row.lastChild, says || '');
+			row.firstChild.style.background = i === null ? striped(inks) : inks[i];
+		});
+	}
+	let drawScene = () => {}; // the scene as things stand, once it has loaded
+
+	// ---- the page of maths: its numbers are the step opened's ----
+	const page = $('.opt-page'), folds = $$('.opt-page details');
+	folds.forEach((fold, i) => { fold.querySelector('.exe-sw').style.background = OPTIMISERS[i].colour; });
+	function writePage() {
+		const n = openedAt(chosen), step = opened(chosen, n), k = settings[chosen].k;
+		const kept = [k.momentum, k.alpha, k.beta1, k.beta2].filter(v => v !== undefined);
+		const pair = v => '(' + v.map(brief).join(', ') + ')', numbers = {
+			t: exeFmt(n), at: pair(step.at), g: pair(step.g), eta: String(+step.lr.toPrecision(3)),
+			decay: String(k.weight_decay ?? '–'), kept: kept.join(', ') || '–',
+		};
+		page.querySelectorAll('[data-n]').forEach(el => setText(el, numbers[el.dataset.n]));
+		page.querySelectorAll('[data-when]').forEach(el => { el.hidden = (el.dataset.when === 'row') !== (surf.shape === SHAPES.row); });
+		folds.forEach((fold, i) => {
+			if (!fold.open) return;
+			const own = opened(i, openedAt(i));
+			setText(fold.querySelector('.opt-eg'), 'Step ' + exeFmt(own.n) + ', η = ' + +own.lr.toPrecision(3) + '.');
+			fold.querySelectorAll('[data-part]').forEach(row => own[row.dataset.part].forEach((v, j) => setText(row.cells[j + 1], brief(v))));
+		});
+	}
+	// an optimiser picked: its steps are the ones opened on the page
+	function choose(i) {
+		if (i === chosen) return;
+		chosen = i;
+		draw();
+	}
+	// one looked at by itself in Local, or, null, all five again
+	function look(i) {
+		closer = i !== null && view === 'local';
+		if (i !== null) chosen = i;
+		draw();
+	}
+
+	// ---- the sweep, drawn ----
 	// the rate under a point across the sweep
 	const rateAt = px => Math.min(ETAS.length - 1, Math.max(0, Math.round((px - EDGE[0]) / (rates.clientWidth - EDGE[0] - EDGE[1]) * (ETAS.length - 1))));
 	function drawRates() {
@@ -1288,7 +1031,7 @@
 			cx.fillText(decade(10 ** d), X(10 ** d), H - 6);
 		}
 		// where SGD diverges at the lowest point, η = 2/λ, dashed in its colour,
-		// named on its left at the pane's right edge
+		// named on its left at the chart's right edge
 		if (brink >= ETAS[0] && brink <= ETAS[ETAS.length - 1]) {
 			const x = X(brink), edge = x > W - R - 20;
 			dashed(cx, x, T, H - B, [1, 2], OPTIMISERS[0].colour);
@@ -1319,145 +1062,77 @@
 		});
 		// dotted, the rate the pointer is over
 		if (preview) dashed(cx, X(ETAS[preview.e]), T, H - B, [2, 3]);
-		title(cx, 'L − L* at step ' + exeFmt(surf.steps) + ' by η · dot: its η, filled at its best');
+		title(cx, 'L − L* at step ' + exeFmt(surf.steps) + ' by η · dot: its η, filled at best');
 	}
 
-	// ---- the cards: an optimiser each ----
-	// Its name, which shows or hides its runs; its readings; its η and knobs on
-	// sliders, ticked at each value, PyTorch's default long; and at its foot
-	// its map, L − L* at the last step over η across and one knob down,
-	// outlined where the sliders are. A slider moves the outline, a click on
-	// the map moves the sliders
+	// ---- the table: a row an optimiser ----
+	// Its name, which shows or hides its runs; its readings; and its η and knobs
+	// on sliders, ticked at each value, PyTorch's default long
 	const ticks = (n, torch) => Array.from({ length: n }, (_, k) => (k === torch ? '<i class="torch"></i>' : '<i></i>')).join('');
-	const slider = (sym, data, n, torch) => '<dd class="opt-knob" ' + data + '><span>' + sym + '</span><span class="opt-track"><input type="range" min="0" max="' + (n - 1) + '">'
+	const slider = (sym, data, n, torch) => '<dd class="opt-knob" ' + data + '>' + sym + '<span class="opt-track"><input type="range" min="0" max="' + (n - 1) + '">'
 		+ '<span class="opt-ticks">' + ticks(n, torch) + '</span></span><output></output></dd>';
-	const cardHtml = o => '<div class="opt-card"><dt><button type="button" class="opt-name"><i class="exe-sw" style="background:' + o.colour + '"></i>' + o.name + '</button>'
-		+ (o.knobs.length > 1 ? '<button type="button" class="opt-axis" title="The knob the map spans down"></button>' : '') + '</dt>'
-		+ '<dd data-out="gap"></dd><dd data-out="when"></dd><dd class="opt-more"></dd>'
-		+ slider('<i>η</i>', 'data-eta', ETAS.length, ETAS.indexOf(o.lr))
-		+ o.knobs.map(n => slider(n.sym, 'data-knob="' + n.key + '"', n.values.length, n.values.indexOf(n.def))).join('')
-		+ '<dd class="opt-heat-cell"><canvas class="opt-heat"></canvas></dd></div>';
-	const cardsEl = $('.opt-cards');
-	cardsEl.innerHTML = OPTIMISERS.map(cardHtml).join('');
-	const sliderOf = row => ({ row, input: row.querySelector('input'), out: row.querySelector('output'), label: row.querySelector('span'), key: row.dataset.knob });
-	const cards = [...cardsEl.children].map(el => {
+	const HEADS = '<div class="opt-cols"><span></span><span data-out="gap"></span><span data-out="when"></span><span><i>η</i></span></div>';
+	const rowHtml = o => '<div class="opt-row"><dt><button type="button" class="opt-name">'
+		+ '<i class="exe-sw" style="background:' + o.colour + '"></i>' + o.name + '</button></dt>'
+		+ '<dd data-out="gap"></dd><dd data-out="when"></dd>'
+		+ slider('', 'data-eta', ETAS.length, ETAS.indexOf(o.lr))
+		+ o.knobs.map(n => slider('<span>' + n.sym + '</span>', 'data-knob="' + n.key + '"', n.values.length, n.values.indexOf(n.def))).join('') + '</div>';
+	const table = $('.opt-table');
+	table.innerHTML = HEADS + OPTIMISERS.map(rowHtml).join('');
+	const sliderOf = row => ({ row, input: row.querySelector('input'), out: row.querySelector('output'), key: row.dataset.knob });
+	const rows = $$('.opt-row').map(el => {
 		const q = sel => el.querySelector(sel);
-		return { el, name: q('.opt-name'), axis: q('.opt-axis'), gap: q('[data-out="gap"]'), when: q('[data-out="when"]'), more: q('.opt-more'),
-			eta: sliderOf(q('[data-eta]')), knobs: [...el.querySelectorAll('[data-knob]')].map(sliderOf), heat: q('.opt-heat') };
+		return { el, name: q('.opt-name'), gap: q('[data-out="gap"]'), when: q('[data-out="when"]'),
+			eta: sliderOf(q('[data-eta]')), knobs: [...el.querySelectorAll('[data-knob]')].map(sliderOf) };
 	});
 
-	// What each optimiser's runs read at the scrubbed step or the last: L − L*,
-	// the median's over many seeds, or where they diverged; when they came under
-	// TOL, or how many seeds have; and the first's reading of θ, if the surface has one, and steps skipped
+	// What each optimiser's runs read at the step shown: L − L*, the median's over
+	// many seeds, ∞ once diverged; and how many are under TOL, and since when the first
 	function results() {
-		const n = scrub ?? (preview ? surf.steps : t);
-		return onShow().map(its => {
-			const gone = r => r.out && n >= r.out, at = r => (gone(r) ? Infinity : r.loss[Math.min(n, r.loss.length - 1)]);
-			const there = its.filter(r => r.arrive >= 0 && r.arrive <= n).length, [a, b] = its[0].path[Math.min(n, its[0].path.length - 1)];
-			const first = { reading: surf.reading && surf.reading.of([a, b]), skipped: its[0].skips.filter(s => s <= n).length };
-			return one()
-				? { ...first, gap: at(its[0]), out: gone(its[0]) ? its[0].out : 0, arrive: there ? its[0].arrive : Infinity }
-				: { ...first, gap: median(its.map(at)), outs: its.filter(gone).length, there };
-		});
+		const n = readAt(), at = r => (r.out && n >= r.out ? Infinity : r.loss[Math.min(n, r.loss.length - 1)]);
+		return onShow().map(its => ({ gap: median(its.map(at)), there: its.filter(r => r.arrive >= 0 && r.arrive <= n).length, since: its[0].arrive }));
 	}
-	// a reading in words, its labels in spans for a quieter face
-	const gapText = r => (one() ? (r.out ? '<span>diverged at step</span> ' + exeFmt(r.out) : sci(r.gap))
-		: isFinite(r.gap) ? '<span>median</span> ' + sci(r.gap) : '<span>diverged</span> ' + r.outs + ' of ' + SEEDS);
-	const whenText = r => '<span>under 10⁻³</span> ' + (!one() ? r.there + ' <span>of</span> ' + SEEDS + ' <span>seeds</span>'
-		: isFinite(r.arrive) ? '<span>at step</span> ' + exeFmt(r.arrive) : '—');
+	const gapText = r => (isFinite(r.gap) ? sci(r.gap) : 'diverged');
+	const whenText = r => (!one() ? r.there + ' of ' + SEEDS : r.there ? exeFmt(r.since) : '—');
 	// an optimiser's η as shown, waiting while the sweep tunes it
 	const etaText = i => (settings[i].tuned && !sweep.best ? '…' : String(ETAS[settings[i].eta]));
-	// a knob as torch.optim's arguments write it; the arguments it takes there,
-	// and the call that makes it, with the schedule, the clipping and AMP
-	const argOf = (i, key) => knobOf(i, key).arg || key;
+	// the arguments torch.optim takes, and the call that makes it, with the schedule, the clipping and AMP
 	const args = i => OPTIMISERS[i].args.replace(/\{(\w+)\}/g, (_, key) => (key === 'lr' ? ETAS[settings[i].eta] : settings[i].k[key]));
 	const torchCall = i => 'torch.optim.' + OPTIMISERS[i].cls + '(params, ' + args(i) + ')' + SCHEDULES[schedule].call(surf.steps)
 		+ (scale > 1 ? ' · loss × ' + exeFmt(scale) : '')
 		+ (clip ? ' · clip_grad_norm_(params, max_norm=' + CLIP.toFixed(1) + ')' : '')
 		+ (amp ? ' · autocast("cuda", dtype=' + PRECISIONS[amp].dtype + ')' + (PRECISIONS[amp].scaler ? ' · GradScaler()' : '') : '');
-	function updateCards(res) {
-		cards.forEach((c, i) => {
+	function writeTable() {
+		const res = results();
+		setText($('.opt-cols [data-out="gap"]'), one() ? 'L − L*' : 'median');
+		setText($('.opt-cols [data-out="when"]'), one() ? '< 10⁻³ at' : '< 10⁻³');
+		rows.forEach((row, i) => {
 			const s = settings[i];
-			c.el.classList.toggle('off', !s.shown);
-			c.gap.innerHTML = gapText(res[i]);
-			c.when.innerHTML = whenText(res[i]);
-			// the surface's reading of θ, and the steps a GradScaler skipped, for one run
-			const more = [surf.reading && surf.reading.label + ' ' + res[i].reading,
-				amp && PRECISIONS[amp].scaler && '<span>skipped</span> ' + res[i].skipped].filter(Boolean);
-			c.more.classList.toggle('off', !one() || !more.length);
-			c.more.innerHTML = more.join(' <span>·</span> ');
-			c.eta.input.value = s.eta;
-			c.eta.out.innerHTML = etaText(i) + (s.tuned ? ' <span>tuned</span>' : '');
-			c.knobs.forEach(n => {
+			row.el.classList.toggle('off', !s.shown);
+			row.el.classList.toggle('chosen', i === chosen);
+			setText(row.gap, gapText(res[i]));
+			setText(row.when, whenText(res[i]));
+			row.eta.input.value = s.eta;
+			setText(row.eta.out, etaText(i));
+			row.knobs.forEach(n => {
 				n.input.value = knobOf(i, n.key).values.indexOf(s.k[n.key]);
-				n.out.textContent = s.k[n.key];
-				n.label.classList.toggle('opt-mapped', n.key === s.axis);
+				setText(n.out, String(s.k[n.key]));
 			});
-			if (c.axis) c.axis.textContent = 'map: ' + knobOf(i, s.axis).sym;
 		});
-	}
-
-	// the cards' maps: the palette's heat, low L − L* to high, so the low cells
-	// glow, on one scale over every map, so a shade means the same L − L* in
-	// each; a diverged cell brick, marked ×
-	const HEAT = [30, 11]; // a map's margins: on the left for the knob's values, below for η's
-	function drawHeats() {
-		let [lo, hi] = bounds(cells.flat().map(r => r.map(v => Math.max(v, FLOOR))));
-		if (!isFinite(lo)) lo = hi = 1;
-		const l0 = Math.log10(lo), span = Math.max(1, Math.log10(hi) - l0);
-		cards.forEach((c, i) => {
-			const { cx, W, H } = fitCanvas(c.heat), [L, B] = HEAT, rows = rowsOf(i), w = (W - L) / ETAS.length, h = (H - B) / rows.length;
-			cx.font = SMALL;
-			rows.forEach((v, row) => {
-				cells[i][row].forEach((g, e) => {
-					const x = L + e * w, y = row * h;
-					cx.fillStyle = isFinite(g) ? css(palette.heats[Math.min(BANDS - 1, Math.floor((Math.log10(Math.max(g, FLOOR)) - l0) / span * BANDS))]) : INK.diverged;
-					cx.fillRect(x, y, w + 0.5, h + 0.5);
-					if (isFinite(g)) return;
-					cx.strokeStyle = '#ffffff';
-					cx.lineWidth = 1;
-					cross(cx, x + w / 2, y + h / 2, 2.5);
-				});
-				cx.fillStyle = INK.text;
-				cx.textAlign = 'right';
-				if (v !== null) cx.fillText(v, L - 3, row * h + h / 2 + 3);
-			});
-			// η along the foot, labelled at its ends and its middle
-			[0, ETAS.length >> 1, ETAS.length - 1].forEach((e, k) => {
-				cx.textAlign = ['left', 'center', 'right'][k];
-				cx.fillText(decade(ETAS[e]), L + (e + [0, 0.5, 1][k]) * w, H - 1);
-			});
-			// where the sliders are, outlined in black about white, to show on paper and stone alike
-			const s = settings[i], row = s.axis ? rows.indexOf(s.k[s.axis]) : 0, x = L + s.eta * w, y = row * h;
-			cx.strokeStyle = '#000000';
-			cx.lineWidth = 1.5;
-			cx.strokeRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5);
-			cx.strokeStyle = '#ffffff';
-			cx.lineWidth = 1;
-			cx.strokeRect(x + 2, y + 2, w - 4, h - 4);
-		});
-	}
-	// the cell under a point on optimiser i's map, as its row and rate
-	function cellAt(i, e) {
-		const cv = cards[i].heat, [L, B] = HEAT, rows = rowsOf(i).length;
-		const col = Math.floor((e.offsetX - L) / ((cv.clientWidth - L) / ETAS.length)), row = Math.floor(e.offsetY / ((cv.clientHeight - B) / rows));
-		return col >= 0 && col < ETAS.length && row >= 0 && row < rows ? [row, col] : null;
 	}
 
 	// ---- the status bar, the readings and the buttons pressed, as things stand ----
 	const rateIn = $('[data-in="rate"]'), noiseIn = $('[data-in="noise"]'), torchBtn = $('[data-act="torch"]'), tuneBtn = $('[data-act="tune"]');
-	const seedsBtn = $('[data-act="seeds"]'), scaleIn = $('[data-in="scale"]'), clipBtn = $('[data-act="clip"]'), chips = $('.opt-palettes');
+	const seedsBtn = $('[data-act="seeds"]'), scaleIn = $('[data-in="scale"]'), clipBtn = $('[data-act="clip"]'), initIn = $('[data-in="init"]');
 	const press = (group, key, value) => group.forEach(b => exePress(b, b.dataset[key] === value));
-	const buttons = { surface: $$('[data-surface]'), view: $$('[data-view]'), init: $$('[data-init]'), amp: $$('[data-amp]'), schedule: $$('[data-schedule]') };
+	const buttons = { surface: $$('[data-surface]'), view: $$('[data-view]'), amp: $$('[data-amp]'), schedule: $$('[data-schedule]') };
 	function readout() {
-		updateCards(results());
+		writeTable();
 		press(buttons.surface, 'surface', surf.key);
 		press(buttons.view, 'view', view);
-		map.classList.toggle('turn', view === 'mesh');
-		press(buttons.init, 'init', init ?? 'fixed');
+		initIn.value = init ?? 'fixed';
 		press(buttons.amp, 'amp', amp);
 		press(buttons.schedule, 'schedule', schedule);
-		press([...chips.children], 'palette', palette.key);
 		exePress(seedsBtn, many && !!init);
 		seedsBtn.disabled = !init;
 		exePress(clipBtn, clip);
@@ -1478,32 +1153,29 @@
 	function draw() {
 		drawRace();
 		drawRates();
-		drawHeats();
 	}
-	// what a step of the race changes: the map, the loss pane and the readings
+	// what a step of the race changes: all but the sweep
 	function drawRace() {
-		drawMap();
+		drawScene();
+		writeHeads();
 		drawLoss();
+		writePage();
 		readout();
 	}
 
 	// ---- the toolbar ----
 	// a surface, at its own start or its init's seeds; the same surface again
-	// goes back to its own start from one clicked on the map
+	// goes back to its own start from one pressed on the whole surface
 	function pick(key) {
 		surf = SURFACES[key];
-		uncontour();
 		bottom = lowest(surf);
 		floor = surf.L(...bottom);
 		brink = brinkOf();
 		start = surf.start;
 		shading();
-		meshing();
-		lows = surf.lows && Array.from({ length: 201 }, (_, n) => surf.lows(n / 200)).map(p => (inBox(p) ? p : null));
 		noise();
-		// the map's What's This? card tells of the surface on it
+		// the whole surface's What's This? card tells of the one on show
 		$$('[data-note][data-for]').forEach(p => { p.hidden = p.dataset.for !== key; });
-		$('.opt-caption').textContent = 'Maps: L − L* at step ' + exeFmt(surf.steps) + ' by η across and the navy knob down · lighter is lower · × diverged · outlined, the sliders · click a cell to set them';
 		restart();
 	}
 	// What the transport and the keys do, as a player's: a button's data-act, a
@@ -1512,10 +1184,11 @@
 		run: () => {
 			if (t >= surf.steps) rewind();
 			play(!playing);
+			if (!playing) drawRace(); // paused, the step it was on is told to its end
 		},
 		start: rewind,
 		back: n => goTo(t - n),
-		next: n => goTo(t + n),
+		next: n => (n > 1 ? goTo(t + n) : tellOne()),
 		end: () => goTo(surf.steps),
 	};
 	const KEYS = { ' ': 'run', ArrowLeft: 'back', ArrowRight: 'next', Home: 'start', End: 'end' };
@@ -1527,6 +1200,7 @@
 	// the keys wherever the focus is in the window but on a control, whose
 	// keys are its own; presses keep them with the window but for a slider's
 	root.addEventListener('keydown', e => {
+		if (e.key === 'Escape' && closer) look(null);
 		if (e.target.closest('button, select, input') || !KEYS[e.key]) return;
 		e.preventDefault();
 		ACTS[KEYS[e.key]](e.shiftKey ? 10 : 1);
@@ -1535,22 +1209,29 @@
 		if (!e.target.closest('input, select')) setTimeout(() => root.focus({ preventScroll: true }));
 	});
 	buttons.surface.forEach(b => b.addEventListener('click', () => pick(b.dataset.surface)));
+	// Local again, from one looked at by itself, is all five
 	buttons.view.forEach(b => b.addEventListener('click', () => {
 		view = b.dataset.view;
-		draw();
+		tip = null;
+		look(null);
 	}));
-	// an init pressed draws the start; fixed goes back to the surface's own
-	buttons.init.forEach(b => b.addEventListener('click', () => {
-		init = b.dataset.init === 'fixed' ? null : b.dataset.init;
+	// the way back goes as it is taken, so the keys go to the window
+	$('.opt-back').addEventListener('click', () => {
+		look(null);
+		root.focus({ preventScroll: true });
+	});
+	// an init picked draws the start; fixed goes back to the surface's own
+	initIn.addEventListener('change', () => {
+		init = initIn.value === 'fixed' ? null : initIn.value;
 		start = surf.start;
 		restart();
-	}));
+	});
 	seedsBtn.addEventListener('click', () => {
 		many = !many;
 		restart();
 	});
 
-	// ---- the row over the cards: all at one η, PyTorch's or tuned, the schedule, the noise, the loss's scale, clipping and AMP ----
+	// ---- the toolbar's second row: all at one η, PyTorch's or tuned, the schedule, the noise, the loss's scale, clipping and AMP ----
 	function allAt(e) {
 		settings.forEach(s => {
 			s.eta = e;
@@ -1563,7 +1244,6 @@
 	torchBtn.addEventListener('click', () => {
 		settings.forEach((s, i) => Object.assign(s, torchOf(OPTIMISERS[i]), { tuned: false }));
 		resweep();
-		regrid();
 		rewind();
 	});
 	// tuned: each at its best, now or once the sweep is done; let go, each back at PyTorch's lr
@@ -1605,128 +1285,64 @@
 		restart();
 	}));
 
-	// ---- the cards' controls ----
-	cards.forEach((c, i) => {
+	// ---- the table's controls ----
+	rows.forEach((row, i) => {
 		const s = settings[i];
-		c.eta.input.addEventListener('input', () => {
-			s.eta = +c.eta.input.value;
+		row.eta.input.addEventListener('input', () => {
+			s.eta = +row.eta.input.value;
 			s.tuned = false;
 			rewind();
 		});
-		// a knob: the sweep runs again, and the maps but for the one that spans it
-		c.knobs.forEach(n => n.input.addEventListener('input', () => {
+		// a knob: its sweep runs again
+		row.knobs.forEach(n => n.input.addEventListener('input', () => {
 			s.k[n.key] = knobOf(i, n.key).values[n.input.value];
 			resweep(i);
-			if (n.key !== s.axis) regrid(i);
 			rewind();
 		}));
-		c.name.addEventListener('click', () => {
+		row.name.addEventListener('click', () => {
 			s.shown = !s.shown;
 			draw();
 		});
-		// AdamW's and Muon's maps, down each of their knobs in turn
-		if (c.axis) c.axis.addEventListener('click', () => {
-			const keys = OPTIMISERS[i].knobs.map(n => n.key);
-			s.axis = keys[(keys.indexOf(s.axis) + 1) % keys.length];
-			regrid(i);
-			draw();
-		});
-		// the pointer on a card brings its runs forward and shows its torch.optim call; on its map, the cell's
-		c.el.addEventListener('pointerenter', () => {
+		// a press on a row looks at its lane by itself, and again goes back to all five; one on its name or a slider, or
+		// a key in it, only chooses it; the pointer on it brings its runs forward and shows its torch.optim call
+		['pointerdown', 'focusin'].forEach(type => row.el.addEventListener(type, e => e.target.closest('button, input') && choose(i)));
+		row.el.addEventListener('click', e => e.target.closest('button, input') || look(alone() === i ? null : i));
+		row.el.addEventListener('pointerenter', () => {
 			hover = i;
 			draw();
 		});
-		c.el.addEventListener('pointerleave', () => {
+		row.el.addEventListener('pointerleave', () => {
 			hover = null;
 			draw();
 		});
-		c.heat.addEventListener('pointermove', e => {
-			const at = cellAt(i, e), v = at && cells[i][at[0]][at[1]];
-			tip = v === undefined || v === null ? null : OPTIMISERS[i].name + ' at lr=' + ETAS[at[1]] + (s.axis ? ', ' + argOf(i, s.axis) + '=' + rowsOf(i)[at[0]] : '')
-				+ ': L − L* ' + (isFinite(v) ? sci(v) : 'diverged') + ' at step ' + exeFmt(surf.steps) + ' · click to take it';
-			readout();
-		});
-		c.heat.addEventListener('pointerleave', () => {
-			tip = null;
-			readout();
-		});
-		// the map spans this knob, so it holds; the sweep and the runs start again
-		c.heat.addEventListener('click', e => {
-			const at = cellAt(i, e);
-			if (!at) return;
-			s.eta = at[1];
-			s.tuned = false;
-			if (s.axis) s.k[s.axis] = rowsOf(i)[at[0]];
-			resweep(i);
-			rewind();
-		});
 	});
 
-	// ---- the panes' controls ----
-	// the palettes, a chip each in the map's corner, its heat ramp on it
-	chips.innerHTML = Object.entries(PALETTES).map(([key, p]) => '<button type="button" data-palette="' + key + '" title="' + p.name + '" aria-label="' + p.name
-		+ '" style="background:linear-gradient(to right,' + p.heat.map(css).join(',') + ')"></button>').join('');
-	chips.addEventListener('click', e => {
-		const b = e.target.closest('[data-palette]');
-		if (!b) return;
-		paint(b.dataset.palette);
-		draw();
-	});
-	// on the contours the status bar reads the point under the pointer, and a
-	// click starts every run from there; on the mesh a drag turns it
-	map.addEventListener('pointermove', e => {
-		if (view !== 'flat') return;
-		const f = frame(map.clientWidth, map.clientHeight), p = [f.x(e.offsetX), f.y(e.offsetY)];
-		tip = 'θ = (' + exeSigned(p[0]) + ', ' + exeSigned(p[1]) + ') · L − L* ' + sci(gap(p)) + ' · click to start there';
-		readout();
-	});
-	map.addEventListener('pointerleave', () => {
-		tip = null;
-		readout();
-	});
-	map.addEventListener('pointerdown', e => {
-		if (view === 'flat') {
-			const f = frame(map.clientWidth, map.clientHeight);
-			start = [f.x(e.offsetX), f.y(e.offsetY)];
-			init = null;
-			restart();
-			return;
-		}
-		const x0 = e.clientX, y0 = e.clientY, yaw0 = yaw, pitch0 = pitch;
-		map.setPointerCapture(e.pointerId);
-		const turn = ev => {
-			yaw = yaw0 + (ev.clientX - x0) * TURN;
-			pitch = Math.min(PITCH[1], Math.max(PITCH[0], pitch0 + (ev.clientY - y0) * TURN));
-			if (!playing) drawMap();
-		};
-		const done = () => ['pointermove', 'pointerup', 'pointercancel'].forEach((type, k) => map.removeEventListener(type, k ? done : turn));
-		map.addEventListener('pointermove', turn);
-		map.addEventListener('pointerup', done);
-		map.addEventListener('pointercancel', done);
-	});
-	// over the loss pane, the runs as they were at that step, on the map and in the readings
+	// ---- the page's controls ----
+	folds.forEach(fold => fold.addEventListener('toggle', writePage));
+	// over the loss, the race as it was at that step
 	plot.addEventListener('pointermove', e => {
+		if (telling()) return;
 		scrub = stepAt(e.offsetX);
-		if (!playing) draw();
+		drawRace();
 	});
 	plot.addEventListener('pointerleave', () => {
 		scrub = null;
-		if (!playing) draw();
+		if (!telling()) drawRace();
 	});
 	// over the sweep, every run at that rate, run to the end; a click keeps the rate for all
 	rates.addEventListener('pointermove', ev => {
 		const e = rateAt(ev.offsetX);
-		if (playing || (preview && preview.e === e)) return;
+		if (telling() || (preview && preview.e === e)) return;
 		preview = { e, runs: OPTIMISERS.map((o, i) => race(i, ETAS[e], settings[i].k, true)),
 			twins: amp && OPTIMISERS.map((o, i) => race(i, ETAS[e], settings[i].k, true, null)) };
 		draw();
 	});
 	rates.addEventListener('pointerleave', () => {
 		preview = null;
-		if (!playing) draw();
+		if (!telling()) draw();
 	});
 	rates.addEventListener('click', e => {
-		if (playing) return;
+		if (telling()) return;
 		preview = null;
 		allAt(rateAt(e.offsetX));
 	});
@@ -1737,6 +1353,791 @@
 	// and the loss's through SCALES
 	scaleIn.max = SCALES.length - 1;
 	exeResized(root, draw, $('.exe-body'));
-	paint('cividis');
 	pick('ravine');
+	// it opens part of the way, so that there is a step to read before Run
+	goTo(24);
+
+	// ---- the scene: three.js, its stage and its light ----
+	// Without three.js or WebGL 2 the pane says so, and the rest of the window stands
+	let THREE, RoomEnvironment, renderer;
+	try {
+		[THREE, { RoomEnvironment }] = await loading;
+		if (!root.isConnected) return;
+		renderer = new THREE.WebGLRenderer({ canvas: $('.opt-gl'), antialias: true, powerPreference: 'high-performance' });
+	} catch (e) {
+		$('.opt-none').hidden = false;
+		return;
+	}
+	const V3 = (x, y, z) => new THREE.Vector3(x, y, z), UP = V3(0, 1, 0);
+	// tea terraces: the ground from its lowest up, its steps' edges and its cut sides; the frames and pins in it
+	const GROUND = { low: '#faf7e6', mid: '#ced6a2', high: '#879659', edge: '#5d6a3a', side: '#c2a27c' }, FRAME = '#8b8680', PIN = '#77716a';
+	const air = new THREE.Color(AIR), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(28, 1, 0.05, 40);
+	renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+	renderer.setClearColor(air);
+	renderer.toneMapping = THREE.LinearToneMapping;
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+	const room = new THREE.PMREMGenerator(renderer);
+	scene.environment = room.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+	room.dispose();
+	scene.fog = new THREE.Fog(air, 7, 15);
+	const sun = new THREE.DirectionalLight('#fffaf2', 1.3), rim = new THREE.DirectionalLight('#ffffff', 0.25);
+	sun.castShadow = true;
+	sun.shadow.mapSize.set(2048, 2048);
+	sun.shadow.bias = -0.0006;
+	sun.shadow.normalBias = 0.02;
+	Object.assign(sun.shadow.camera, { left: -4.2, right: 4.2, top: 3.2, bottom: -3.2, near: 0.1, far: 14 });
+	scene.add(sun, sun.target, rim, rim.target);
+	// the floor is the air's colour, with only the shadows on it, and hides what waits under it
+	const plane = new THREE.PlaneGeometry(60, 60).rotateX(-Math.PI / 2);
+	const cover = new THREE.Mesh(plane, new THREE.MeshBasicMaterial({ color: air, toneMapped: false, fog: false }));
+	const shade = new THREE.Mesh(plane, new THREE.ShadowMaterial({ color: '#2a2620', opacity: 0.2 }));
+	cover.position.y = -0.17;
+	shade.position.y = -0.168;
+	shade.receiveShadow = true;
+	scene.add(cover, shade);
+
+	// ---- a slab of ground: its top a grid of heights, cut in terraces, and its sides ----
+	// a height in steps, flat over most of each and up to the next in the rest
+	const tread = v => Math.floor(v) + ease(share((v - Math.floor(v) - 0.62) / 0.38));
+	// coloured by how high it is, with a line at each step's edge
+	const topMat = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0.05, envMapIntensity: 0.5 });
+	topMat.onBeforeCompile = shader => {
+		['low', 'mid', 'high', 'edge'].forEach(key => { shader.uniforms[key] = { value: new THREE.Color(GROUND[key]) }; });
+		shader.vertexShader = 'attribute vec2 rise; varying vec2 vRise;\n'
+			+ shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRise = rise;');
+		shader.fragmentShader = 'varying vec2 vRise; uniform vec3 low, mid, high, edge;\n'
+			+ shader.fragmentShader.replace('#include <color_fragment>', `
+				vec3 ground = mix(mix(low, mid, smoothstep(0.0, 0.4, vRise.y)), high, smoothstep(0.4, 1.0, vRise.y));
+				float off = abs(fract(vRise.x - 0.5) - 0.5) / max(fwidth(vRise.x), 1e-5);
+				diffuseColor.rgb = mix(ground, edge, 0.7 * (1.0 - smoothstep(0.2, 1.2, off)));`);
+	};
+	const sideMat = new THREE.MeshStandardMaterial({ color: GROUND.side, roughness: 0.9, envMapIntensity: 0.5, side: THREE.DoubleSide, flatShading: true });
+	const FOOT = -0.14; // how far down the sides go
+	function attribute(geometry, name, count, size) {
+		const made = new THREE.BufferAttribute(new Float32Array(count * size), size);
+		geometry.setAttribute(name, made);
+		return made;
+	}
+	class Slab {
+		constructor(n, w, d) {
+			const m = n + 1, top = new THREE.BufferGeometry(), sides = new THREE.BufferGeometry(), quads = [], walls = [], each = [...Array(n).keys()];
+			each.forEach(j => each.forEach(i => {
+				const a = j * m + i;
+				quads.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
+			}));
+			// the corners round the edge, once about
+			this.edge = [...each, ...each.map(j => j * m + n), ...each.map(i => n * m + n - i), ...each.map(j => (n - j) * m)];
+			this.edge.forEach((_, k, { length }) => {
+				const q = (k + 1) % length;
+				walls.push(2 * k, 2 * q, 2 * k + 1, 2 * k + 1, 2 * q, 2 * q + 1);
+			});
+			top.setIndex(quads);
+			sides.setIndex(walls);
+			Object.assign(this, { n, at: attribute(top, 'position', m * m, 3), normal: attribute(top, 'normal', m * m, 3), rise: attribute(top, 'rise', m * m, 2),
+				sides: attribute(sides, 'position', this.edge.length * 2, 3), top: new THREE.Mesh(top, topMat), group: new THREE.Group() });
+			for (let k = 0; k < m * m; k++) this.at.setXYZ(k, (k % m / n - 0.5) * w, 0, (Math.floor(k / m) / n - 0.5) * d);
+			this.group.add(this.top, new THREE.Mesh(sides, sideMat));
+			this.group.children.forEach(mesh => {
+				mesh.castShadow = mesh.receiveShadow = true;
+				mesh.frustumCulled = false; // its bounds are the first ground's
+			});
+		}
+		// of(u, v, k), u across and v back from −1 to 1 at its corner k: how high it is, that in steps, and as a share of the highest
+		fill(of) {
+			const { n } = this, m = n + 1, P = this.at.array, N = this.normal.array, R = this.rise.array, W = this.sides.array;
+			for (let j = 0, k = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
+				[P[3 * k + 1], R[2 * k], R[2 * k + 1]] = of(2 * i / n - 1, 1 - 2 * j / n, k);
+			}
+			for (let j = 0, k = 0; j < m; j++) for (let i = 0; i < m; i++, k++) {
+				const l = 3 * (i ? k - 1 : k), r = 3 * (i < n ? k + 1 : k), b = 3 * (j ? k - m : k), a = 3 * (j < n ? k + m : k);
+				const dx = (P[r + 1] - P[l + 1]) / (P[r] - P[l]), dz = (P[a + 1] - P[b + 1]) / (P[a + 2] - P[b + 2]), long = Math.sqrt(dx * dx + dz * dz + 1);
+				N[3 * k] = -dx / long;
+				N[3 * k + 1] = 1 / long;
+				N[3 * k + 2] = -dz / long;
+			}
+			this.edge.forEach((k, q) => {
+				const [x, y, z] = P.subarray(3 * k, 3 * k + 3);
+				W.set([x, y, z, x, FOOT, z], 6 * q);
+			});
+			[this.at, this.normal, this.rise, this.sides].forEach(a => { a.needsUpdate = true; });
+		}
+	}
+
+	// ---- threads, arrows, balls and pins ----
+	const rod = new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), point = new THREE.ConeGeometry(1, 1, 18), globe = new THREE.SphereGeometry(1, 32, 20);
+	const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = V3(1, 1, 1), C = new THREE.Color();
+	const plain = more => new THREE.MeshBasicMaterial({ toneMapped: false, ...more });
+	// a line of up to so many pieces, r thick, in a soft edge; light, from 0 to 1, how far each piece is out of the air
+	class Thread {
+		constructor(most, r, colour, soft = 3.4) {
+			Object.assign(this, { most, r, soft, colour: new THREE.Color(colour), group: new THREE.Group() });
+			this.core = new THREE.InstancedMesh(rod, plain({ transparent: true }), most);
+			this.halo = new THREE.InstancedMesh(rod, plain({ transparent: true, opacity: 0.1, depthWrite: false }), most);
+			this.core.setColorAt(0, C);
+			this.halo.instanceColor = this.core.instanceColor;
+			this.group.add(this.core, this.halo);
+			this.group.children.forEach(mesh => { mesh.frustumCulled = false; });
+			this.end(0);
+		}
+		// its kth piece, from a to b
+		put(k, a, b, light = 1) {
+			if (k >= this.most) return;
+			const long = a.distanceTo(b), mid = a.clone().lerp(b, 0.5), wide = this.r * this.soft;
+			Q.setFromUnitVectors(UP, b.clone().sub(a).divideScalar(long || 1));
+			this.core.setMatrixAt(k, M.compose(mid, Q, S.set(this.r, long + this.r * 0.7, this.r)));
+			this.halo.setMatrixAt(k, M.compose(mid, Q, S.set(wide, long, wide)));
+			this.core.setColorAt(k, C.copy(this.colour).lerp(air, 0.62 * (1 - Math.min(1, light))));
+		}
+		// so many pieces, and no more
+		end(n) {
+			this.core.count = this.halo.count = Math.min(n, this.most);
+			this.core.instanceMatrix.needsUpdate = this.halo.instanceMatrix.needsUpdate = this.core.instanceColor.needsUpdate = true;
+		}
+		// the whole of it through points, broken where one is null, lit by light(k) at the kth
+		draw(points, light = () => 1, dashed = false) {
+			let n = 0;
+			for (let k = 1; k < points.length; k++) if (points[k - 1] && points[k] && !(dashed && k % 2 === 0)) this.put(n++, points[k - 1], points[k], light(k));
+			this.end(n);
+		}
+	}
+	// an arrow along points, gone when it is too short to see
+	class Arrow {
+		constructor(r, colour) {
+			Object.assign(this, { r, line: new Thread(40, r, colour), head: new THREE.Mesh(point, plain()), group: new THREE.Group() });
+			this.group.add(this.line.group, this.head);
+		}
+		draw(points, light = 1, dashed = false) {
+			points = points.filter(Boolean);
+			const long = points.reduce((sum, p, k) => sum + (k ? p.distanceTo(points[k - 1]) : 0), 0), head = Math.min(this.r * 9, long / 2);
+			this.group.visible = long > this.r * 2 && light > 0.02;
+			if (!this.group.visible) return;
+			// the head over as many of the last points as it is long
+			const tip = points[points.length - 1];
+			let k = points.length - 1;
+			while (k > 1 && points[k - 1].distanceTo(tip) < head) k--;
+			const way = tip.clone().sub(points[k - 1]).normalize();
+			this.line.draw([...points.slice(0, k), tip.clone().addScaledVector(way, -head)], () => light, dashed);
+			this.head.position.copy(tip).addScaledVector(way, -head / 2);
+			this.head.quaternion.setFromUnitVectors(UP, way);
+			this.head.scale.set(this.r * 3.2, head, this.r * 3.2);
+			this.head.material.color.copy(this.line.colour).lerp(air, 0.62 * (1 - light));
+		}
+	}
+	// a glow, white at its middle and clear by its edge
+	const glow = (() => {
+		const cv = document.createElement('canvas'), cx = cv.getContext('2d'), fade = cx.createRadialGradient(64, 64, 0, 64, 64, 64);
+		cv.width = cv.height = 128;
+		[[0, 0.9], [0.25, 0.35], [1, 0]].forEach(([at, a]) => fade.addColorStop(at, 'rgba(255, 255, 255, ' + a + ')'));
+		cx.fillStyle = fade;
+		cx.fillRect(0, 0, 128, 128);
+		return new THREE.CanvasTexture(cv);
+	})();
+	const glossy = colour => new THREE.MeshPhysicalMaterial({ color: colour, roughness: 0.25, clearcoat: 1, envMapIntensity: 0.8 });
+	class Ball {
+		constructor(r, colour) {
+			this.ball = new THREE.Mesh(globe, glossy(colour));
+			this.ball.castShadow = true;
+			this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: colour, depthWrite: false, toneMapped: false }));
+			this.glow.scale.setScalar(6);
+			this.group = new THREE.Group();
+			this.group.scale.setScalar(r);
+			this.group.add(this.ball, this.glow);
+		}
+		at(p, light = 1) {
+			this.group.visible = !!p;
+			if (!p) return;
+			this.group.position.copy(p);
+			this.ball.material.emissive.copy(this.ball.material.color).multiplyScalar(0.12 * light);
+			this.glow.material.opacity = 0.16 * light;
+		}
+	}
+	const pin = (r, h) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10).translate(0, h / 2, 0), plain({ color: PIN, transparent: true, opacity: 0.9 }));
+	// small balls alike, at as many of the points as there are
+	function strew(balls, r, points) {
+		const there = points.filter(Boolean);
+		there.forEach((p, k) => balls.setMatrixAt(k, M.compose(p, Q.identity(), S.setScalar(r))));
+		balls.count = there.length;
+		balls.instanceMatrix.needsUpdate = true;
+	}
+	const strewn = (most, material) => {
+		const balls = new THREE.InstancedMesh(globe, material, most);
+		balls.frustumCulled = false;
+		return balls;
+	};
+
+	// ---- the whole surface: every run on it ----
+	const ACROSS = 2.5, TALL = 0.62, TERRACES = 14;
+	const whole = new THREE.Group(), low = pin(0.006, 0.34), valley = new Thread(200, 0.006, GRAD, 1);
+	valley.core.material.depthTest = false; // it lies in a groove finer than the slab's grid
+	const trails = OPTIMISERS.map(o => new Thread(9000, 0.0095, o.colour)), heads = OPTIMISERS.map(o => new Ball(0.034, o.colour));
+	// the chosen one's next step, and plain downhill
+	const nexts = OPTIMISERS.map(o => new Arrow(0.011, o.colour)), down = new Arrow(0.008, GRAD);
+	const cloud = strewn(CLOUD, plain({ color: GRAD, transparent: true, opacity: 0.5 }));
+	// each ball again, seen faintly through a ridge that stands before it
+	const ghosts = heads.map(({ group, ball }) => {
+		const ghost = new THREE.Mesh(globe, plain({ color: ball.material.color, transparent: true, depthTest: false, depthWrite: false }));
+		group.add(ghost);
+		return ghost;
+	});
+	whole.add(low, valley.group, cloud, down.group, ...[trails, heads, nexts].flat().map(part => part.group));
+	let slab = null, plan = null; // its ground, and how θ lies on it: the middle, and how far a unit goes across and back
+	const kept = []; // by optimiser, the runs its trail is of, and how many pieces it has after each step
+
+	// a point of θ on the surface, or null off it
+	function onSurface(p) {
+		if (!inBox(p)) return null;
+		const [x, z] = p.map((v, j) => (v - plan.mid[j]) * plan.per[j]);
+		return V3(x, tread(level(surf.L(...p)) * TERRACES) / TERRACES * TALL + 0.014, -z);
+	}
+	const far = v => Math.hypot(...v.map((c, j) => c * plan.per[j])); // how long a move in θ is on it
+	// from p to q along the ground
+	function along(p, q, most = 22) {
+		const n = Math.min(most, Math.max(1, Math.ceil(far(q.map((v, j) => v - p[j])) / 0.035)));
+		return Array.from({ length: n + 1 }, (_, k) => onSurface(between(p, q, k / n)));
+	}
+	// the way v goes from p, l long on the ground
+	const reach = (p, v, l) => along(p, p.map((c, j) => c + v[j] * l / (far(v) || 1)), 16);
+	function lay() {
+		const [x0, x1, y0, y1] = surf.box, w = x1 - x0, h = y1 - y0, deep = ACROSS * Math.min(0.86, Math.max(0.5, h / w));
+		const way = surf.turned ? -1 : 1;
+		plan = { surf, mid: [(x0 + x1) / 2, (y0 + y1) / 2], per: [way * (h / w > 0.86 ? deep * 1.06 : ACROSS) / w, way * deep / h] };
+		if (slab) {
+			whole.remove(slab.group);
+			slab.group.children.forEach(mesh => mesh.geometry.dispose());
+		}
+		slab = new Slab(200, ...[w, h].map((size, j) => size * Math.abs(plan.per[j])));
+		slab.fill((u, v) => {
+			const l = level(surf.L(plan.mid[0] + way * u * w / 2, plan.mid[1] + way * v * h / 2));
+			return [tread(l * TERRACES) / TERRACES * TALL, l * TERRACES, l];
+		});
+		whole.add(slab.group);
+		const foot = onSurface(bottom);
+		low.visible = !!foot;
+		if (foot) low.position.copy(foot);
+		// where the lowest points run, when they make a line, dashed
+		valley.draw(surf.lows ? Array.from({ length: 160 }, (_, n) => onSurface(surf.lows(n / 159))) : [], () => 1, true);
+	}
+	// sixteen seeds are hairlines, and small balls, made the first time they are asked for
+	class Hairs {
+		constructor(most, colour) {
+			this.most = most;
+			const lines = new THREE.BufferGeometry();
+			this.ends = attribute(lines, 'position', most * 2, 3);
+			this.group = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color: colour, transparent: true, toneMapped: false }));
+			this.group.frustumCulled = false;
+		}
+		put(k, a, b) {
+			if (k < this.most) this.ends.array.set([a.x, a.y, a.z, b.x, b.y, b.z], 6 * k);
+		}
+		end(n) {
+			this.group.geometry.setDrawRange(0, 2 * Math.min(n, this.most));
+			this.ends.needsUpdate = true;
+		}
+	}
+	const crowds = [];
+	function crowdOf(i) {
+		if (!crowds[i]) {
+			const { colour } = OPTIMISERS[i];
+			crowds[i] = { hairs: new Hairs(40000, colour), balls: strewn(SEEDS, glossy(colour)) };
+			whole.add(crowds[i].hairs.group, crowds[i].balls);
+		}
+		return crowds[i];
+	}
+	// optimiser i's runs drawn as far as a step, whose move has come so far. What is laid stays, so that a step on adds only its own
+	function layTrail(i, line, step, moved) {
+		const its = onShow()[i], most = one() ? 22 : 3;
+		if (!kept[i] || kept[i].its !== its) kept[i] = { its, ends: [0] };
+		const { ends } = kept[i], done = moved < 1 && step ? step - 1 : step;
+		const stretch = (k, n, f = 1) => {
+			its.forEach(({ path }) => {
+				if (n >= path.length) return;
+				along(path[n - 1], between(path[n - 1], path[n], f), most).forEach((q, j, on) => {
+					if (j && q && on[j - 1]) line.put(k++, on[j - 1], q);
+				});
+			});
+			return k;
+		};
+		while (ends.length <= done) ends.push(stretch(ends[ends.length - 1], ends.length));
+		line.end(done < step ? stretch(ends[done], step, moved) : ends[done]);
+	}
+	function drawWhole() {
+		if (!plan || plan.surf !== surf) lay();
+		const [step, moved] = shownAt(), hopping = clock < 1 && clock >= BEAT.glide && scrub === null && !preview;
+		const whereOf = ({ path, out }) => (out && step >= out ? null : between(path[Math.max(0, step - 1)], path[step], step ? moved : 1));
+		onShow().forEach((its, i) => {
+			const { shown } = settings[i], first = i === front(), single = one(), crowd = single ? crowds[i] : crowdOf(i);
+			trails[i].group.visible = shown && single;
+			heads[i].group.visible = false;
+			if (crowd) crowd.hairs.group.visible = crowd.balls.visible = shown && !single;
+			if (!shown) return;
+			if (!single) {
+				layTrail(i, crowd.hairs, step, moved);
+				crowd.hairs.group.material.opacity = first ? 0.5 : DIM;
+				strew(crowd.balls, 0.02, its.map(r => { const at = whereOf(r); return at && onSurface(at); }));
+				return;
+			}
+			layTrail(i, trails[i], step, moved);
+			trails[i].core.material.opacity = first ? 1 : DIM;
+			trails[i].core.renderOrder = first ? 2 : 1;
+			trails[i].halo.visible = first;
+			// the ball, in the air while it jumps, as high as it goes far
+			const { path } = its[0], at = whereOf(its[0]), p = at && onSurface(at);
+			if (p && step && hopping) p.y += 0.22 * Math.sin(Math.PI * moved) * Math.min(1, 1.6 * far(path[step].map((v, j) => v - path[step - 1][j])));
+			heads[i].at(p, first ? 1 : DIM);
+			ghosts[i].material.opacity = first ? 0.6 : 0.4;
+			ghosts[i].renderOrder = first ? 4 : 3;
+		});
+		strew(cloud, 0.007, init ? Array.from({ length: CLOUD }, (_, n) => onSurface(sample(init, n + 1))) : []);
+		// Paused, the way of the chosen one's next step, and plain downhill. Told, downhill grows before the jump
+		nexts.forEach(arrow => { arrow.group.visible = false; });
+		down.group.visible = false;
+		const [run] = onShow()[chosen];
+		if (!one() || !settings[chosen].shown || preview || run.out || !t) return;
+		if (!telling() && clock >= 1 && step < surf.steps) {
+			const s = opened(chosen, step + 1);
+			if (!inBox(s.at)) return;
+			nexts[chosen].draw(reach(s.at, s.move, 0.34));
+			down.draw(reach(s.at, s.g.map(v => -v), 0.34), 1, true);
+		} else if (telling() && clock >= BEAT.glide && moved < 1) {
+			const s = opened(chosen, t), grown = beat(BEAT.glide, 0.18);
+			if (inBox(s.at)) down.draw(reach(s.at, s.g.map(v => -v), 0.34 * grown), 1 - ease(share(moved * 1.4)), true);
+		}
+	}
+
+	// ---- the ground round θ, as it is or stretched, with the step on it ----
+	const STEP = 0.3, SPREAD = 2.8, TRAIL = 10; // a terrace and the most shown of log(L − L*), and how many steps of the way there
+	const lossAt = p => Math.log10(Math.max(FLOOR, gap(p)));
+	class Patch {
+		constructor(i, size, n, stretched) {
+			const { colour } = OPTIMISERS[i], by = stretched && TOLD[i].by !== '−g';
+			Object.assign(this, { i, size, stretched, slab: new Slab(n, size, size), low: pin(0.005 * size, 0.2 * size), group: new THREE.Group(),
+				trail: new Thread(260, 0.008 * size, colour), arrow: new Arrow(0.0085 * size, by ? colour : GRAD),
+				move: new Arrow(0.012 * size, colour), was: new Arrow(0.012 * size, colour),
+				ball: new Ball(0.036 * size, colour), ring: new Thread(40, 0.0045 * size, colour) });
+			this.group.add(this.low, ...['slab', 'trail', 'arrow', 'move', 'was', 'ball', 'ring'].map(part => this[part].group));
+		}
+		// The ground about a point of θ at the middle, k halves of the patch a unit. The loss is worked out at every other
+		// corner, as Cliff's is fifty steps deep, and between them for the finer cut
+		lay(at, k) {
+			const { slab, size } = this, m = slab.n + 1, N = slab.n / 2, row = N + 1, z = new Float32Array(row * row);
+			for (let b = 0, q = 0; b < row; b++) for (let a = 0; a < row; a++, q++) z[q] = lossAt([at[0] + (2 * a / N - 1) / k[0], at[1] + (1 - 2 * b / N) / k[1]]);
+			const hi = z.reduce((a, b) => Math.max(a, b)), lo = Math.max(z.reduce((a, b) => Math.min(a, b)), hi - SPREAD);
+			const rise = v => share((v - lo) / (hi - lo || 1));
+			Object.assign(this, { at, k, heightOf: v => rise(tread(v / STEP) * STEP) * 0.34 * size });
+			slab.fill((u, v, q) => {
+				const a = (q % m) / 2, b = Math.floor(q / m) / 2, [a0, a1, b0, b1] = [Math.floor(a), Math.ceil(a), row * Math.floor(b), row * Math.ceil(b)];
+				const loss = (z[b0 + a0] + z[b0 + a1] + z[b1 + a0] + z[b1 + a1]) / 4;
+				return [this.heightOf(loss), loss / STEP, rise(loss)];
+			});
+		}
+		// a point of θ on it, `up` patches over it, or null off it; and points from p to q along it
+		on(p, up = 0.012) {
+			const [u, v] = p.map((c, j) => (c - this.at[j]) * this.k[j]);
+			return Math.abs(u) > 1 || Math.abs(v) > 1 ? null : V3(u * this.size / 2, this.heightOf(lossAt(p)) + up * this.size, -v * this.size / 2);
+		}
+		along(p, q, n = 16) {
+			return Array.from({ length: n + 1 }, (_, a) => this.on(between(p, q, a / n)));
+		}
+		draw() {
+			const { i, stretched } = this, { n, from, way, stretch, arrow, moved, land } = opening(i);
+			const step = opened(i, n), before = opened(i, from), lie = lieOf(i, n), was = lieOf(i, from);
+			// on from how the ground lay for the step before to how it lies for this one; θ on the way in the patch's terms, by
+			// the lowest point, or a closer look would leave it behind
+			const mixed = (a, b) => a * (b / a) ** way, pull = lie.pull.map((v, j) => mixed(was.pull[j], v));
+			const flat = mixed(was.flat, lie.flat), bent = mixed(was.bent, lie.bent);
+			const glide = (p, q) => p.map((v, j) => lerp(v * was.flat, q[j] * lie.flat, way) / flat), off = ({ at }) => at.map((v, j) => v - bottom[j]);
+			const at = glide(off(was), off(lie)).map((v, j) => v + bottom[j]);
+			const k = pull.map(v => (stretched ? flat ** (1 - stretch) * (bent * v) ** stretch : flat)), same = [surf.key, ...at, ...k].join();
+			if (this.same !== same) this.lay(at, k);
+			this.same = same;
+			// the last steps' way there
+			const path = [];
+			for (let a = Math.max(0, n - TRAIL); a < n - 1; a++) path.push(...this.along(states[a][i].at, states[a + 1][i].at, 8), null);
+			this.trail.draw(path, () => (from < n ? 0.1 + 0.32 * way : 0.32));
+			// downhill, always as long, or, stretched, the way of what the step goes by: on ground pulled out by s a slope is
+			// shorter by s along each weight
+			const goes = (way < 1 ? before : step)[stretched ? 'by' : 'g'].map((c, j) => -c / (stretched ? pull[j] ** stretch : 1));
+			const long = 0.62 * arrow / (Math.hypot(...goes) || 1);
+			this.arrow.draw(this.along(at, at.map((v, j) => v + goes[j] * long / k[j]), 20), 1, !stretched);
+			// the move as far as it is made, and the one before it fading
+			const end = s => s.at.map((v, j) => v + s.move[j]);
+			this.move.draw(this.along(step.at, between(step.at, end(step), moved)), way);
+			this.was.group.visible = from < n;
+			if (from < n) this.was.draw(this.along(before.at, end(before)), 1 - way);
+			// the ball, from where the step before left it, in the air as high as it goes far, drawn out there and squashed as it lands
+			const gone = from < n ? glide(before.move, [0, 0]) : [0, 0], head = at.map((v, j) => v + gone[j] + step.move[j] * moved);
+			const far = Math.min(1, 1.6 * Math.hypot(...step.move.map((v, j) => v * k[j]))), hop = Math.sin(Math.PI * moved) * far;
+			this.ball.at(this.on(head, 0.034 + 0.2 * hop));
+			this.ball.ball.scale.set(1 - 0.08 * hop, 1 + 0.2 * hop - 0.3 * Math.sin(Math.PI * land) * far, 1 - 0.08 * hop);
+			this.ring.group.visible = land > 0 && land < 1;
+			if (this.ring.group.visible) {
+				const wide = 0.05 + 0.15 * land, round = Array.from({ length: 37 }, (_, a) => [Math.cos, Math.sin].map(f => f(a / 18 * Math.PI) * wide));
+				this.ring.draw(round.map(p => this.on(p.map((v, j) => head[j] + v / k[j]))), () => 1 - land);
+			}
+			const foot = this.on(bottom, 0);
+			this.low.visible = !!foot;
+			if (foot) this.low.position.copy(foot);
+		}
+		// its edge, as it lies on the whole surface
+		print() {
+			const [a, b] = this.k.map(v => 1 / v), corners = CORNERS.map(([u, v]) => [this.at[0] + u * a, this.at[1] + v * b]);
+			return corners.flatMap((c, j) => Array.from({ length: 15 }, (_, q) => onSurface(between(c, corners[(j + 1) % 4], q / 14))));
+		}
+	}
+	const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+	// ---- a memory: what the step goes by, its past going back behind it ----
+	// x across, y up, and a step further back for each before it, DEEP of them;
+	// every value turned round, so that an arrow points as on the ground,
+	// downhill. The gradients are a thin thread beside the memory made of them, and
+	// ±√v a box about the axis
+	const HALF = 0.38, LONG = 1.7, FLOW = 8; // half its width, how long it is, and how many steps at most flow in at once
+	const square = (a, b, z) => [...CORNERS, CORNERS[0]].map(([u, v]) => V3(u * a, v * b, z));
+	class Memory {
+		constructor(i) {
+			const { colour } = OPTIMISERS[i], { by, box } = TOLD[i], ghost = by !== '−g', ink = ghost ? colour : GRAD;
+			Object.assign(this, { i, ghost, by: new Thread(60, 0.0124, ink), arrow: new Arrow(0.0152, ink), group: new THREE.Group() });
+			if (ghost) Object.assign(this, { g: new Thread(60, 0.0057, GRAD), down: new Arrow(0.0105, GRAD) });
+			// the box's four edges back through the steps, and the whole of it every sixth
+			if (box) Object.assign(this, { edges: CORNERS.map(() => new Thread(60, 0.0057, PALE[i])), hoops: new Thread(60, 0.0038, PALE[i]) });
+			// a sheet from the axis to the memory
+			const sheet = new THREE.BufferGeometry();
+			this.sheet = { at: attribute(sheet, 'position', 6 * DEEP, 3), ink: attribute(sheet, 'color', 6 * DEEP, 3), colour: new THREE.Color(ink), shape: sheet };
+			const film = new THREE.Mesh(sheet, plain({ transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, vertexColors: true }));
+			film.frustumCulled = false;
+			const deck = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF, 0.05, LONG).translate(0, -HALF - 0.025, -LONG / 2),
+				new THREE.MeshStandardMaterial({ color: air.clone().lerp(C.set(GROUND.side), 0.25), roughness: 0.95, envMapIntensity: 0.5 }));
+			deck.receiveShadow = true;
+			const frame = new Thread(20, 0.0033, FRAME, 1);
+			frame.draw([...square(HALF, HALF, 0), null, ...square(HALF, HALF, -LONG), null, V3(0, 0, 0), V3(0, 0, -LONG), null,
+				V3(-HALF, -HALF, 0), V3(-HALF, -HALF, -LONG), null, V3(HALF, -HALF, 0), V3(HALF, -HALF, -LONG)], () => 0.8);
+			const parts = [this.by, this.arrow, this.g, this.down, ...(this.edges || []), this.hoops];
+			this.group.add(film, deck, frame.group, ...parts.filter(Boolean).map(part => part.group));
+		}
+		draw() {
+			const { i, ghost, sheet } = this, { n, from, way } = opening(i), now = n - Math.min(n - from, FLOW) * (1 - way);
+			// the past from now back, and how large it has been, what is further back counting less, so that the scale glides
+			const past = [{ old: 0, n: now, ...memoryAt(i, now) }];
+			for (let k = Math.ceil(now) - 1; k >= 1 && now - k < DEEP; k--) past.push({ old: now - k, n: k, ...memoryAt(i, k) });
+			const most = past.reduce((top, { old, by, box, g }) => {
+				const weight = Math.min(1, (DEEP - old) / 8) / (1 + old / 14);
+				return Math.max(top, ...[...by, ...(box || []), ...(ghost ? g : [])].map(v => Math.abs(v) * weight));
+			}, 1e-300);
+			const held = v => Math.min(HALF, Math.max(-HALF, v * HALF * 0.9 / most)), back = p => -p.old / DEEP * LONG;
+			const on = (v, z) => V3(held(-v[0]), held(-v[1]), z), fade = k => Math.max(0.04, 1 - past[k].old / DEEP);
+			this.by.draw(past.map(p => on(p.by, back(p))), fade);
+			this.arrow.draw([V3(0, 0, 0.01), on(past[0].by, 0.01)]);
+			if (ghost) {
+				this.g.draw(past.map(p => on(p.g, back(p))), k => 0.5 * fade(k));
+				this.down.draw(Array.from({ length: 12 }, (_, k) => on(past[0].g.map(c => c * k / 11), 0.02)), 1, true);
+			}
+			if (this.hoops) {
+				this.edges.forEach((edge, q) => edge.draw(past.map(p => on(p.box.map((v, j) => v * CORNERS[q][j]), back(p))), k => 0.8 * fade(k)));
+				const hoops = past.flatMap((p, k) => (k && p.n % 6 ? [] : [k]));
+				this.hoops.draw(hoops.flatMap(k => [...square(...past[k].box.map(v => Math.max(0.006, held(v))), back(past[k])), null]), k => {
+					const of = hoops[Math.floor(k / 6)];
+					return of ? 0.6 * fade(of) : 1;
+				});
+			}
+			let v = 0;
+			for (let k = 1; k < past.length; k++) {
+				const [a, b] = [k - 1, k].map(q => ({ z: back(past[q]), end: on(past[q].by, back(past[q])), ink: air.clone().lerp(sheet.colour, fade(q)) }));
+				[[0, a], [1, a], [1, b], [0, a], [1, b], [0, b]].forEach(([out, side]) => {
+					(out ? side.end : V3(0, 0, side.z)).toArray(sheet.at.array, v);
+					side.ink.toArray(sheet.ink.array, v);
+					v += 3;
+				});
+			}
+			sheet.shape.setDrawRange(0, v / 3);
+			sheet.at.needsUpdate = sheet.ink.needsUpdate = true;
+		}
+	}
+
+	// ---- the lanes: each ball's own ground lifted off the surface, its memory behind ----
+	// Where each has got to: off, from the surface at 0 to its lane at 1; near, from its lane to the middle, looked at by
+	// itself; up, from under the floor to over it; and beside, the ground as it is, out of the floor beside it. high is the
+	// surface's own, from under the floor to over it
+	const BIG = 1.265, SUNK = 1.35, SIZE = 0.98;
+	const lanes = OPTIMISERS.map((o, i) => {
+		const two = !!TOLD[i].over, x = (i - 2) * 1.18;
+		const lane = { i, two, off: 1, near: 0, up: 1, beside: 0,
+			patch: new Patch(i, SIZE, 96, true), memory: new Memory(i), plain: two && new Patch(i, SIZE * BIG, 104, false),
+			print: new Thread(70, 0.005, o.colour), beams: new Thread(4, 0.0026, o.colour),
+			// where its ground and its memory stand in its lane, and by itself, and what a press on it may touch
+			at: V3(x, 0, 0.55), behind: V3(x, 0.28, -0.1), middle: V3(two ? 0.05 : -0.85, 0, 0), side: V3(two ? 0.92 : 0.02, 0.26, 0), left: V3(-1.5, 0, 0),
+			touch: new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.9, 2.9).translate(x, 0.2, -0.38), plain()) };
+		lane.touch.visible = false;
+		scene.add(lane.patch.group, lane.memory.group, lane.beams.group, lane.touch);
+		if (two) scene.add(lane.plain.group);
+		whole.add(lane.print.group);
+		return lane;
+	});
+	scene.add(whole);
+	let high = 0, tags = [];
+	const shownLane = ({ i }) => settings[i].shown || alone() === i;
+	// what is in a lane, where it is to be seen; all: on its way in too
+	function fillLane(lane, all) {
+		const { i, two, patch, plain, memory, print } = lane, on = shownLane(lane), first = on && i === front();
+		if (on && (all || first || lane.off > 0)) patch.draw();
+		if (on && (all || (lane.off > 0 && lane.up > 0))) memory.draw();
+		if (two && (all || lane.beside > 0 || alone() === i)) plain.draw();
+		// on the surface, the edge of the ground the one in front stands on
+		print.group.visible = first && high > 0;
+		if (print.group.visible) print.draw(patch.print());
+	}
+	// what each is on its way to, and in how many seconds: the ways wait for one another, so that nothing passes through anything
+	function goals(lane) {
+		const w = alone(), local = view === 'local', mine = lane.i === w;
+		const others = Math.max(0, ...lanes.map(l => (w === null || l.i === w ? 0 : l.up))), away = Math.max(...lanes.map(l => (l.up > 0 ? l.near : 0)));
+		// under the floor, it takes its place for what is next
+		if (!lane.up && local) lane.near = +(w !== null);
+		else if (!lane.up) Object.assign(lane, { off: 0, near: 0, up: 1 });
+		const waits = mine && !lane.near && others >= 0.45, stays = !lane.up || (w !== null && lane.near === 1);
+		return {
+			off: [+local, 0.95],
+			near: [mine ? (waits ? 0 : 1) : stays ? lane.near : 0, 0.85],
+			up: [w === null ? (lane.near > 0 || away < 0.35 ? 1 : lane.up) : +(mine && (lane.up > 0 || others < 0.1)), 0.5],
+			beside: [+(lane.two && mine && lane.near > 0.75 && lane.up > 0.9), 0.5],
+		};
+	}
+	// a value on its way to a goal, there in so many seconds from end to end
+	const toward = (v, goal, by) => (Math.abs(goal - v) <= by ? goal : v + Math.sign(goal - v) * by);
+	// the lanes and the surface moved on by dt seconds; whether anything moved
+	function moveOn(dt) {
+		let moving = false;
+		lanes.map(lane => [lane, goals(lane)]).forEach(([lane, to]) => Object.entries(to).forEach(([key, [goal, takes]]) => {
+			if (lane[key] === goal) return;
+			moving = true;
+			lane[key] = toward(lane[key], goal, dt / takes);
+		}));
+		// the surface sinks once the lanes are off it
+		const goal = view === 'global' ? 1 : lanes.every(l => l.off > 0.3) ? 0 : high;
+		if (high !== goal) {
+			moving = true;
+			high = toward(high, goal, dt / 0.7);
+		}
+		return moving;
+	}
+	// a lane's labels, before all five or by itself
+	const tinted = (colour, text) => '<span style="color: ' + colour + '">' + text + '</span>';
+	function labels({ i, two, near: by, beside, patch, memory, plain }) {
+		const { name, colour } = OPTIMISERS[i], { by: goes, over, box } = TOLD[i], its = tinted(colour, name);
+		const lines = [tinted(GRAD, '−g'), goes !== '−g' && tinted(colour, goes), box && tinted(colour, '±' + over)].filter(Boolean).join('   ');
+		const under = (html, z = 0.62) => ({ html, at: V3(0, -0.13, z), in: patch.group });
+		if (by < 0.35) return [under(its + (two ? ' ÷ ' + over : ''), 0.66), { html: lines, at: V3(0, 0.5, -LONG), in: memory.group }];
+		if (by < 0.8) return [];
+		return [under(two ? 'stretched by the root of ' + over : 'round θ, nothing divides it'),
+			{ html: i ? its + '’s memory' : 'the gradients before, none kept', at: V3(0.62, -0.38, -0.85), in: memory.group },
+			{ html: lines, at: V3(-0.38, 0.56, -0.85), in: memory.group },
+			...(beside > 0.9 ? [{ html: 'round θ, as it is', at: V3(0, -0.13, 0.78), in: plain.group }] : [])];
+	}
+	// everything set where it has got to, and the labels of what has arrived
+	function place() {
+		tags = high > 0.95 && low.visible ? [{ html: 'L*', at: V3(0, 0.36, 0), in: low }] : [];
+		whole.visible = high > 0;
+		whole.position.y = -1.3 * (1 - ease(high));
+		lanes.forEach(lane => {
+			const { i, two, patch, memory, plain, beams } = lane, off = ease(lane.off), by = near[i] = ease(lane.near), sunk = -SUNK * (1 - ease(lane.up));
+			const on = shownLane(lane) && lane.off > 0 && lane.up > 0;
+			patch.group.visible = memory.group.visible = on;
+			beams.group.visible = two && lane.beside > 0.5;
+			if (two) {
+				plain.group.visible = lane.beside > 0;
+				plain.group.position.copy(lane.left).setY(-SUNK * (1 - ease(lane.beside)));
+			}
+			if (!on) return;
+			// its ground, over from its ball on the surface
+			const { group } = heads[i], from = (group.visible ? group.position.clone() : V3(0, 0.2, 0)).add(whole.position);
+			patch.group.position.copy(from.lerp(lane.at.clone().lerp(lane.middle, by), off)).add(V3(0, sunk + 0.8 * Math.sin(Math.PI * off), 0));
+			patch.group.scale.setScalar(lerp(0.1, lerp(1, BIG, by), off));
+			// its memory drawn out behind it once it is nearly there, and turned side on to be looked at by itself
+			const out = share((off - 0.55) / 0.45);
+			memory.group.visible = out > 0;
+			memory.group.position.copy(lane.behind).lerp(lane.side, by).add(V3(0, sunk, 0));
+			memory.group.rotation.y = -Math.PI / 2 * by;
+			memory.group.scale.set(lerp(1, 0.92, by), lerp(1, 0.92, by), Math.max(0.01, out * lerp(1, 0.86, by)));
+			if (off > 0.9 && lane.up > 0.9) tags.push(...labels(lane));
+			// the ground as it is and the ground stretched, joined at their corners
+			if (beams.group.visible) {
+				const half = SIZE * BIG / 2, corner = ({ group: { position } }, [u, v]) => position.clone().add(V3(u * half, -0.13, -v * half));
+				beams.draw(CORNERS.flatMap(c => [corner(plain, c), corner(patch, c), null]), () => lane.beside - 0.5);
+			}
+		});
+	}
+
+	// ---- the camera ----
+	// A shot looks at a point, from yaw about the vertical and pitch over the ground, and fits so wide; tall, how much higher
+	// it looks from in a taller pane. A drag turns it and a wheel draws it nearer, till the next shot
+	const SHOTS = {
+		global: { at: [0, 0.12, 0.06], yaw: -0.5, pitch: 0.68, wide: 2.3, tall: 0.1 },
+		local: { at: [0, 0.2, -0.22], yaw: 0, pitch: 0.74, wide: 3.6, tall: 0.4 },
+		two: { at: [0.1, 0.1, 0], yaw: 0, pitch: 0.86, wide: 2.7, tall: 0.25 },
+		one: { at: [-0.05, 0.08, 0.02], yaw: 0, pitch: 0.86, wide: 2.3, tall: 0.25 },
+	};
+	const shotNow = () => (view === 'global' ? 'global' : alone() === null ? 'local' : TOLD[alone()].over ? 'two' : 'one');
+	let shot = null, eye = null, turn = { yaw: 0, pitch: 0, near: 1 }; // the shot, where the camera is on its way there, and the hand's own turn of it
+	const sway = { much: 0, at: 0 }; // its own, slow, while the race runs
+	function goalOf() {
+		const { at, yaw, pitch, wide, tall } = SHOTS[shot], seen = pane.clientWidth / pane.clientHeight;
+		// the whole of a surface as deep as it is wide needs more room
+		const room = wide * (shot === 'global' && surf.key !== 'ravine' ? 1.1 : 1);
+		return [...at, yaw, pitch + Math.min(0.8, Math.max(0, 2.07 - seen)) * tall, Math.max(room / 2, room / seen)];
+	}
+	// the camera moved on by dt seconds; whether it moved
+	function steer(dt) {
+		const goal = goalOf(), by = REDUCED ? 1 : 1 - Math.exp(-dt * 4.2), was = eye || goal;
+		eye = was.map((v, j) => (Math.abs(goal[j] - v) > 1e-4 ? lerp(v, goal[j], by) : goal[j]));
+		sway.much += (+(telling() && !REDUCED) - sway.much) * (1 - Math.exp(-dt * 1.4));
+		sway.at += dt * sway.much * 2 * Math.PI / 15;
+		return sway.much > 0.004 || eye.some((v, j) => v !== was[j]);
+	}
+	const tilted = pitch => Math.min(1.54, Math.max(0.05, pitch)); // never under the ground, nor over the top
+	function aim() {
+		const [x, y, z, yaw, pitch, wide] = eye, d = wide * turn.near / Math.sin(camera.fov * Math.PI / 360);
+		const a = yaw + turn.yaw + 0.05 * sway.much * Math.sin(sway.at), p = tilted(pitch + turn.pitch + 0.015 * sway.much * Math.sin(2 * sway.at));
+		camera.position.set(x + d * Math.sin(a) * Math.cos(p), y + d * Math.sin(p), z + d * Math.cos(a) * Math.cos(p));
+		camera.lookAt(x, y, z);
+		camera.updateMatrixWorld();
+		Object.assign(scene.fog, { near: d + 3, far: d + 11 });
+		sun.target.position.set(x, 0, z);
+		sun.position.set(x - 2.6, 5.2, z + 2.4);
+		rim.target.position.set(x, 0, z);
+		rim.position.set(x + 3, 2, z - 4);
+	}
+
+	// ---- the frame, drawn only when something in it changes ----
+	const tagsEl = $('.opt-tags');
+	function writeTags(W, H) {
+		while (tagsEl.children.length < tags.length) tagsEl.append(document.createElement('span'));
+		[...tagsEl.children].forEach((el, k) => {
+			const tag = tags[k];
+			el.hidden = !tag;
+			if (!tag) return;
+			if (el.tagged !== tag.html) el.innerHTML = el.tagged = tag.html;
+			const p = tag.in.localToWorld(tag.at.clone()).project(camera);
+			el.style.transform = 'translate(-50%, -50%) translate(' + (p.x + 1) / 2 * W + 'px, ' + (1 - p.y) / 2 * H + 'px)';
+		});
+	}
+	let dirty = true, last = performance.now(), size = '';
+	function frame(now) {
+		// a closed window lets go of its GPU, of which a browser gives a page only a few contexts, and of every shape, as
+		// three.js draws all glows on one its windows share, which would keep this one's render
+		if (!root.isConnected) {
+			scene.traverse(part => part.geometry?.dispose());
+			renderer.dispose();
+			renderer.forceContextLoss();
+			return;
+		}
+		requestAnimationFrame(frame);
+		const W = pane.clientWidth, H = pane.clientHeight, dt = Math.min(0.05, Math.max(0, now - last) / 1000);
+		last = now;
+		if (!W || !H) return;
+		if (moveOn(REDUCED ? 1 : dt)) {
+			place();
+			dirty = true;
+		}
+		if (steer(dt)) dirty = true;
+		if (size !== W + 'x' + H) {
+			size = W + 'x' + H;
+			renderer.setSize(W, H, false);
+			camera.aspect = W / H;
+			camera.updateProjectionMatrix();
+			dirty = true;
+		}
+		if (!dirty) return;
+		dirty = false;
+		aim();
+		renderer.render(scene, camera);
+		writeTags(W, H);
+	}
+	// the hand's turn let go, to glide back from
+	function straighten() {
+		if (!eye) return;
+		eye[3] += turn.yaw;
+		eye[4] += turn.pitch;
+		eye[5] *= turn.near;
+		turn = { yaw: 0, pitch: 0, near: 1 };
+		dirty = true;
+	}
+	drawScene = () => {
+		// at another shot, everything on the way to it is drawn
+		const to = shotNow(), anew = shot !== to || plan?.surf !== surf;
+		if (shot !== to) straighten();
+		shot = to;
+		if (anew || high > 0 || view === 'global') drawWhole();
+		lanes.forEach(lane => fillLane(lane, anew));
+		place();
+		dirty = true;
+	};
+	drawScene();
+	requestAnimationFrame(frame);
+
+	// ---- the scene's controls ----
+	// its view pressed again straightens it
+	buttons.view.forEach(b => b.addEventListener('click', straighten));
+	// a drag turns it, and a press that does not move looks closer at a lane, or starts every run where it is on the surface
+	const ray = new THREE.Raycaster(), CLICK = 4; // the pixels a press may move and be one
+	const cast = (e, meshes) => {
+		const box = pane.getBoundingClientRect();
+		ray.setFromCamera(new THREE.Vector2((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2), camera);
+		return ray.intersectObjects(meshes, false)[0];
+	};
+	// the point of θ under the pointer, or null off the surface
+	function under(e) {
+		const hit = view === 'global' && cast(e, [slab.top]);
+		return hit ? [hit.point.x, -hit.point.z].map((v, j) => v / plan.per[j] + plan.mid[j]) : null;
+	}
+	const canvas = $('.opt-gl');
+	canvas.addEventListener('pointerdown', e => {
+		const x0 = e.clientX, y0 = e.clientY, was = { ...turn };
+		let dragged = false;
+		canvas.setPointerCapture(e.pointerId);
+		const drag = m => {
+			dragged ||= Math.hypot(m.clientX - x0, m.clientY - y0) > CLICK;
+			if (!dragged) return;
+			// no further up or down than the camera goes
+			Object.assign(turn, { yaw: was.yaw - (m.clientX - x0) * 0.008, pitch: tilted(eye[4] + was.pitch + (m.clientY - y0) * 0.006) - eye[4] });
+			dirty = true;
+		};
+		const up = () => {
+			canvas.removeEventListener('pointermove', drag);
+			canvas.removeEventListener('pointercancel', up);
+			canvas.removeEventListener('pointerup', done);
+		};
+		const done = () => {
+			up();
+			if (!dragged) pressed(e);
+		};
+		canvas.addEventListener('pointermove', drag);
+		canvas.addEventListener('pointercancel', up);
+		canvas.addEventListener('pointerup', done);
+	});
+	function pressed(e) {
+		if (shot === 'local') {
+			const hit = cast(e, lanes.filter(shownLane).map(l => l.touch));
+			if (hit) look(lanes.find(l => l.touch === hit.object).i);
+			return;
+		}
+		const p = under(e);
+		if (!p) return;
+		start = p;
+		init = null;
+		restart();
+	}
+	canvas.addEventListener('wheel', e => {
+		turn.near = Math.min(2.6, Math.max(0.35, turn.near * Math.exp(exeWheel(e) * 0.0012)));
+		dirty = true;
+	}, { passive: false });
+	// on the whole surface the status bar reads the point under the pointer
+	canvas.addEventListener('pointermove', e => {
+		if (view !== 'global' || telling() || e.buttons) return;
+		const p = under(e);
+		tip = p && 'θ = (' + exeSigned(p[0]) + ', ' + exeSigned(p[1]) + ') · L − L* ' + sci(gap(p)) + ' · click to start there';
+		readout();
+	});
+	canvas.addEventListener('pointerleave', () => {
+		tip = null;
+		readout();
+	});
 })();

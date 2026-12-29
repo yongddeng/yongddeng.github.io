@@ -1,79 +1,48 @@
-# 306. positional.exe: its seven methods, a card and a row of each table
-# (_programs/positional.html). The script scores two tokens under each by its id
-# (assets/js/positional.js). Has is which of the four properties it has, and ink its colour, kept if its
-# score sees only the distance and broken if not. Score is TeX, and acts is
-# what the method is applied to. A card turns into the view that room
-# names, or over to its back: what it learns, what it does past the positions trained on, and a note
+# 306. positional.exe: its seven methods, a row of each table on its page
+# (_programs/positional.html) and a shape in its scene. The script has their maths
+# by id (assets/js/positional.js). Ink is a method's colour, kept if its score sees
+# only the distance and broken if not. Has is which of the four properties it has,
+# enters the TeX of where position goes in, and fold the part of the page with its proof
 - id: sin
   name: Sinusoidal
-  year: 2017
   ink: broken
   has: [ordered, unbounded]
-  acts: tokens
+  enters: q_m=W_q(x+\mathrm{PE}(m))
   used: Transformer
-  score: '(x+\mathrm{PE}(m))^{\top}(y+\mathrm{PE}(n))'
-  room: added
+  fold: sin
 - id: alibi
   name: ALiBi
-  year: 2021
   ink: kept
   has: [ordered, relative, unbounded, isometric]
-  acts: scores
+  enters: b_{\Delta}=-s_h\,|\Delta|
   used: BLOOM, MPT
-  score: 'x^{\top}y-s_h\,|\Delta|'
-  learns: nothing
-  past: keeps falling
-  note: Each head has a slope of its own.
 - id: rope
   name: RoPE
-  year: 2021
   ink: kept
   has: [ordered, relative, unbounded, isometric]
-  acts: $q,k$
+  enters: q_m=R_m\,W_qx
   used: Llama, Qwen
-  score: 'x^{\top}R_{\Delta}\,y'
-  room: turned
+  fold: rope
 - id: table
   name: Learnt table
-  year: 2017
   ink: broken
   has: [ordered]
-  acts: tokens
+  enters: q_m=W_q(x+P_m)
   used: BERT, GPT-2
-  score: '(x+P_m)^{\top}(y+P_n)'
-  learns: one row per position
-  past: no row at all
-  note: Nothing ties one row to the next.
 - id: t5
   name: T5 bias
-  year: 2019
   ink: kept
   has: [ordered, relative, unbounded, isometric]
-  acts: scores
+  enters: b_{\Delta}=b_{h,\,\beta(\Delta)}
   used: T5
-  score: 'x^{\top}y+b_{h,\,\beta(\Delta)}'
-  learns: 32 per head
-  past: levels off
-  note: Far distances share a number.
 - id: mixed
   name: Learnt RoPE
-  year: 2024
   ink: kept
   has: [ordered, relative, unbounded, isometric]
-  acts: $q,k$
+  enters: 'q_m=R_m\,W_qx,\ \omega_i\text{ learnt}'
   used: RoPE-ViT
-  score: 'x^{\top}R_{\Delta}\,y'
-  learns: the frequencies
-  past: new angles
-  note: On an image, frequencies for each axis.
 - id: none
   name: No encoding
-  year: 2023
   ink: none
   has: [relative, unbounded, isometric]
-  acts: –
   used: Jamba
-  score: 'x^{\top}y'
-  learns: nothing
-  past: no change
-  note: Deeper, a causal mask still tells position.

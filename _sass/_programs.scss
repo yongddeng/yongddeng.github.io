@@ -286,29 +286,31 @@ $exe-mute: #4d4852;
 	}
 }
 
-// ---- optimiser.exe: the map down the left, the loss and the sweep stacked on
-// the right, the row of rates, schedule and noise, then a card an optimiser ----
+// ---- optimiser.exe: two rows of toolbar, then the scene over a table of the
+// optimisers, with a page of the maths down the right ----
 .opt-win {
-	width: 780px;
+	width: 988px;
 
 	.post_content {
-		height: 600px;
+		height: min(589px, calc(100vh - 150px));
 	}
 }
 .opt {
-	.exe-body {
-		grid-template-columns: 3fr 2fr;
-		grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
-		grid-auto-flow: row;
+	--air: #e9e7e2; // round the ground in the scene, which optimiser.js draws with
 
-		> :first-child {
-			grid-row: 1 / 3;
-		}
+	.exe-body {
+		grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 380px;
+	}
+	.opt-page {
+		grid-area: 1 / 2 / 3 / 3;
+
+		.exe-sw { margin-right: 7px; }
+		.exe-symbols td:last-child { white-space: nowrap; }
 	}
 	.exe-lbl input[type="range"] {
 		width: 48px;
 	}
-	// the words' buttons narrower than the players', so that two rows hold
+	// the words' buttons narrower than the players', so that the rows hold
 	// them all
 	.lit-tool > .lit-btn {
 		padding: 0 4px;
@@ -319,80 +321,149 @@ $exe-mute: #4d4852;
 	}
 }
 
-// the map: a click on the contours starts the runs there, a drag turns the mesh
-.opt-map-pane {
+// the scene: a drag turns it, which on a touch screen is not a scroll, and a
+// press looks closer at a lane or starts the runs on the surface. Over it its
+// heading, the labels in it, the lines' names along its foot and the way back
+.opt-scene {
+	font: 11px/15px main.$serif; // the figures' face, as 301's and 306's
 	position: relative;
-}
-.opt-map {
-	cursor: crosshair;
+	background: var(--air);
 
-	// the mesh turns under a drag, which on a touch screen is not a scroll
-	&.turn {
+	canvas {
 		cursor: grab;
 		touch-action: none;
-	}
-}
-// the palettes, a chip each in the map's top corner
-.opt-palettes {
-	position: absolute;
-	top: 6px;
-	right: 6px;
-	display: flex;
-	gap: 3px;
-	padding: 3px;
-	background: main.$face;
-	border: 1px solid;
-	border-color: #ffffff #000000 #000000 #ffffff;
 
-	button {
-		width: 24px;
-		height: 12px;
-		padding: 0;
-		border: 1px solid;
-		border-color: main.$shade #ffffff #ffffff main.$shade;
-		cursor: pointer;
+		&:active { cursor: grabbing; }
 	}
-	.on {
-		outline: 1px solid #000000;
-		outline-offset: 1px;
+	&[data-wt="global"] canvas:not(:active) { cursor: crosshair; }
+	[hidden] { display: none; }
+	p {
+		position: absolute;
+		left: 10px;
+		margin: 0;
+		pointer-events: none;
 	}
 }
-// the rates, the schedule and the noise, on a row of their own over the cards they act on
-.opt .opt-hyper {
-	margin-top: 3px;
-	border-top: 1px solid #ffffff;
-	box-shadow: 0 -1px 0 main.$shade, 0 1px 0 #ffffff;
-}
-// a card an optimiser: its name, its readings, its η and knobs, and its map at the foot
-.opt .opt-cards {
-	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr));
-	gap: 1px 10px;
-}
-// The name, readings and knobs at 11px, the size of the toolbar and the panes'
-// labels
-.opt .opt-card {
+.opt-head {
+	top: 6px;
+	right: 10px;
 	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 0;
-	white-space: nowrap;
+	justify-content: space-between;
+	color: #5c564e;
+
+	b {
+		font-weight: bold;
+		font-size: 12px;
+		color: #1c1e21;
+	}
+	// the way back is at its right
+	.closer & { flex-direction: column; }
+}
+.opt-scene .opt-back {
+	position: absolute;
+	inset: 7px 7px auto auto;
+}
+.opt-scene:not(.closer) .opt-back { display: none; }
+.opt-tags {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+
+	span {
+		white-space: pre;
+	}
+	> span {
+		position: absolute;
+		top: 0;
+		left: 0;
+		padding: 0 3px;
+		background: rgba(245, 243, 239, 0.72);
+		font-size: 10.5px;
+		font-weight: bold;
+	}
+}
+.opt-key {
+	bottom: 7px;
+	display: flex;
+	gap: 16px;
+
+	b { font-weight: normal; }
+	i {
+		display: inline-block;
+		width: 14px;
+		height: 3px;
+		margin-right: 5px;
+		vertical-align: 3px;
+	}
+}
+.opt-none {
+	top: 45%;
+	right: 10px;
+	text-align: center;
+}
+// the page's two charts: the loss, and the sweep at its foot
+.opt-fig {
+	height: 124px;
+	margin: 10px -4px 8px;
+	cursor: crosshair;
+}
+.opt-rates {
+	height: 170px;
+	margin-bottom: 0;
+}
+// the table: a row an optimiser, its name, its readings, and its η and knobs,
+// at 11px, the size of the toolbar and the scene's labels
+.opt .opt-table {
+	display: block;
+	padding: 2px 5px 3px;
+	background: #f1efeb;
+	@include main.bevel(false);
+	cursor: default;
+
+	&::after {
+		content: "";
+		display: block;
+		border-top: 1px solid #25282c;
+	}
+}
+.opt :is(.opt-row, .opt-cols) {
+	display: grid;
+	grid-template-columns: 86px 52px 50px repeat(4, minmax(0, 1fr));
+	gap: 7px;
+	align-items: center;
+	padding: 0 4px;
+	border: 1px solid transparent;
+	border-width: 0 1px;
 	font-size: 11px;
-	line-height: 13px;
+	line-height: 17px;
+	white-space: nowrap;
+
+	dd,
+	dd span {
+		font: 11px/17px main.$ui;
+		color: #000000;
+	}
+	[data-out] { text-align: right; }
+	dd[data-out="gap"] { font-weight: 700; }
+}
+.opt .opt-row {
+	cursor: pointer;
 
 	&.off {
 		opacity: 0.45;
 	}
-	dt {
-		display: flex;
-		justify-content: space-between;
-		align-items: center;
+	// the one whose step is on the page
+	&.chosen {
+		background: #dfdbd2;
+		border-color: #a39d92;
 	}
-	dd,
-	dd span {
-		font-size: 11px;
-		line-height: 13px;
-	}
+}
+// its rules, as the page's tables have them
+.opt .opt-cols {
+	border-width: 1px;
+	border-top-color: #25282c;
+	border-bottom-color: #a39d92;
 }
 // the name shows or hides its runs, by a checkbox as Windows 98 drew one
 .opt-name {
@@ -417,47 +488,18 @@ $exe-mute: #4d4852;
 		@include main.bevel(false);
 		box-shadow: inset 1px 1px 0 #404040;
 	}
-	.opt-card.off &::before {
+	.opt-row.off &::before {
 		content: "";
-	}
-}
-// which of its knobs its map spans down
-.opt-axis {
-	height: 14px;
-	padding: 0 4px;
-	font: 11px main.$ui;
-	color: main.$navy;
-	background: main.$face;
-	border: 1px solid;
-	border-color: #ffffff #000000 #000000 #ffffff;
-	cursor: pointer;
-
-	&:active {
-		@include main.pressed;
-	}
-}
-// a² − b² on ab = 1 and the steps a GradScaler skipped, a line kept for them
-// when neither shows so the cards keep their height
-.opt .opt-more {
-	min-height: 13px;
-
-	&.off {
-		visibility: hidden;
 	}
 }
 .opt .opt-knob {
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	height: 15px;
+	gap: 3px;
+	height: 17px;
 
-	> span:first-child {
-		width: 16px;
-	}
-	// the knob the map spans
-	> .opt-mapped {
-		color: main.$navy;
-		font-weight: bold;
+	> span:first-child:not(.opt-track) {
+		width: 14px;
 	}
 	input[type="range"] {
 		position: relative;
@@ -477,11 +519,8 @@ $exe-mute: #4d4852;
 		}
 	}
 	output {
-		min-width: 40px;
+		min-width: 30px;
 		font-size: 11px;
-	}
-	output span {
-		font-size: 10px;
 	}
 }
 // a trackbar with a tick under it for each value, as Windows 98 drew them,
@@ -511,23 +550,6 @@ $exe-mute: #4d4852;
 	.torch {
 		height: 5px;
 	}
-}
-.opt .opt-heat-cell {
-	margin-top: auto;
-	padding-top: 2px;
-}
-.opt-heat {
-	display: block;
-	width: 100%;
-	height: 50px;
-	cursor: pointer;
-}
-.opt .opt-caption {
-	padding: 0 6px;
-	margin-top: 2px;
-	line-height: 1.3;
-	color: $exe-mute;
-	font-size: 11px;
 }
 
 // ---- scheduler.exe: one run seen from the users' side and from the KV cache.
@@ -1320,8 +1342,9 @@ $exe-mute: #4d4852;
 	margin-top: 3px;
 }
 
-// ---- a page of maths beside the panes, init.exe's and positional.exe's: the
-// toy's (_toy.scss), with its equations numbered at the right and its tables ruled ----
+// ---- a page of maths beside the panes, init.exe's, optimiser.exe's and
+// positional.exe's: the toy's (_toy.scss), with its equations numbered at the
+// right and its tables ruled ----
 .exe .exe-page {
 	overflow: hidden auto;
 	padding: 7px 16px 18px;
@@ -1358,6 +1381,20 @@ $exe-mute: #4d4852;
 		th { padding-inline: 0; }
 		td:first-child { width: 58px; }
 		td:last-child { text-align: right; }
+	}
+	// a part in detail, folded as the toy's prerequisites are, but as wide as the page and ruled as its tables
+	.toy-pre {
+		padding: 0;
+		border-top: 1.4px solid #111111;
+
+		&:last-of-type { border-bottom: 1.4px solid #111111; }
+		&[open] { padding-bottom: 7px; }
+		&[open] > summary { border-bottom: 0.8px solid #111111; }
+		> summary { padding: 4px 0; cursor: pointer; }
+		h4 { margin: 0; }
+		> :not(summary) { margin-left: 0; }
+		> h4 { margin-top: 10px; }
+		> p:first-of-type { margin-top: 5px; }
 	}
 	// the properties, one to a line, their names and conditions in columns
 	.exe-items {
@@ -2634,296 +2671,141 @@ $trn-scale: 0.95;
 	}
 }
 
-// ---- positional.exe: seven cards of methods, or a view of the two tokens over a
-// row of their pairs, down the left; a page of the maths down the right, in the
-// toy's face (_toy.scss) ----
+// ---- positional.exe: seven shapes in 3D, or a sheet of figures in their place,
+// down the left; a page of the maths down the right, in the toy's face (_toy.scss) ----
 .pos-win {
-	width: 852px;
+	width: 988px;
 
 	.post_content {
-		height: 560px;
+		height: min(589px, calc(100vh - 150px));
 	}
 }
 .pos {
-	.lit-tool input[type="range"] {
-		width: 38px;
-	}
-	// as wide as “position 250 of 250”
+	--air: #e9e7e2; // round the shapes, as round 303's ground
+
+	// as wide as “position 26 of 26”
 	.exe-at {
-		min-width: 19ch;
+		min-width: 17ch;
 	}
 	// the page of maths as wide as 307's
 	.exe-body {
-		grid-template-columns: minmax(0, 1fr) 403px;
-		grid-template-rows: minmax(0, 1fr);
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 403px;
 	}
-	&:not(.in-room, .opening) .pos-left,
-	&.in-room:not(.opening) .pos-methods,
-	&:not(.opening) .pos-over,
+	:is(.pos-open, .pos-sheet) {
+		position: relative;
+		grid-area: 1 / 1;
+	}
+	// one or the other, and both on the way from one to the other
+	&:not([data-view="shapes"], .diving) .pos-open,
+	&[data-view="shapes"] .pos-sheet,
 	[hidden] {
 		display: none;
 	}
-	// a card opening: the room over the cards, and the card's map over both, each as
-	// strong as the script says
-	&.opening {
-		.exe-body { pointer-events: none; }
-		:is(.pos-methods, .pos-left, .pos-over) { position: relative; grid-area: 1 / 1; }
-		.pos-methods > * { opacity: var(--cards); }
-		.pos-left { opacity: var(--room); }
-		.pos-text, .pos-graphs, .pos-doors { opacity: var(--graphs); }
-		.opens canvas { visibility: hidden; }
+	&[data-view="scores"] .pos-sheet {
+		cursor: pointer;
 	}
-	.katex {
-		font-size: 1em;
-	}
-}
-.pos-over {
-	width: 100%;
-	height: 100%;
 }
 // a method whose score sees only the distance, one whose score does not, and
 // one with no position at all; the script's INK
 .pos-kept { color: #23518f; }
-.pos-broken { color: #b03a2e; }
+.pos-broken { color: #b83227; }
 .pos-none { color: $exe-mute; }
 
-// the view, under it the text, and then the numbers and the clock of each pair
-.pos-left {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-	min-height: 0;
+// the shapes: a drag turns them, which on a touch screen is not a scroll, and a
+// press goes into one. Over them their heading and names, how to read one, and
+// what the inks are along the foot, which wait while one is faced
+.pos-open {
+	background: var(--air);
+	font: 11px/15px main.$serif;
+	color: #5c564e;
 
-	> :first-child {
-		position: relative;
-		flex: 1;
-		min-height: 0;
+	canvas {
+		cursor: pointer;
+		touch-action: none;
+
+		&:active { cursor: grabbing; }
+	}
+	b {
+		font-weight: bold;
+	}
+	p {
+		position: absolute;
+		left: 10px;
+		pointer-events: none;
+	}
+	&.faced :is(.pos-tags, .pos-how, .pos-key),
+	.diving & .pos-head {
+		visibility: hidden;
 	}
 }
-.pos-text {
-	flex: none;
-	height: 57px;
-}
-// the room's buttons at the right of its foot, and the way back over them
-.pos-doors {
-	position: absolute;
-	inset: 7px;
+.pos-head {
+	top: 6px;
 	display: flex;
-	align-items: end;
-	justify-content: end;
-	gap: 4px;
+	gap: 9px;
+
+	b { font-size: 12px; color: #1c1e21; }
+}
+.pos-tags {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
 	pointer-events: none;
 
-	> * { pointer-events: auto; }
-}
-.pos-home {
-	position: absolute;
-	inset: 0 0 auto auto;
-}
-.pos-main {
-	cursor: grab;
-	touch-action: none;
-}
-.pos-graphs {
-	flex: none;
-	display: grid;
-	grid-template: minmax(0, 1fr) / repeat(4, minmax(0, 1fr));
-	height: 166px;
-
-	button {
-		min-width: 0;
-		padding: 0;
-		border: 0;
-		background: none;
-		cursor: pointer;
-
-		&.on { background: #e8edf5; }
-		& + & { border-left: 1px solid #ebe8e2; }
-	}
-}
-
-// the cards, three to a row whichever way they are sorted. A card is at its
-// column and row, --c and --r, and so are the names round them, which can take
-// more than one, --w; --x leaves room for the names down the side
-$pos-gap: 14px;
-$pos-col: "(100% - var(--x) - #{2 * $pos-gap}) / 3";
-$pos-row: "(100% - #{18px + 2 * $pos-gap}) / 3";
-.pos-methods {
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	gap: 5px;
-	padding: 5px 9px 9px 7px;
-	font: 11.5px/1.35 main.$serif;
-
-	b { font-weight: bold; }
-}
-.pos-sort {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	font: 11px main.$ui;
-
-}
-.pos-table {
-	--x: 0px;
-	position: relative;
-	flex: 1;
-	min-height: 0;
-
-	&[data-sort="kind"] { --x: 21px; }
-}
-.pos-names {
-	position: absolute;
-	inset: 0;
-	opacity: 0;
-	transition: opacity 0.3s;
-
-	@each $sort in kind, year {
-		[data-sort="#{$sort}"] > &[data-names="#{$sort}"] {
-			opacity: 1;
-			transition: opacity 0.4s 0.35s;
-		}
-	}
-	> * { position: absolute; }
-	> :is(b, p) {
-		left: calc(var(--x) + var(--c, 0) * (#{$pos-col} + #{$pos-gap}));
-		width: calc(var(--w, 1) * (#{$pos-col} + #{$pos-gap}) - #{$pos-gap});
-	}
-	> :is(span, p) {
-		top: calc(18px + var(--r, 0) * (#{$pos-row} + #{$pos-gap}));
-		height: calc(#{$pos-row});
-	}
-	> b {
+	> * {
+		position: absolute;
 		top: 0;
-		font-size: 12px;
-		text-align: center;
-	}
-	> span {
 		left: 0;
-		width: 16px;
-		writing-mode: vertical-rl;
-		transform: rotate(180deg);
-		text-align: center;
-		line-height: 16px;
 		white-space: nowrap;
-
-		b { font-size: 12px; }
-		i { margin-inline-start: 6px; color: #6d6771; }
 	}
-	> p {
-		display: flex;
-		flex-direction: column;
-		justify-content: center;
-		box-sizing: border-box;
-		padding: 0 7px;
-		line-height: 1.45;
-		color: $exe-mute;
+	> b { font-size: 12px; }
+}
+.pos .pos-how {
+	left: auto;
+	right: 22px;
+	bottom: 52px;
+	width: 318px;
+	line-height: 16px;
+	color: $exe-mute;
 
-		> b { font-size: 12px; color: #000000; }
+	b { display: block; margin-bottom: 2px; color: #1c1e21; }
+}
+.pos-key {
+	bottom: 7px;
+	display: flex;
+	gap: 14px;
+
+	b { font-weight: normal; color: #1c1e21; }
+	span::before {
+		content: "";
+		display: inline-block;
+		width: 14px;
+		height: 5px;
+		margin-right: 5px;
+		background: currentColor;
+		vertical-align: 1px;
 	}
 }
-.pos-card {
+.pos-lost {
+	top: 45%;
+	right: 10px;
+	text-align: center;
+}
+// a shape's map on its way to its place on the sheet, which the script scales it to
+.pos .pos-flown {
 	position: absolute;
-	left: var(--x);
-	top: 18px;
-	width: calc(#{$pos-col});
-	height: calc(#{$pos-row});
-	transform: translate(calc(var(--c) * (100% + #{$pos-gap})), calc(var(--r) * (100% + #{$pos-gap})));
-	transition: transform 0.7s ease-in-out;
-	perspective: 900px;
-	container-type: size;
-	cursor: pointer;
-}
-.pos-front, .pos-back {
-	position: absolute;
-	inset: 0;
-	box-sizing: border-box;
-	padding: 5px 7px;
-	background: #ffffff;
-	border: 1px solid;
-	border-color: #dfdfdf main.$shade main.$shade #dfdfdf;
-	box-shadow: 1px 1px 0 #c9c4cc;
-	backface-visibility: hidden;
-	transition: transform 0.55s ease-in-out;
-}
-.pos-front {
-	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
-	gap: 3px;
-	font: inherit;
-	color: #000000;
-	text-align: left;
-	cursor: pointer;
-
-	> b { font-size: 11.5px; white-space: nowrap; }
-	> i {
-		position: absolute;
-		right: 7px;
-		top: 6px;
-		font-size: 10.5px;
-		color: #6d6771;
-	}
-	// a card that opens in 3D, marked over a corner of its map
-	> small {
-		position: absolute;
-		left: 9px;
-		bottom: 7px;
-		z-index: 1;
-		padding: 1px 5px;
-		background: main.$face;
-		border: 1px solid;
-		border-color: #ffffff #000000 #000000 #ffffff;
-		font: bold 11px main.$ui;
-	}
-	// the largest square under the name
-	canvas {
-		place-self: end center;
-		width: min(100cqw - 16px, 100cqh - 33px);
-		height: auto;
-		aspect-ratio: 1;
-		outline: 1px solid #c9c4cc;
-	}
-	.over > & { transform: rotateY(-180deg); }
-}
-.pos-back {
-	background: #fbfaf6;
-	transform: rotateY(180deg);
-
-	> b { font-size: 13px; }
-	dl {
-		display: grid;
-		grid-template-columns: 44px minmax(0, 1fr);
-		margin: 5px 0;
-	}
-	dt { color: #6d6771; }
-	.over > & { transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-	.pos-names, .pos-card, .pos-front, .pos-back {
-		transition: none;
-	}
+	top: 0;
+	left: 0;
+	width: 100px;
+	height: 100px;
+	transform-origin: 0 0;
+	pointer-events: none;
+	image-rendering: pixelated;
 }
 
 // its page of the maths
 .pos .pos-page {
 	canvas { margin: 3px 0 5px; }
 	.pos-map { height: 140px; }
-	// a method in detail, folded as the toy's prerequisites are, but as wide as the page and ruled as its tables
-	.toy-pre {
-		padding: 0;
-		border-top: 1.4px solid #111111;
-
-		&:last-of-type { border-bottom: 1.4px solid #111111; }
-		&[open] { padding-bottom: 7px; }
-		&[open] > summary { border-bottom: 0.8px solid #111111; }
-		> summary { padding: 4px 0; cursor: pointer; }
-		h4 { margin: 0; }
-		> :not(summary) { margin-left: 0; }
-		> h4 { margin-top: 10px; }
-		> p:first-of-type { margin-top: 5px; }
-	}
 	// a name that opens its fold
 	[data-opens] {
 		padding: 0;
@@ -2995,11 +2877,18 @@ $pos-row: "(100% - #{18px + 2 * $pos-gap}) / 3";
 			overflow-x: auto;
 		}
 	}
-	.opt .opt-cards {
-		grid-template-columns: repeat(2, minmax(0, 1fr));
+	// the readings beside the name, and the sliders under them
+	.opt .opt-row {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
 	}
-	.pos-methods {
+	.opt .opt-cols { display: none; }
+	.pos :is(.pos-open, .pos-sheet) {
+		aspect-ratio: auto;
 		height: 440px;
+	}
+	.opt .opt-page {
+		grid-area: auto;
+		aspect-ratio: auto;
 	}
 	.pos .pos-page {
 		aspect-ratio: auto;
