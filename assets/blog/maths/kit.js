@@ -6,8 +6,8 @@
 // most often ending in an exact reading
 const FIGS = {};
 const DPR = Math.min(2, window.devicePixelRatio || 1);
-const COL = { ink: '#000080', tail: '#c25b00', bad: '#a40000', mute: '#4d4852', grid: '#e3e0e5', frame: '#808080', paper: '#ffffff', pale: '#e8e8f4', black: '#000000' };
-const FONT = '11px "Helvetica Neue", Arial, sans-serif';
+const COL = { ink: '#000080', tail: '#c25b00', bad: '#a40000', mute: '#6b6570', grid: '#e3dfe6', frame: '#bdb6c0', paper: '#ffffff', pale: '#e8e8f4', black: '#000000' };
+const FONT = '11.5px Georgia, "Times New Roman", serif';
 const SERIF = '13px Georgia, "Times New Roman", serif';
 
 // ---- the page: a canvas, a row of controls ----

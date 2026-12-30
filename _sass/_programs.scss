@@ -1,7 +1,7 @@
 // The programs (_programs), in their dates' order: lil.exe, on (D:), and
 // cs300's init.exe, backward.exe, optimiser.exe, scheduler.exe, device.exe and
-// positional.exe, each in a window of its own (assets/js/lil.js, init.js,
-// backward.js, optimiser.js, scheduler.js, device.js, positional.js). A toolbar,
+// toy-pe.exe, each in a window of its own (assets/js/lil.js, init.js,
+// backward.js, optimiser.js, scheduler.js, device.js, toy-pe.js). A toolbar,
 // the panes their canvases fill, a row of readings and a note on what is drawn;
 // the link to the note each draws for moves into the status bar
 // (assets/js/exe.js). Toolbar, buttons and panes reuse the WinHelp chrome from
@@ -644,10 +644,9 @@ $exe-mute: #4d4852;
 	margin-top: calc(var(--gap) - 3px);
 	overflow: hidden;
 }
-// the rows at their least, and the server's name and its step's line over
-// them
+// the rows at their least, and the server's line over them
 .sv.view-users .sv-body {
-	min-height: calc(var(--rows) * var(--row) + (var(--rows) - 1) * var(--row-gap) + 33px);
+	min-height: calc(var(--rows) * var(--row) + (var(--rows) - 1) * var(--row-gap) + 22px);
 }
 // Memory: the chats over the full width, the map a wide strip under them
 .sv.view-memory .sv-body {
@@ -657,7 +656,7 @@ $exe-mute: #4d4852;
 	overflow: hidden;
 }
 .sv.view-users :is(.sv-cache, .sv-time),
-.sv.view-memory .sv-box {
+.sv.view-memory .sv-strip {
 	display: none;
 }
 // why the head of the queue waits: over the chats only when they stand for
@@ -690,14 +689,16 @@ $exe-mute: #4d4852;
 	display: none;
 }
 .sv-head {
+	flex: none;
 	display: flex;
-	align-items: baseline;
+	align-items: center;
 	gap: 8px;
+	height: 22px;
 	padding: 0 2px;
 	white-space: nowrap;
 	overflow: hidden;
 }
-// a server's name gives way to its counts when two share the width
+// a server's name gives way to its counts and its step when two share the width
 .sv-head b {
 	min-width: 0;
 	overflow: hidden;
@@ -707,8 +708,16 @@ $exe-mute: #4d4852;
 	flex: none;
 	color: var(--mute);
 }
-// what the step under way did, and, when the answers stall, why
-.sv .sv-event, .sv .sv-why-line {
+// the step under way in a word or two, at the end of the line
+.sv-head .sv-event {
+	margin-left: auto;
+	font-weight: bold;
+	color: #000000;
+
+	&.stall { color: var(--purple); }
+	&.batch { color: var(--navy); }
+}
+.sv .sv-why-line {
 	height: 15px;
 	padding: 0 2px 2px;
 	color: var(--mute);
@@ -716,15 +725,9 @@ $exe-mute: #4d4852;
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-.sv .sv-event b, .sv .sv-why-line b {
+.sv .sv-why-line b {
 	font-weight: bold;
 	color: #000000;
-}
-.sv .sv-event.stall b {
-	color: var(--purple);
-}
-.sv .sv-event.batch b {
-	color: var(--navy);
 }
 .sv-wall {
 	flex: 1;
@@ -749,7 +752,7 @@ $exe-mute: #4d4852;
 	flex-direction: column;
 	background: #ffffff;
 	border: 1px solid main.$shade;
-	font: 9.5px/1.25 var(--ui);
+	font: 10.5px/1.35 var(--ui);
 	overflow: hidden;
 	cursor: pointer;
 }
@@ -772,9 +775,9 @@ $exe-mute: #4d4852;
 	display: flex;
 	justify-content: space-between;
 	gap: 4px;
-	height: 13px;
+	height: 15px;
 	padding: 0 3px;
-	line-height: 13px;
+	line-height: 15px;
 	background: var(--bar);
 	color: var(--bar-ink);
 	white-space: nowrap;
@@ -790,33 +793,15 @@ $exe-mute: #4d4852;
 .sv-ask {
 	flex: none;
 	align-self: flex-end;
-	max-width: calc(100% - 14px);
+	max-width: calc(100% - 8px);
 	margin: 2px 3px 0 0;
 	padding: 0 4px;
 	background: #e6e3e6;
 	border-radius: 6px 6px 0 6px;
-	color: var(--mute);
-	font-size: 9px;
+	color: #000000;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-}
-// the message over its tokens, each a line cut to the bubble
-.sv-ask span, .sv-ask small {
-	display: block;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-.sv-ask span {
-	color: #000000;
-}
-.sv-ask small {
-	font-size: 8.5px;
-}
-// the system prompt's tokens, a darker gold for its small type on grey
-.sv-ask b {
-	color: #7a5800;
-	font-weight: normal;
 }
 .sv-ans {
 	flex: 1;
@@ -1191,36 +1176,14 @@ $exe-mute: #4d4852;
 }
 
 // ---- the strip: the steps, the cache, the latencies ----
-// The server's boxes in a group box of Windows 98's, etched: a grey line with
-// a white one inside, its title on the window's face breaking the top. Its
-// title stands 7px over its edge, so the gap is measured to the title. Two
-// boxes a row, so that with two servers compared each server's half is as
-// wide as a box of four a row would be. In a window too small for it and the
-// chats' rows it is shorter, down to what its plots stay legible at, and a
-// window smaller still cuts it off
-.sv-box {
-	flex: 0 1 auto;
-	min-height: 156px;
-	position: relative;
-	display: flex;
-	flex-direction: column;
-	margin-top: calc(var(--gap) - 3px + 7px);
-	padding: 9px var(--gap) var(--gap);
-	border: 1px solid main.$shade;
-	box-shadow: inset 1px 1px 0 #ffffff, 1px 1px 0 #ffffff;
-}
-.sv .sv-box-title {
-	position: absolute;
-	top: -8px;
-	left: 8px;
-	margin: 0;
-	padding: 0 4px;
-	background: main.$face;
-	font: bold 11px/15px var(--ui);
-}
+// Two boxes a row, so that with two servers compared each server's half is as
+// wide as a box of four a row would be. In a window too small for them and the
+// chats' rows they are shorter, down to what their plots stay legible at, and
+// a window smaller still cuts them off
 .sv-strip {
-	flex: 0 1 216px;
-	min-height: 0;
+	flex: 0 1 244px;
+	min-height: 156px;
+	margin-top: calc(var(--gap) - 3px);
 	display: grid;
 	grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
 	gap: var(--gap);
@@ -1234,17 +1197,21 @@ $exe-mute: #4d4852;
 }
 .sv-pane header {
 	flex: none;
-	padding: 2px 5px 0;
-	font-weight: bold;
+	padding: 6px 10px 4px;
+	font: bold 12px/15px main.$serif;
 	white-space: nowrap;
 	overflow: hidden;
 	cursor: help;
 }
+// the steps' key, the kinds in scheduler.js's colours, the padding's deeper to be read
 .sv-pane header i {
-	margin-left: 4px;
-	font-weight: normal;
-	font-style: normal;
-	color: var(--mute);
+	margin-left: 9px;
+	font: 11px/15px main.$serif;
+
+	&[data-kind="decode"] { color: var(--navy); }
+	&[data-kind="prefill"] { color: var(--purple); }
+	&[data-kind="recompute"] { color: #b00000; }
+	&[data-kind="pad"] { color: #8f8a96; }
 }
 .sv-pane canvas {
 	flex: 1;
@@ -1276,9 +1243,10 @@ $exe-mute: #4d4852;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 1px 12px;
-	padding: 2px 8px;
-	border-top: 1px solid #e6e2e6;
+	padding: 3px 12px;
+	border-top: 1px solid #e3dfe6;
 	color: var(--mute);
+	font: 11px/15px main.$serif;
 
 	> span {
 		display: inline-flex;
@@ -1294,7 +1262,7 @@ $exe-mute: #4d4852;
 	}
 	b {
 		color: #000000;
-		font: 11px var(--mono);
+		font-weight: bold;
 	}
 }
 // as tall as the map, as measure() sets it, so that a map cut off cuts it off
@@ -1310,7 +1278,7 @@ $exe-mute: #4d4852;
 // ---- the river, at the foot ----
 .sv-time {
 	flex: none;
-	height: 76px;
+	height: 88px;
 	margin-top: calc(var(--gap) - 3px);
 	background: #ffffff;
 	overflow: hidden;
@@ -1343,7 +1311,7 @@ $exe-mute: #4d4852;
 }
 
 // ---- a page of maths beside the panes, init.exe's, optimiser.exe's and
-// positional.exe's: the toy's (_toy.scss), with its equations numbered at the
+// toy-pe.exe's: the toy's (_toy.scss), with its equations numbered at the
 // right and its tables ruled ----
 .exe .exe-page {
 	overflow: hidden auto;
@@ -1425,13 +1393,13 @@ $exe-mute: #4d4852;
 	width: 835px;
 
 	.post_content {
-		height: 540px;
+		height: min(589px, calc(100vh - 150px));
 	}
 }
 .ini {
 	.exe-body {
 		grid-template-columns: minmax(0, 1fr) 360px;
-		grid-template-rows: minmax(0, 0.84fr) minmax(0, 1.16fr);
+		grid-template-rows: minmax(0, 0.86fr) minmax(0, 1.14fr);
 		grid-auto-flow: row;
 
 		> :first-child {
@@ -1459,8 +1427,7 @@ $exe-mute: #4d4852;
 	.exe-lbl input[type="range"] {
 		width: 56px;
 	}
-	// the words' buttons narrower than the players', so that two rows hold
-	// them all, as optimiser.exe's
+	// the words' buttons narrower than the players', as optimiser.exe's
 	.lit-tool > .lit-btn {
 		padding: 0 4px;
 	}
@@ -2671,7 +2638,7 @@ $trn-scale: 0.95;
 	}
 }
 
-// ---- positional.exe: seven shapes in 3D, or a sheet of figures in their place,
+// ---- toy-pe.exe: seven shapes in 3D, or a sheet of figures in their place,
 // down the left; a page of the maths down the right, in the toy's face (_toy.scss) ----
 .pos-win {
 	width: 988px;
@@ -2681,11 +2648,17 @@ $trn-scale: 0.95;
 	}
 }
 .pos {
-	--air: #e9e7e2; // round the shapes, as round 303's ground
+	--air: #fbfafb; // round the shapes, as the page beside them
 
 	// as wide as “position 26 of 26”
 	.exe-at {
 		min-width: 17ch;
+	}
+	// Δ, which the shapes alone have; its parts sit in the toolbar's own row
+	.pos-apart {
+		display: contents;
+
+		input { width: 80px; }
 	}
 	// the page of maths as wide as 307's
 	.exe-body {
@@ -2733,7 +2706,7 @@ $trn-scale: 0.95;
 		left: 10px;
 		pointer-events: none;
 	}
-	&.faced :is(.pos-tags, .pos-how, .pos-key),
+	&.faced :is(.pos-text, .pos-tags, .pos-how, .pos-key),
 	.diving & .pos-head {
 		visibility: hidden;
 	}
@@ -2745,11 +2718,13 @@ $trn-scale: 0.95;
 
 	b { font-size: 12px; color: #1c1e21; }
 }
-.pos-tags {
+:is(.pos-text, .pos-tags) {
 	position: absolute;
 	inset: 0;
-	overflow: hidden;
 	pointer-events: none;
+}
+.pos-tags {
+	overflow: hidden;
 
 	> * {
 		position: absolute;
@@ -2763,7 +2738,7 @@ $trn-scale: 0.95;
 	left: auto;
 	right: 22px;
 	bottom: 52px;
-	width: 318px;
+	width: 302px;
 	line-height: 16px;
 	color: $exe-mute;
 

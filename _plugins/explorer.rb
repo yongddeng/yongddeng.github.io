@@ -62,22 +62,21 @@ module Explorer
     doc.date.strftime("%F")
   end
 
-  # The programs open on controls rather than prose, so say what they hold
+  # The programs open on controls rather than prose, so say in a sentence what they hold
   def about(site, post)
     case post.data["title"][0, 3]
     when "307"
       toy = site.data["toy"]
-      ["#{toy["steps"].size} steps through one decoder layer",
-        toy["components"].map { |c| c["name"] }.drop(1).join(" · ")]
+      "One decoder layer worked through in #{toy["steps"].size} steps, from the embedding to the LM head."
     when "308"
       d = site.data["decoder_block"]
-      ["#{d["models"].size} decoder models, part by part", "#{d["parts"].size} parts, and a diff between any two"]
+      "#{d["models"].size} decoder models compared in #{d["parts"].size} parts, with a diff between any two."
     when "309"
       d = site.data["ml_literature"]
-      ["#{d["papers"].size} papers on #{d["shelves"].size} shelves", "from #{d["venues"].size} venues, with a timeline of lineage"]
+      "#{d["papers"].size} papers from #{d["venues"].size} venues, laid out by year and by what each builds on."
     when "699"
       rows = post.data["rows"]
-      ["#{rows.sum { |r| (r["videos"] || []).size }} clips for #{rows.first["n"]} to #{rows.last["n"]}", "one row a topic, in the series’ order"]
+      "#{rows.sum { |r| (r["videos"] || []).size }} clips for #{rows.first["n"]} to #{rows.last["n"]}, a row a topic in the order of the series."
     end
   end
 end

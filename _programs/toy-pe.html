@@ -1,15 +1,15 @@
 ---
-title: "306. positional.exe"
+title: "306. toy-pe.exe"
 date: 2023-01-06
 tags: cs300
 note: "307"
 icon: executable-gear.png
 winclass: exe-win pos-win
 use_math: true
-description: Positional encoding, how a Transformer is told where a token stands. Seven methods, sinusoidal, ALiBi, RoPE, a learnt table, T5's bias, learnt RoPE and none, a shape each in 3D, as high as the score of the same two words at every pair of positions, blue where only the distance counts and red where it does not. A shape opens into the scores of six words and one of them over the whole text, and Embedding has the words in every pair of entries, slid by the sinusoid and turned by RoPE, beside a page of the maths with its proofs.
+description: Positional encoding is how a Transformer is told where a token stands, in seven methods, compared by the score of the same two words at every position.
 ---
 
-<div class="exe pos" data-view="shapes" tabindex="0" role="region" aria-label="positional.exe: Space moves the words along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, Escape goes back to the shapes, and ? lights the parts with a What's This? card">
+<div class="exe pos" data-view="shapes" tabindex="0" role="region" aria-label="toy-pe.exe: Space moves the words along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, Escape goes back to the shapes, and ? lights the parts with a What's This? card">
 <div class="lit-tool">
 <button type="button" class="lit-btn exe-run" data-act="run" title="Move the words along the text, the distance between them kept (Space); again to pause">&#9654; Run</button>
 <span class="exe-buttons">
@@ -23,6 +23,7 @@ description: Positional encoding, how a Transformer is told where a token stands
 <span class="lit-sep"></span>
 <label class="exe-lbl" title="The base of the frequencies: the larger, the slower the later pairs turn">base <select data-in="base"><option value="100">100</option><option value="10000" selected>10,000</option><option value="1000000">1,000,000</option></select></label>
 <label class="exe-lbl" title="How many positions the text has">length <select data-in="length"><option>16</option><option selected>32</option></select></label>
+<span class="pos-apart"><span class="lit-sep"></span><label class="exe-lbl" title="How far apart the ball keeps the two tokens, n − m, −8 to 8"><i>Δ</i> <input type="range" min="-8" max="8" value="5" data-in="apart"></label><output data-out="apart"></output></span>
 <span class="exe-views" role="group" aria-label="View">
 <button type="button" class="lit-btn" data-view="shapes" title="A shape a method, as high as its score of two words at every pair of positions">Shapes</button>
 <button type="button" class="lit-btn" data-view="scores" title="Six words, their scores, and one of those over the whole text">Scores</button>
@@ -32,7 +33,8 @@ description: Positional encoding, how a Transformer is told where a token stands
 <div class="exe-body">
 <div class="lit-pane pos-open faced" data-wt="shapes">
 <canvas class="pos-gl" aria-label="The seven methods as shapes in 3D, each as high as its score of two words at every pair of positions, with a ball that keeps the two as far apart as they are"></canvas>
-<div class="pos-tags">{% for m in site.data.positional %}<b class="pos-{{ m.ink }}" data-method="{{ m.id }}">{{ m.name }}</b>{% endfor %}<span>added to tokens</span><span>added to scores</span><span>rotates <i>q</i> and <i>k</i></span></div>
+<canvas class="pos-text" aria-label="The text, a cell a position, and the two tokens in it"></canvas>
+<div class="pos-tags">{% for m in site.data.toy_pe %}<b class="pos-{{ m.ink }}" data-method="{{ m.id }}">{{ m.name }}</b>{% endfor %}<span>added to tokens</span><span>added to scores</span><span>rotates <i>q</i> and <i>k</i></span></div>
 <p class="pos-head"><b></b><span>at every <i>m</i>, down, and every <i>n</i>, across</span></p>
 <p class="pos-how"><b>How to read a shape</b>It is as high as the score. The ball keeps the two tokens <i>Δ</i> apart as Run moves them along. Where only the distance matters it rolls level. Press a shape for its numbers.</p>
 <p class="pos-key"><span class="pos-kept"><b>the same at every <i>m</i></b></span><span class="pos-broken"><b>not the same</b></span><span class="pos-none"><b>no position at all</b></span></p>
@@ -65,11 +67,11 @@ description: Positional encoding, how a Transformer is told where a token stands
 <div class="exe-items"><span>(i)</span><span>ordered</span><span>$s(m,n)$ is not constant in $m,n$</span><span>(ii)</span><span>relative</span><span>$s(m+r,\,n+r)=s(m,n)$</span><span>(iii)</span><span>unbounded</span><span>$s(m,n)$ is defined</span><span>(iv)</span><span>isometric</span><span>$\lVert q_m\rVert=\lVert q\rVert,\ \lVert k_n\rVert=\lVert k\rVert$</span></div>
 <h4>Methods</h4>
 <table class="pos-kin"><tr><th>encoding</th><th>position enters by</th><th>used in</th></tr>
-{% for m in site.data.positional %}<tr><td class="pos-{{ m.ink }}">{% if m.fold %}<button type="button" data-opens="{{ m.fold }}" title="Open its proof, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>{% if m.enters %}${{ m.enters }}${% else %}–{% endif %}</td><td>{{ m.used }}</td></tr>
+{% for m in site.data.toy_pe %}<tr><td class="pos-{{ m.ink }}">{% if m.fold %}<button type="button" data-opens="{{ m.fold }}" title="Open its proof, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>{% if m.enters %}${{ m.enters }}${% else %}–{% endif %}</td><td>{{ m.used }}</td></tr>
 {% endfor %}</table>
 <p>$k_n$ is as $q_m$. Where not given, $q_m=q$ and $b=0$. $P$ is a learnt table, $s_h$ a slope for head $h$, and $\beta$ the bucket of a distance.</p>
 <table class="pos-kin pos-spread"><tr><th>encoding</th><th>(i)</th><th>(ii)</th><th>(iii)</th><th>(iv)</th><th>$s(m,\,m+\Delta)$</th><th>at $m$</th><th>at <span data-n="first"></span></th></tr>
-{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% for m in site.data.positional %}<tr data-method="{{ m.id }}" data-ink="{{ m.ink }}"><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
+{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% for m in site.data.toy_pe %}<tr data-method="{{ m.id }}" data-ink="{{ m.ink }}"><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
 {% endfor %}<tr><td colspan="5"></td><td><canvas></canvas></td><td></td><td></td></tr></table>
 <p>One mark per $m$. They coincide if and only if $s$ is the same at every $m$.</p>
 <h4>Relative linear encodings</h4>
@@ -121,7 +123,7 @@ description: Positional encoding, how a Transformer is told where a token stands
 </div>
 </div>
 <div class="exe-notes" hidden>
-<p data-note="shapes">Seven ways to tell a Transformer where a token stands, a shape each. A shape is as high as the score of the same two words at every pair of positions, <i>m</i> down and <i>n</i> across. Blue is a method whose score sees only the distance <i>n</i> − <i>m</i>, so its stripes run whole along the diagonal. Red is one whose score does not. The ball is where the two words are now, and the dashes are its way as Run moves them along.</p>
+<p data-note="shapes">Seven ways to tell a Transformer where a token stands, a shape each. A shape is as high as the score of the same two words at every pair of positions, <i>m</i> down and <i>n</i> across. Blue is a method whose score sees only the distance <i>n</i> − <i>m</i>, so its stripes run whole along the diagonal. Red is one whose score does not. The ball is where the two words are now, and the dashes are its way as Run moves them along. <i>Δ</i> above sets how far apart they are.</p>
 <p data-note="shapes">Drag to turn the shapes, and roll the wheel to come nearer. Shapes pressed again lays them straight. Press one to see its numbers. The learnt table, T5’s numbers and learnt RoPE’s frequencies are made up, as finding them would take a model.</p>
 <p data-note="scores">The same six words by three methods, a row each. The grid has the score of every word, down, with every other, across, where they stand now. The map has the score of the two outlined at every <i>m</i> and <i>n</i>, and its dashed line is where they stay <i>Δ</i> apart. The chart has the scores along that line. It is flat if only the distance counts.</p>
 <p data-note="scores">Press a score in a grid to follow its two words. The first row is PE alone, or the method whose shape was pressed. A score is <i>QK</i><sup>⊤</sup>, before it is scaled and before the softmax. Esc goes back to the shapes.</p>
@@ -132,4 +134,4 @@ description: Positional encoding, how a Transformer is told where a token stands
 <a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>
 </div>
 <script src="/assets/js/exe.js" defer></script>
-<script src="/assets/js/positional.js" defer></script>
+<script src="/assets/js/toy-pe.js" defer></script>

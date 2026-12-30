@@ -81,7 +81,7 @@ FIGS['212/tv'] = el => {
 		for (let e = -5; e <= -1; e++) polyline(c, [[R.x0, Math.round(R.Y(e)) + 0.5], [R.x1, Math.round(R.Y(e)) + 0.5]]);
 		for (const e of [0, -2, -4, -6]) label(c, e === 0 ? '1' : `10${e === -2 ? '⁻²' : e === -4 ? '⁻⁴' : '⁻⁶'}`, R.x0 - 4, R.Y(e) + 4, 'right');
 		for (const t of [0, 10, 20, 30]) label(c, String(t), R.X(t), R.y0 + 13, 'center');
-		label(c, 'n →', R.x1 + 14, R.y0 + 13);
+		label(c, 'n →', R.x1 - 14, R.y0 + 13, 'right');
 		const lg = v => Math.max(-6, Math.log10(Math.max(v, 1e-12)));
 		let anchor = 0;
 		for (let t = 0; t <= NMAX; t++) if (dist[t] > 1e-5) anchor = t;
@@ -191,8 +191,8 @@ FIGS['212/coupling'] = el => {
 		polyline(c, survive.map((v, t) => [R.X(t), R.Y(v)]));
 		c.strokeStyle = COL.ink;
 		polyline(c, dist.map((v, t) => [R.X(t), R.Y(v)]));
-		label(c, 'P(T > n)', R.x1, R.Y(survive[60]) - 6, 'right', COL.tail);
-		label(c, '‖π(n) − π‖', R.X(24), R.Y(dist[24]) + 16, 'left', COL.ink);
+		label(c, 'P(T > n)', R.x1, 14, 'right', COL.tail);
+		label(c, '‖π(n) − π‖', R.x0, 14, 'left', COL.ink);
 		if (T >= 0) {
 			c.fillStyle = COL.black;
 			dot(c, R.X(T), R.Y(survive[T]), 3);
@@ -271,7 +271,7 @@ FIGS['212/flow'] = el => {
 			polyline(c, [[x - w / 2 - 4, y + h / 2 - h * pi[i]], [x + w / 2 + 4, y + h / 2 - h * pi[i]]]);
 			label(c, String(i + 1), x, y + 4, 'center', COL.black);
 		}
-		label(c, net < 1e-9 ? 'at π every edge balances, πᵢpᵢⱼ = πⱼpⱼᵢ, so the chain is reversible' : `at π a net ${net.toFixed(3)} a step runs round the cycle, so the chain is not reversible`, 10, H - 10, 'left', net < 1e-9 ? COL.ink : COL.bad);
+		label(c, net < 1e-9 ? 'at π every edge balances, so the chain is reversible' : `at π a net ${net.toFixed(3)} a step runs round the cycle, so the chain is not reversible`, 10, H - 10, 'left', net < 1e-9 ? COL.ink : COL.bad);
 		out.textContent = `n = ${n} · ‖π(n) − π‖ = ${tv(laws[n], pi).toFixed(4)}`;
 	}
 	const pick = presets(row, Object.keys(CHAINS).map(key => [key, CHAINS[key].label]), key => { run.stop(); exact(key); draw(); });

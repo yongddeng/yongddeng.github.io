@@ -6,7 +6,7 @@ note: "308"
 icon: executable-gear.png
 winclass: exe-win ini-win
 use_math: true
-description: A plain stack at initialisation under linear, tanh or ReLU, with LayerNorm or RMSNorm before the activation or none, its weights drawn Gaussian, uniform or orthogonal, dense or as a convolution, at Zero, Xavier's or He's scale or set by hand. Units lays three layers out unit by unit on a ground that turns, coloured by how densely the values lie, with the terms of one unit's sum and each layer's weights, beside every layer's values and its gradient's against mean field's, and the bold layer's 64 sums a term at a time with their variance and the activation they go through, or a page of the maths; Run makes the layers a term at a time and brings the gradient back down them; Shape follows a ring of inputs as a tube, its length against √χ, and the input-output Jacobian's singular values.
+description: A stack of layers at initialisation, its signal going up and its gradient coming back, by the scale of its weights.
 ---
 
 <div class="exe ini" data-beside="charts" tabindex="0" role="region" aria-label="init.exe: Space runs up the layers and back and pauses, the left and right arrows step a layer, Shift ten, Home and End go to the first step and the last, and ? lights the parts with a What's This? card">
@@ -20,25 +20,23 @@ description: A plain stack at initialisation under linear, tanh or ReLU, with La
 </span>
 <span class="exe-at" data-out="at" title="The layer drawn bold, with an arrow on the way back, filled as far as Run has come: press or drag to go to another"></span>
 <label class="exe-lbl" title="How fast Run walks the layers: at ×1, a layer every 4.5 s going up and every 7 s coming back in Units, and every 0.62 s in Shape">speed <select data-in="speed"></select></label>
+<span class="exe-views" role="group" aria-label="View">
+<button type="button" class="lit-btn" data-view="units" title="Units: three layers, each unit a dot at its value, the river of the values, the terms of one unit’s sum and each layer’s weights">Units</button>
+<button type="button" class="lit-btn" data-view="shape" title="Shape: a ring of inputs through the stack, its length, and the Jacobian’s singular values">Shape</button>
 <span class="lit-sep"></span>
+<button type="button" class="lit-btn" data-beside="charts" title="The view’s two charts">Charts</button>
+<button type="button" class="lit-btn" data-beside="page" title="A page of the maths, with its numbers as they are">Page</button>
+</span>
+</div>
+<div class="lit-tool">
 <span class="exe-lbl">activation</span>
 <button type="button" class="lit-btn" data-act-f="linear" title="a = z">linear</button>
 <button type="button" class="lit-btn" data-act-f="tanh" title="a = tanh(z)">tanh</button>
 <button type="button" class="lit-btn" data-act-f="relu" title="a = max(z, 0)">ReLU</button>
-<span class="exe-views" role="group" aria-label="View">
-<button type="button" class="lit-btn" data-view="units" title="Units: three layers, each unit a dot at its value, the river of the values, the terms of one unit’s sum and each layer’s weights">Units</button>
-<button type="button" class="lit-btn" data-view="shape" title="Shape: a ring of inputs through the stack, its length, and the Jacobian’s singular values">Shape</button>
-</span>
 <span class="lit-sep"></span>
-<span class="exe-lbl">beside it</span>
-<button type="button" class="lit-btn" data-beside="charts" title="The view’s two charts">Charts</button>
-<button type="button" class="lit-btn" data-beside="page" title="A page of the maths, with its numbers as they are">Page</button>
-</div>
-<div class="lit-tool">
-<span class="exe-lbl">scale</span>
-<button type="button" class="lit-btn" data-method="zero" title="Zero: every weight 0, σw² 0, with no bias; in PyTorch, zeros_">Zero</button>
-<button type="button" class="lit-btn" data-method="xavier" title="Xavier: Var W = 1 / fan-in at equal widths, σw² 1, with no bias (Glorot and Bengio 2010); in PyTorch, xavier_normal_">Xavier</button>
-<button type="button" class="lit-btn" data-method="he" title="He: Var W = 2 / fan-in, σw² 2, with no bias (He et al. 2015); in PyTorch, kaiming_normal_">He</button>
+<span class="exe-lbl">wiring</span>
+<button type="button" class="lit-btn" data-wiring="dense" title="Every unit reads all 64 units of the layer before">dense</button>
+<button type="button" class="lit-btn" data-wiring="conv" title="A convolution: 4 channels of 16 positions, a kernel of 3 between each pair of channels slid round the positions, so a unit reads 12 units through weights its channel shares">conv</button>
 <span class="lit-sep"></span>
 <span class="exe-lbl">norm</span>
 <button type="button" class="lit-btn" data-norm="layer" title="nn.LayerNorm(64) between the sums and the activation, as it starts, γ = 1 and β = 0: each input’s sums less their mean, over their standard deviation (Ba, Kiros and Hinton 2016); again to take it off">LayerNorm</button>
@@ -52,9 +50,10 @@ description: A plain stack at initialisation under linear, tanh or ReLU, with La
 <button type="button" class="lit-btn" data-draw="uniform" title="Each weight drawn on its own from a uniform distribution of the same variance">uniform</button>
 <button type="button" class="lit-btn" data-draw="orth" title="The whole matrix drawn at once as a random rotation (Haar), its entries of the same variance; for a convolution, the delta-orthogonal draw (Xiao et al. 2018)">orthogonal</button>
 <span class="lit-sep"></span>
-<span class="exe-lbl">layer</span>
-<button type="button" class="lit-btn" data-wiring="dense" title="Every unit reads all 64 units of the layer before">dense</button>
-<button type="button" class="lit-btn" data-wiring="conv" title="A convolution: 4 channels of 16 positions, a kernel of 3 between each pair of channels slid round the positions, so a unit reads 12 units through weights its channel shares">conv</button>
+<span class="exe-lbl">scale</span>
+<button type="button" class="lit-btn" data-method="zero" title="Zero: every weight 0, σw² 0, with no bias; in PyTorch, zeros_">Zero</button>
+<button type="button" class="lit-btn" data-method="xavier" title="Xavier: Var W = 1 / fan-in at equal widths, σw² 1, with no bias (Glorot and Bengio 2010); in PyTorch, xavier_normal_">Xavier</button>
+<button type="button" class="lit-btn" data-method="he" title="He: Var W = 2 / fan-in, σw² 2, with no bias (He et al. 2015); in PyTorch, kaiming_normal_">He</button>
 <span class="lit-sep"></span>
 <label class="exe-lbl" title="The weights’ variance times the fan-in, 0 to 4"><span><i>σ</i><sub>w</sub>²</span> <input type="range" min="0" max="400" value="100" data-in="w"></label><output data-out="w"></output>
 <label class="exe-lbl" title="The biases’ variance, 0, then 0.0001 to 0.5 on a log scale"><span><i>σ</i><sub>b</sub>²</span> <input type="range" min="0" max="100" value="0" data-in="b"></label><output data-out="b"></output>
@@ -162,12 +161,12 @@ description: A plain stack at initialisation under linear, tanh or ReLU, with La
 <p data-note="main" data-for="units">Run makes the stack a layer at a time. The 64 terms of each sum arrive one by one, from the column marked on the sheet, and then the activation moves each unit to its <i>a</i>. Past the last layer the gradient comes back down the same ground. In red is <i>δa</i> = ∂ℓ/∂<i>a</i>, which the gate <i>φ</i>′ turns into <i>δz</i>, in orange, and <i>W</i>’s columns sum that into the <i>δa</i> of the layer below. The lines it has yet to reach keep the signal, faint.</p>
 <p data-note="main" data-for="units">With a norm on, each layer has a third line between <i>z</i> and <i>a</i>: <i>ẑ</i>, in blue, each input’s sums normalised over the layer’s 64 units, which is what the activation reads. The river runs straight from <i>z</i> to <i>ẑ</i>, since the norm moves an input’s units by one shift and one scale, and keeps their order.</p>
 <p data-note="page">The maths of the view, with its numbers as they are at the bold layer. In Units its table has the same draw at Zero’s, Xavier’s and He’s scales, each ticked for the three properties, and the scale now in use shaded. In Shape the phase the stack is in is shaded.</p>
-<p data-note="top" data-for="units">Every layer’s values as a column, darker where they lie densely. In navy are its sums <i>z</i> over 64 units and 256 inputs. The dashed lines are ±2 standard deviations by mean field, ±2√<i>q</i>. Its <i>q</i> starts at <i>σ</i><sub>w</sub>² + <i>σ</i><sub>b</sub>², and each layer takes it to <i>σ</i><sub>w</sub>² E <i>a</i>² + <i>σ</i><sub>b</sub>², with <i>a</i> the activation of a Gaussian <i>z</i> of variance <i>q</i>, or under a norm of a standard normal <i>ẑ</i>, the same at every layer. The black box is the bold layer and the grey one the three layers on the ground. Press a column to go to its layer.</p>
+<p data-note="top" data-for="units">Every layer’s values as a column, darker where they lie densely. In navy are its sums <i>z</i> over 64 units and 256 inputs. The dashed lines are ±2 standard deviations by mean field, ±2√<i>q</i>. Its <i>q</i> starts at <i>σ</i><sub>w</sub>² + <i>σ</i><sub>b</sub>², and each layer takes it to <i>σ</i><sub>w</sub>² E <i>a</i>² + <i>σ</i><sub>b</sub>², with <i>a</i> the activation of a Gaussian <i>z</i> of variance <i>q</i>, or under a norm of a standard normal <i>ẑ</i>, the same at every layer. The black box is the bold layer. Press a column to go to its layer.</p>
 <p data-note="top" data-for="units">In red are the backward pass’s <i>δz</i> = ∂ℓ/∂<i>z</i>, in units of the last layer’s standard deviation, for a loss whose gradient at the last layer’s <i>a</i> is drawn standard normal, as mean field takes it (Schoenholz et al. 2017). Going down, each layer multiplies a unit’s gradient by its own <i>φ</i>′(<i>z</i>) and sums it down <i>W</i>’s columns, so mean field’s E <i>δz</i>² gains <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′² a layer, the <i>χ</i> of Shape.</p>
-<p data-note="foot" data-for="units">On the left are the bold layer’s 64 sums for the one input as their terms come in, the ringed unit’s in black. A term’s variance is Var <i>W</i> times what it reads squared, and the variances of uncorrelated terms add, so the sums stay mostly inside the dashed ±2<i>σ</i>. Under them their mean square climbs with that variance. A convolution’s units read different terms, so it has no dashed line. The ridge where the sums end is their spread.</p>
-<p data-note="foot" data-for="units">On the right the activation takes each sum, or under a norm each <i>ẑ</i>, to its <i>a</i>, with the ringed unit’s way through dashed and the spread of the 64 <i>a</i> along the foot. On the way back its slope <i>φ</i>′ takes its place, the gate the gradient goes through first. A unit far out on tanh’s flat ends, or below ReLU’s 0, passes almost nothing back. Then the sums of the gradient below build up from right to left.</p>
+<p data-note="foot" data-for="units">On the left are the bold layer’s 64 sums for the one input as their terms come in, the ringed unit’s in black. A term’s variance is Var <i>W</i> times what it reads squared, and the variances of uncorrelated terms add, so the sums stay mostly inside the dashed ±2<i>σ</i>. Under them their mean square climbs with that variance. A convolution’s units read different terms, so it has no dashed line.</p>
+<p data-note="foot" data-for="units">On the right the activation takes each sum, or under a norm each <i>ẑ</i>, to its <i>a</i>, with the ringed unit’s way through dashed and the spread of the 64 <i>a</i> under it. On the way back its slope <i>φ</i>′ takes its place, the gate the gradient goes through first, over the spread of the 64 slopes. A unit far out on tanh’s flat ends, or below ReLU’s 0, passes almost nothing back. Then the sums of the gradient below build up from right to left.</p>
 <p data-note="main" data-for="shape">A ring of 96 inputs, <i>u</i> cos <i>θ</i> + <i>v</i> sin <i>θ</i> with <i>u</i> and <i>v</i> random, orthogonal and of unit variance a unit, goes through a plain stack of <i>N</i> = 64 units a layer. Each layer’s ring is drawn on its own top two principal components, turned to match the layer before, so the tube shows the ring’s shape and size layer by layer. Poole et al. (2016) drew theirs on three components, at layers 5 and 10.</p>
-<p data-note="top" data-for="shape">The ring’s length is the sum of its 96 steps. The distance between two nearby inputs grows by √<i>χ</i> a layer, with <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(√<i>q ξ</i>)² at that layer’s <i>q</i>, <i>φ</i> the activation and <i>ξ</i> a standard normal. Under a norm the activation reads <i>ξ</i> itself and the norm divides by √<i>q</i>, so <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(<i>ξ</i>)² / <i>q</i>. In chaos the steps grow until neighbours are as far apart as any two inputs, √(2<i>q</i>*(1 − <i>c</i>*)) a unit, and the drawn length levels off while the ring’s own length keeps growing.</p>
+<p data-note="top" data-for="shape">The ring’s length is the sum of its 96 steps. The distance between two nearby inputs grows by √<i>χ</i> a layer, with <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(√<i>q ξ</i>)² at that layer’s <i>q</i>, <i>φ</i> the activation and <i>ξ</i> a standard normal. Under a norm the activation reads <i>ξ</i> itself and the norm divides by √<i>q</i>, so <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(<i>ξ</i>)² / <i>q</i>. In chaos the steps grow until neighbours are as far apart as any two inputs, √(2<i>q</i>*(1 − <i>c</i>*)) a unit, and the drawn length levels off, at most at the grey dashes, while the ring’s own length keeps growing.</p>
 <p data-note="foot" data-for="shape">The input-output Jacobian ∂<i>z</i><sup><i>L</i></sup>/∂<i>z</i><sup>1</sup> is taken at one input scaled to start at <i>q</i>*. Mean field gives the mean of its <i>σ</i>², <i>χ</i><sub>1</sub> a layer, but not their spread. Orthogonal weights with tanh near <i>q</i>* = 0 keep them near 1, the dynamical isometry of Pennington, Schoenholz and Ganguli (2017). Gaussian weights spread them over decades. ReLU’s inactive units leave half or more at 0, since the Jacobian’s rank is at most the fewest units active in any layer.</p>
 </div>
 <a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>

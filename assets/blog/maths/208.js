@@ -147,7 +147,7 @@ FIGS['208/law'] = el => {
 		c.setLineDash([]);
 		frameBox(c, P);
 		for (const z of [-4, -2, 0, 2, 4]) label(c, minus(z), P.X(z), P.y0 + 13, 'center');
-		label(c, 'z', P.x1, P.y0 + 13, 'right');
+		label(c, 'z →', P.x1 - 16, P.y0 + 13, 'right');
 		label(c, 'normal', P.X(0.45), Y(0.4) - 2, 'left', COL.tail);
 		const d = distance(law);
 		const text = sum.big && n > 1

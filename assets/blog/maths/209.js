@@ -72,7 +72,7 @@ FIGS['209/clock'] = el => {
 		['10²', '10³', '10⁴', '10⁵', '10⁶'].forEach((t, k) => label(c, t, P.X(A + k), P.y0 + 14, 'center'));
 		label(c, 'n, log scale →', P.x1, 18, 'right');
 		for (const v of [-2, 0, 2]) label(c, minus(v), P.x0 - 5, P.Y(v) + 4, 'right');
-		label(c, '√(2 log log n)', P.X(2.05), P.Y(env(110)) - 5, 'left', COL.tail);
+		label(c, '√(2 log log n)', P.x1 - 8, P.Y(env(1e6)) - 6, 'right', COL.tail);
 		label(c, 'Sₙ/√n', P.x0, 18, 'left', COL.ink);
 		// the reading, over the last decade
 		let top = -Infinity, bottom = Infinity;

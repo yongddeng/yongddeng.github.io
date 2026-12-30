@@ -1,5 +1,5 @@
 // What the programs share (lil.js, init.js, backward.js, optimiser.js,
-// scheduler.js, device.js, positional.js, and the toy's toy.js): a place in their
+// scheduler.js, device.js, toy-pe.js, and the toy's toy.js): a place in their
 // window's status bar beside the note they draw for, canvases drawn at the screen's
 // density and drawn again as they resize, the hatching for room set aside that
 // nothing fills, three.js, toggles pressed, and one frame for a run: Run and the

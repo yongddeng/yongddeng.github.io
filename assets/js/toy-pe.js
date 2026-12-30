@@ -1,4 +1,4 @@
-// positional.exe, for 307: how a Transformer is told where a token stands. Six words
+// toy-pe.exe, for 307, the toy: how a Transformer is told where a token stands. Six words
 // in made-up numbers, eight entries each, taken in pairs, a pair a frequency, slide
 // along a text; x is one of them, at m, and y another, at n = m + Δ, and the score
 // is x·y, each its own query and key, with a bias where the method has one. Seven
@@ -44,9 +44,10 @@
 		['dog', [0.7, 1.3, -0.5, 0.9, 1.5, 0.7, -0.5, 0.5]],
 	];
 	const T = SENTENCE.length, PAIRS = 4, LONG = 32; // the words, the pairs of entries, and the longest text's positions
-	const S = { x: 0, y: 5, at: 16, len: LONG, base: 10000 }; // which words x and y are, x's position, and the toolbar's settings
+	const S = { x: 0, y: 5, at: 0, apart: 5, len: LONG, base: 10000 }; // which words x and y are, x's position, the Δ the toolbar holds them at in Shapes, null where the sentence does, and its other settings
 	const nameOf = t => SENTENCE[t][0], pairOf = (v, i) => [v[2 * i], v[2 * i + 1]];
-	const gap = () => S.y - S.x, first = () => S.x, last = () => S.len - T + S.x; // Δ, and x's positions with all six words in the text
+	// Δ, and x's positions: those with both words in the text, or with all six
+	const gap = () => S.apart ?? S.y - S.x, first = () => (S.apart === null ? S.x : Math.max(0, -S.apart)), last = () => S.len - (S.apart === null ? T - S.x : 1 + Math.max(0, S.apart));
 	const position = () => Math.round(S.at);
 	let w; // the pairs' frequencies, ω_i = base^(−2i/d), d = 2 × PAIRS
 	const setBase = base => { S.base = base; w = range(PAIRS, i => base ** (-i / PAIRS)); };
@@ -121,6 +122,14 @@
 		const at = Math.floor(S.at);
 		return movers.run && speed <= 2 ? Math.min(last(), at + ease(Math.min(1, (S.at - at) / moving))) : S.at;
 	};
+
+	const behind = { at: 0, gap: 0 }; // how far the ball still is from x's position and from Δ, once Δ is changed
+	const apart = () => gap() + behind.gap;
+	// where the ball has x and y, both kept in the text
+	function pairNow() {
+		const by = apart(), L = S.len - 1, m = within(hop(0.72) + behind.at, Math.max(0, -by), L - Math.max(0, by));
+		return [m, within(m + by, 0, L)];
+	}
 
 	// ---- the pen ----
 	const INK = {
@@ -197,8 +206,8 @@
 
 	// ==== the figures of Scores and Embedding, on one sheet laid out WIDE across, larger in a larger window ====
 	const sheet = $('.pos-sheet'), board = sheet.querySelector('canvas'), WIDE = 562, HIGH = 516;
-	function fit() {
-		const W = board.clientWidth, H = board.clientHeight, k = Math.min(W / WIDE, Math.max(1, H / HIGH));
+	function fit(cv = board) {
+		const W = cv.clientWidth, H = cv.clientHeight, k = Math.min(W / WIDE, Math.max(1, H / HIGH));
 		return { k, left: (W / k - WIDE) / 2, H: H / k };
 	}
 	function drawSheet() {
@@ -209,19 +218,23 @@
 		cx.translate(left, 0);
 		(view === 'space' ? drawSpace : drawScores)(cx, p, H);
 	}
-	// the text as a ruler, a cell a position with its number under it, and the words sliding along it, those followed in their own colours
-	function ruler(cx, p, followed) {
-		const X = 18, Y = 32, EACH = 522 / S.len, TALL = 17, from = p - S.x, at = Math.round(from);
-		const cell = (x, fill, edge) => { cx.fillStyle = fill; cx.fillRect(x, Y, EACH, TALL); cx.strokeStyle = edge; cx.lineWidth = 1; cx.strokeRect(x + 0.5, Y + 0.5, EACH - 1, TALL - 1); };
+	// the text as a ruler, a cell a position with its number under it, and words along it where `spots` has them, those followed in their own colours
+	const RULER = 32, CELLS = 17; // how far down it is, and how tall
+	const sentenceAt = (p, followed) => SENTENCE.map(([word], t) => ({ word, at: p + t - S.x, colours: followed[t] }));
+	function ruler(cx, spots, Y = RULER) {
+		const X = 18, EACH = 522 / S.len;
+		const cell = (x, y, fill, edge) => { cx.fillStyle = fill; cx.fillRect(x, y, EACH, CELLS); cx.strokeStyle = edge; cx.lineWidth = 1; cx.strokeRect(x + 0.5, y + 0.5, EACH - 1, CELLS - 1); };
 		for (let q = 0; q < S.len; q++) {
-			const [ink] = followed[q - at] || [];
-			cell(X + q * EACH, '#f1eef3', '#d2ccd6');
-			words(cx, [[String(q), ink ? 'smallbold' : 'small', ink || INK.soft]], X + (q + 0.5) * EACH, Y + TALL + 10, 'centre');
+			const [ink] = spots.findLast(({ at, colours }) => colours && Math.round(at) === q)?.colours || [];
+			cell(X + q * EACH, Y, '#f1eef3', '#d2ccd6');
+			words(cx, [[String(q), ink ? 'smallbold' : 'small', ink || INK.soft]], X + (q + 0.5) * EACH, Y + CELLS + 10, 'centre');
 		}
-		SENTENCE.forEach(([word], t) => {
-			const x = X + (from + t) * EACH, [ink, fill] = followed[t] || [];
-			cell(x, fill || '#e2dce5', ink || INK.grey);
-			words(cx, [[word, 'small', ink || INK.dark]], x + EACH / 2, Y + 11.5, 'centre');
+		spots.forEach(({ word, at, colours: [ink, fill] = [], up = 0, alpha = 1 }) => {
+			const x = X + at * EACH, y = Y - up * CELLS;
+			cx.globalAlpha = alpha;
+			cell(x, y, fill || '#e2dce5', ink || INK.grey);
+			words(cx, [[word, 'small', ink || INK.dark]], x + EACH / 2, y + 11.5, 'centre');
+			cx.globalAlpha = 1;
 		});
 	}
 	const FOLLOWED = { x: [INK.x, '#d3e4ef'], y: [INK.y, '#e4d8ee'] };
@@ -276,7 +289,7 @@
 	function drawScores(cx, p, H) {
 		const { rows, low, high } = book(), { tall, step } = rowsOf(H), m = Math.round(p);
 		words(cx, [['The scores ', 'title'], ...QK, ['   ', 'note'], ...inked([[`“${nameOf(S.x)}” at `, 'note'], ['m', 'var'], [` = ${m} with “${nameOf(S.y)}” at `, 'note'], ['n', 'var'], [` = ${m + gap()}, press any score to follow it`, 'note']], INK.soft)], 10, 17);
-		ruler(cx, p, { [S.y]: FOLLOWED.y, [S.x]: FOLLOWED.x });
+		ruler(cx, sentenceAt(p, { [S.y]: FOLLOWED.y, [S.x]: FOLLOWED.x }));
 		rows.forEach((row, k) => {
 			const y = HEAD + k * step, under = y + tall + 12, ink = INK[METHODS[row.id].ink];
 			words(cx, inked(TITLES[row.id], ink), GRID, y - 19);
@@ -373,7 +386,7 @@
 		const TOP = 84, TITLE = 23, tall = Math.min(BOX + BAND, Math.floor((H - TOP - 3 * TITLE - 20) / 2 / 1.56)), charts = TOP + 2 * (tall + TITLE), low = Math.floor((H - charts - TITLE - 20) / 2);
 		const m = Math.round(p), x = `“${nameOf(S.x)}”`;
 		words(cx, [['The words in every pair', 'title'], ['   ', 'note'], ...inked([['m', 'var'], [` = ${m}, ${m || 'no'} token${m === 1 ? '' : 's'} before ${x}`, 'note']], INK.soft)], 10, 17);
-		ruler(cx, p, { [S.x]: FOLLOWED.x });
+		ruler(cx, sentenceAt(p, { [S.x]: FOLLOWED.x }));
 		BOTH.forEach(([id, name, does], k) => {
 			const y = TOP + k * (tall + TITLE);
 			words(cx, [[name, 'bold', INK[METHODS[id].ink]], [`${does}, the nearest to ${x} in bold`, 'text', INK.soft]], COLUMN, y - 6);
@@ -457,7 +470,7 @@
 	const marks = kept(() => {
 		const at = strips.map(({ dataset }) => range(last() - first() + 1, k => scores()[dataset.method](first() + k, first() + k + gap()))), all = at.flat();
 		return { at, lo: Math.min(-3, ...all) - 0.5, hi: Math.max(12, ...all) + 0.5 };
-	});
+	}, () => S.apart);
 	const foot = spread.querySelector('tr:last-child canvas');
 	function drawStrips() {
 		const { at, lo, hi } = marks(), ticks = range(Math.floor(hi / 5) - Math.ceil(lo / 5) + 1, n => 5 * (Math.ceil(lo / 5) + n)), px = (v, W) => lerp(4, W - 4, (v - lo) / (hi - lo));
@@ -527,7 +540,7 @@
 	let written = '';
 	function drawPage() {
 		// again only for new numbers, a new size, a fold opened or the page's face coming in
-		const key = [position(), S.x, S.y, S.len, S.base, spread.offsetWidth, devicePixelRatio, document.fonts.check(FACE.up), ...tokenMaps.map(cv => cv.offsetWidth)].join();
+		const key = [position(), S.x, S.y, S.apart, S.len, S.base, spread.offsetWidth, devicePixelRatio, document.fonts.check(FACE.up), ...tokenMaps.map(cv => cv.offsetWidth)].join();
 		if (key === written) return;
 		written = key;
 		drawStrips();
@@ -539,10 +552,23 @@
 	let view = 'shapes', diving = false; // the view up, and whether it is on its way to another
 	let scene = null; // the shapes, once three.js is in
 	const runBtn = $('.exe-run'), atField = $('.exe-at'), ends = exeEnds(root);
-	const title = $('.pos-head b');
+	const title = $('.pos-head b'), text = $('.pos-text');
+	// over the shapes the text again, x and y where the ball has them, one over the other where they meet, and the rest of
+	// the sentence while they are as far apart as it has them
+	function drawText() {
+		const { cx, W } = fitCanvas(text);
+		if (!W) return;
+		const { k, left } = fit(text), [m, n] = pairNow(), own = 1 - Math.abs(apart() - (S.y - S.x)), up = S.x === S.y ? 0 : Math.max(0, 1 - Math.abs(n - m));
+		cx.scale(k, k);
+		cx.translate(left, 0);
+		const rest = own > 0 ? sentenceAt(m, {}).filter(({ at }, t) => t !== S.x && t !== S.y && at >= 0 && at <= S.len - 1) : [];
+		ruler(cx, [...rest.map(o => ({ ...o, alpha: own })), { word: nameOf(S.y), at: n, colours: FOLLOWED.y, up }, { word: nameOf(S.x), at: m, colours: FOLLOWED.x }], RULER + 8);
+	}
 	function draw() {
+		apartOut.textContent = signed(gap(), 0);
 		title.textContent = `The score of “${nameOf(S.x)}” with “${nameOf(S.y)}”`;
-		if (view !== 'shapes') drawSheet();
+		if (view === 'shapes') drawText();
+		else drawSheet();
 		if (view === 'shapes' || diving) scene?.draw();
 		drawPage();
 		const playing = !!movers.run, at = `position ${position()} of ${last()}`;
@@ -578,6 +604,25 @@
 		};
 		wake();
 	}
+	// back to the positions there are, where the text or Δ has left fewer
+	function stayIn() {
+		if (within(S.at, first(), last()) === S.at && within(to, first(), last()) === to) return;
+		delete movers.at;
+		S.at = to = within(to, first(), last());
+	}
+	// x and y held `apart` positions apart, or by null where the sentence has them; the ball glides from where it was
+	function hold(apart) {
+		const was = { at: S.at + behind.at, gap: gap() + behind.gap }, t0 = performance.now();
+		S.apart = apart;
+		stayIn();
+		const far = { at: was.at - S.at, gap: was.gap - gap() };
+		movers.apart = now => {
+			const left = REDUCED ? 0 : 1 - ease(within((now - t0) / 700, 0, 1));
+			Object.assign(behind, { at: far.at * left, gap: far.gap * left });
+			return left > 0;
+		};
+		wake();
+	}
 	const ACTS = {
 		run,
 		start: () => goTo(first()),
@@ -595,27 +640,25 @@
 	});
 	exeSpeed($('[data-in="speed"]'), speed, v => { speed = v; });
 	// the keys wherever the focus is in the window but on a control, whose keys are its own; presses
-	// keep them with the window but for a select's
+	// keep them with the window but for a slider's and a select's
 	root.addEventListener('keydown', e => {
 		if (e.key === 'Escape') return see('shapes');
-		if (e.target.closest('button, select, summary') || !KEYS[e.key]) return;
+		if (e.target.closest('button, select, input, summary') || !KEYS[e.key]) return;
 		e.preventDefault();
 		ACTS[KEYS[e.key]](e.shiftKey ? 10 : 1);
 	});
 	root.addEventListener('pointerdown', e => {
-		if (!e.target.closest('select')) setTimeout(() => root.focus({ preventScroll: true }));
+		if (!e.target.closest('input, select')) setTimeout(() => root.focus({ preventScroll: true }));
 	});
 
 	// ---- the toolbar's settings ----
 	$('[data-in="length"]').addEventListener('change', e => {
 		S.len = +e.target.value;
-		// back to where all six words are in the text
-		if (Math.max(S.at, to) > last()) {
-			delete movers.at;
-			S.at = to = Math.min(to, last());
-		}
+		stayIn();
 		wake();
 	});
+	const apartIn = $('[data-in="apart"]'), apartOut = $('[data-out="apart"]');
+	apartIn.addEventListener('input', () => hold(+apartIn.value));
 	$('[data-in="base"]').addEventListener('change', e => {
 		setBase(+e.target.value);
 		wake();
@@ -650,13 +693,18 @@
 	function show(name) {
 		view = name;
 		root.dataset.view = name;
-		if (name !== 'shapes') sheet.dataset.wt = name; // its What's This? cards
+		$('.pos-apart').hidden = name !== 'shapes';
+		if (name === 'shapes') {
+			apartIn.value = gap();
+			hold(gap());
+		} else sheet.dataset.wt = name; // its What's This? cards
 		wake();
 	}
 	async function see(name, id = via) {
 		if (diving) { next = [name, id]; return; }
 		viewBtns.forEach(b => exePress(b, b.dataset.view === name));
 		if (name === view) return scene?.straighten();
+		if (name !== 'shapes') hold(null);
 		// from one figure to the other there is nothing to go through
 		if (!scene || ![name, view].includes('shapes')) return show(name);
 		diving = true;
@@ -743,8 +791,12 @@
 		shade.receiveShadow = true;
 		stage.add(sun, sun.target, rim, rim.target, cover, shade);
 
-		// ---- a ground: its top a grid of heights, inked by the score from its least to its most and ruled at even heights, and its cut sides ----
-		const TINT = { kept: ['#eef3f8', '#9fb9d6', '#3a649c', '#23406d'], broken: ['#faf1ee', '#e3b3a8', '#b9493b', '#7d2a20'], none: ['#f4f2f3', '#cfcacf', '#908a93', '#5d5861'] }, EARTH = '#b9a58a';
+		// ---- a ground: its top a grid of heights, inked by the score from its least to its most and ruled at even heights, and its cut sides, paler in the same ink ----
+		const TINT = { // a method's low, middle and high, its ruling and its sides
+			kept: ['#eef3f8', '#9fb9d6', '#3a649c', '#23406d', '#a9bcd6'],
+			broken: ['#faf1ee', '#e3b3a8', '#b9493b', '#7d2a20', '#e2b9b0'],
+			none: ['#f4f2f3', '#cfcacf', '#908a93', '#5d5861', '#dcd8dd'],
+		};
 		const G = 120, ROW = G + 1, DASHES = 60; // the squares along a side, and the dashes of the ball's way
 		const quads = [], walls = [];
 		// each square cut from corner to corner along the diagonal, so that a ridge at one distance is one line
@@ -770,10 +822,10 @@
 			return made;
 		}
 		const TOUCH = new THREE.BoxGeometry(1.1, 0.9, 1.1), globe = new THREE.SphereGeometry(0.038, 32, 20), dash = new THREE.CylinderGeometry(0.007, 0.007, 1, 8, 1, true).rotateX(Math.PI / 2);
-		const BALL = new THREE.MeshPhysicalMaterial({ color: '#262626', roughness: 0.25, clearcoat: 1, envMapIntensity: 0.8 }), DASH = new THREE.MeshBasicMaterial({ color: '#262626', toneMapped: false }), SIDES = matte(EARTH, { flatShading: true });
+		const BALL = new THREE.MeshPhysicalMaterial({ color: '#262626', roughness: 0.25, clearcoat: 1, envMapIntensity: 0.8 }), DASH = new THREE.MeshBasicMaterial({ color: '#262626', toneMapped: false });
 		class Ground {
 			constructor(id, home) {
-				const top = new THREE.BufferGeometry(), sides = new THREE.BufferGeometry();
+				const top = new THREE.BufferGeometry(), sides = new THREE.BufferGeometry(), tint = TINT[METHODS[id].ink];
 				Object.assign(this, { id, home, up: 1, group: new THREE.Group(), ball: new THREE.Mesh(globe, BALL), way: new THREE.InstancedMesh(dash, DASH, DASHES) });
 				this.at = attribute(top, 'position', ROW * ROW, 3);
 				this.normal = attribute(top, 'normal', ROW * ROW, 3);
@@ -781,8 +833,8 @@
 				this.wall = attribute(sides, 'position', 2 * rimOf.length, 3);
 				top.setIndex(quads);
 				sides.setIndex(walls);
-				this.top = new THREE.Mesh(top, inkedTop(TINT[METHODS[id].ink]));
-				this.group.add(this.top, new THREE.Mesh(sides, SIDES), this.ball, this.way);
+				this.top = new THREE.Mesh(top, inkedTop(tint));
+				this.group.add(this.top, new THREE.Mesh(sides, matte(tint[4], { flatShading: true })), this.ball, this.way);
 				this.group.children.forEach(part => { part.castShadow = part.receiveShadow = part !== this.way; part.frustumCulled = false; });
 				// what a press on it hits, a box round it that is not drawn
 				this.touch = new THREE.Mesh(TOUCH);
@@ -812,10 +864,12 @@
 				});
 				rimOf.forEach((k, n) => { const [x, y, z] = this.at.array.subarray(3 * k, 3 * k + 3); this.wall.array.set([x, y, z, x, FLOOR, z], 6 * n); });
 				[this.at, this.normal, this.rise, this.wall].forEach(a => { a.needsUpdate = true; });
-				// the ball's way, in dashes along the ground
-				const spot = u => { const m = lerp(first(), last(), u); return this.put(m, m + gap()).add(V3(0, 0.004, 0)); }, part = new THREE.Object3D();
+			}
+			// the ball's way, in dashes along the ground
+			lead(by) {
+				const L = S.len - 1, from = Math.max(0, -by), long = L - Math.abs(by), part = new THREE.Object3D();
 				range(DASHES, k => {
-					const [a, b] = [spot(k / DASHES), spot((k + 0.5) / DASHES)];
+					const [a, b] = [k, k + 0.5].map(n => from + long * n / DASHES).map(m => this.put(m, within(m + by, 0, L)).add(V3(0, 0.004, 0)));
 					part.position.copy(a).lerp(b, 0.5);
 					part.scale.z = a.distanceTo(b);
 					part.lookAt(b);
@@ -828,10 +882,10 @@
 		// where each goes: by what it is added to, across, and whether a formula or training sets it, down
 		const APART = [1.42, 1.62], PLACES = { sin: [-1, -1], alibi: [0, -1], rope: [1, -1], table: [-1, 0], t5: [0, 0], mixed: [1, 0], none: [-1, 1] };
 		const grounds = Object.entries(PLACES).map(([id, [c, r]]) => new Ground(id, V3(c * APART[0], 0, r * APART[1])));
-		const layAll = kept(() => grounds.forEach(ground => ground.lay()));
+		const layAll = kept(() => grounds.forEach(ground => ground.lay())), leadAll = kept(() => grounds.forEach(ground => ground.lead(apart())), apart);
 
 		// ---- the camera: over them all, or straight over one; a drag turns it and a wheel draws it nearer, till it goes to another ----
-		const ALL = { at: [0, 0, 0.04], pitch: 0.98, wide: 4.6, high: 4.7 };
+		const ALL = { at: [0, 0, -0.12], pitch: 0.98, wide: 5.9, high: 6 };
 		let faced = null, shot = ALL, eye = null, turned = { yaw: 0, pitch: 0, near: 1 }; // the shape faced, where it goes, where it is on its way, and the hand's own turn
 		const tilted = pitch => within(pitch, 0.03, 1.54); // never under the ground, nor over the top
 		function goalOf() {
@@ -947,8 +1001,9 @@
 			straighten,
 			draw() {
 				layAll();
-				const p = hop(0.72);
-				grounds.forEach(ground => ground.ball.position.copy(ground.put(p, p + gap())).add(V3(0, 0.04, 0)));
+				leadAll();
+				const now = pairNow();
+				grounds.forEach(ground => ground.ball.position.copy(ground.put(...now)).add(V3(0, 0.04, 0)));
 				dirty = true;
 			},
 			// one seen from straight above, as its map, or all of them again

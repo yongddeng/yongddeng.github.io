@@ -72,12 +72,12 @@
 	// ---- type and colours ----
 	// the site's own: navy, purple, gold, a red for what gives way; the
 	// monitor's picture white, as the programs' panes are
-	const C = { ink: '#000000', mute: '#4d4852', faint: '#9a949a', grid: '#e6e2e6',
+	const C = { ink: '#000000', mute: '#4d4852', faint: '#9a949a', soft: '#6b6570', grid: '#e3dfe6', line: '#bdb6c0',
 		navy: '#000080', purple: '#800080', gold: '#b8860b', red: '#b00000' };
-	// the window's own faces, --ui and --mono (_programs.scss)
-	const face = getComputedStyle(root), UI = face.getPropertyValue('--ui').trim(),
-		CODE = face.getPropertyValue('--mono').trim();
-	const SMALL = '10px ' + UI, FONT = '11px ' + UI, MONO = '10px ' + CODE;
+	// the figures in the face of 301's and 306's, and the blocks' numbers in
+	// the window's own --mono (_programs.scss)
+	const SERIF = 'Georgia, "Times New Roman", serif', CODE = getComputedStyle(root).getPropertyValue('--mono').trim();
+	const SMALL = '10.5px ' + SERIF, FONT = '11px ' + SERIF, TITLE = 'bold 12px ' + SERIF, MONO = '10px ' + CODE;
 	// the map's: a free block, the gaps between cells, the weights, what
 	// vLLM holds back, the null block, a free block still holding a prefix,
 	// and free blocks too scattered for the next run, hatched the other way
@@ -93,6 +93,22 @@
 	// reserved, tokens to come, so they read as the tokens' own
 	const tint = (colour, alpha = 0.4) => 'rgba('
 		+ [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16)).join(', ') + ', ' + alpha + ')';
+	// a plot's frame round it, a to b across and top to foot down
+	function framed(cx, a, top, b, foot) {
+		cx.strokeStyle = C.line;
+		cx.lineWidth = 1;
+		cx.strokeRect(a - 0.5, top - 0.5, b - a + 1, foot - top + 1);
+	}
+	// a line across a plot or up it, dashed: the budget, a median, a 99th percentile
+	function dashed(cx, dash, x0, y0, x1, y1) {
+		cx.strokeStyle = C.ink;
+		cx.setLineDash(dash);
+		cx.beginPath();
+		cx.moveTo(x0, y0);
+		cx.lineTo(x1, y1);
+		cx.stroke();
+		cx.setLineDash([]);
+	}
 	// Text cut to a width, with an ellipsis
 	function cut(cx, text, w) {
 		if (cx.measureText(text).width <= w) return text;
@@ -725,21 +741,13 @@
 				tile.style.setProperty('--c', u.colour);
 				tile.innerHTML = '<div class="sv-tbar"><b>#' + (u.r.id + 1)
 					+ '</b><span></span></div><i class="sv-blk"></i>'
-					+ '<p class="sv-ask">' + ask(u.r, talk) + '</p><div class="sv-ans"><span lang="'
+					+ '<p class="sv-ask" lang="' + talk.lang + '">' + esc(message(talk)) + '</p><div class="sv-ans"><span lang="'
 					+ talk.lang + '"></span></div><i class="sv-prog"><i></i></i>';
 				wall.append(tile);
 				return { el: tile, st: tile.querySelector('.sv-tbar span'), blk: tile.querySelector('.sv-blk'),
 					ans: tile.querySelector('.sv-ans span'), prog: tile.querySelector('.sv-prog i'), key: '' };
 			});
 		});
-	}
-	// The user's turn, two lines of a bubble cut to its width: the message,
-	// the paste after it, the chat so far left for the tooltip; under it its
-	// tokens, the system prompt every prompt starts with in gold, then its own
-	function ask(r, talk) {
-		return '<span lang="' + talk.lang + '">' + esc(message(talk)) + '</span>'
-			+ '<small>' + (r.system ? '<b>' + fmt(r.system) + ' system</b> + ' : '')
-			+ fmt(r.prompt - r.system) + '</small>';
 	}
 	// The walls of the servers shown at t, each user's state worked out once
 	// a frame (states, as draw() has them); in Memory the first's tiles lit
@@ -780,76 +788,39 @@
 				tile.ans.textContent = tail ? answerText(v.chats[id], Math.max(0, c.shown - tail), c.shown) : '';
 				tile.prog.style.setProperty('--p', (c.shown / u.r.output * 100).toFixed(1) + '%');
 			});
-			const name = el.querySelector('[data-out="name"]');
+			const name = el.querySelector('[data-out="name"]'), out = upto(v.run.preempts, t);
 			setText(name,
 				i ? 'With ' + changeOf(versus).label : shown().length > 1 ? 'This server: ' + v.name : v.name);
 			setAttr(name, 'title', v.name);
 			setText(el.querySelector('[data-out="count"]'),
-				[counts.come && counts.come + ' to come', counts.waiting + ' waiting', counts.answering + ' answering',
-				counts.done + ' done', counts.refused && counts.refused + ' refused'].filter(Boolean).join(' · '));
-			drawEvent(el.querySelector('[data-out="event"]'), v, t, counts);
+				[[counts.come, 'to come'], [counts.waiting, 'waiting'], [counts.answering, 'answering'], [counts.done, 'done'],
+					[counts.refused, 'refused'], [out, 'preempted so far']].filter(([n]) => n).map(c => c.join(' ')).join(' · '));
+			const [said, kind] = eventAt(v, t, counts), event = el.querySelector('[data-out="event"]');
+			setAttr(event, 'class', 'sv-event' + (kind ? ' ' + kind : ''));
+			setText(event, said);
 		});
 	}
 	// forget what the tiles show, so that the next draw draws them all
 	const redrawTiles = () => tiles.forEach(side => side.forEach(x => (x.key = '')));
-	// What the step under way does, in a line over the wall; and when
-	// answers stall, why, so a wall that stops at once says what stopped it.
-	// A refused request counts on its own, neither served nor waiting
-	function drawEvent(el, v, t, counts) {
-		const steps = v.run.steps, k = E.stepAt(v.run, t), s = steps[k];
-		let text, kind = '';
+	// What the step under way is, in a word or two at the end of the counts,
+	// and its kind: a static batch, or a step that leaves answers stalled. A
+	// refused request counts on its own, neither served nor waiting, and its
+	// card says in full what it is too long for (refusal)
+	function eventAt(v, t, counts) {
+		const s = v.run.steps[E.stepAt(v.run, t)];
 		if (t >= v.end) {
 			const served = v.users.filter(u => u.served).length;
-			text = !served ? '<b>Every request refused</b>: ' + refusal(v)
-				: '<b>'
-					+ (v.run.refused ? served + ' served, ' + v.run.refused + ' refused' : 'All ' + served + ' served')
-					+ '</b> in ' + secs(v.end) + ', in ' + fmt(steps.length) + ' steps';
-		} else if (k < 0) {
-			text = counts.waiting ? 'Waiting for the batch to fill'
-				: counts.refused ? counts.refused + ' refused so far: ' + refusal(v) : 'No request has come yet';
-		} else if (t >= s.t1) {
-			text = v.whole && counts.waiting ? 'A batch filling: it waits a second at most for more to come'
-				: 'Nothing to run till the next request comes';
-		} else {
-			const n = { decode: 0, prefill: 0, recompute: 0, pad: 0, stall: 0 }, chunks = [];
-			for (const [id, tokens, , kd] of s.seqs) {
-				n[kd] += kd === 'stall' ? 1 : tokens;
-				if (kd === 'prefill' && !v.whole) chunks.push('#' + (id + 1));
-			}
-			const step = 'Step ' + fmt(k + 1),
-				took = secs(s.t1 - s.t0) + ', '
-					+ (s.cost.bound === 'memory' ? 'held by HBM' : 'held by the tensor cores');
-			const what = [];
-			if (n.decode) what.push(n.decode + ' answer' + (n.decode > 1 ? 's' : '') + ' a token each');
-			if (n.prefill) {
-				what.push(fmt(n.prefill) + ' prompt tokens'
-					+ (chunks.length ? ' (' + chunks.slice(0, 3).join(', ') + (chunks.length > 3 ? '…' : '') + ')'
-						: ''));
-			}
-			if (n.recompute) what.push(fmt(n.recompute) + ' computed again');
-			const news = [...s.joined.map(id => '#' + (id + 1) + ' joined'),
-				...s.out.map(id => '#' + (id + 1) + ' preempted'), ...s.left.map(id => '#' + (id + 1) + ' done')];
-			if (v.whole) {
-				kind = 'batch';
-				const b = v.run.batches[s.batch];
-				text = '<b>Batch ' + (s.batch + 1) + '</b>, ' + b.rows
-					+ ' rows, prompts padded to ' + fmt(b.len) + ' tokens: '
-					+ (s.into
-						? 'token ' + fmt(s.into) + ' of ' + fmt(b.longest)
-							+ ', its longest answer’s; nothing is sent till then' : 'its prompts going through');
-			} else if (n.stall) {
-				kind = 'stall';
-				text = '<b>' + n.stall + ' answer' + (n.stall > 1 ? 's' : '')
-					+ ' stalled</b> ' + (v.at.sched === 'prefill'
-					? 'while ' + fmt(n.prefill) + ' prompt tokens go through whole, '
-						+ secs(s.t1 - s.t0) + ': prefill first'
-					: 'this step: its ' + fmt(v.run.budget) + ' tokens went to those ahead')
-				+ ' · ' + step + ' · ' + took;
-			} else text = '<b>' + step + '</b> · ' + took + (what.length ? ' · ' + what.join(', ') : '')
-				+ (news.length ? ' · ' + news.slice(0, 4).join(', ') : '');
+			return [!served ? 'Every request refused, too long'
+				: v.run.refused ? served + ' served, ' + v.run.refused + ' refused' : 'All ' + served + ' served'];
 		}
-		setAttr(el, 'class', 'sv-event' + (kind ? ' ' + kind : ''));
-		setHTML(el, text);
+		if (!s) {
+			return [counts.waiting ? 'Waiting for the batch to fill'
+				: counts.refused ? 'Refused, too long' : 'No request has come yet'];
+		}
+		if (t >= s.t1) return [v.whole && counts.waiting ? 'A batch filling' : 'Nothing to run'];
+		if (v.whole) return ['Batch ' + (s.batch + 1), 'batch'];
+		const stalled = s.seqs.filter(([, , , kd]) => kd === 'stall').length;
+		return stalled ? [stalled + ' answer' + (stalled > 1 ? 's' : '') + ' stalled', 'stall'] : [''];
 	}
 
 	// ---- a block's slots ----
@@ -964,10 +935,10 @@
 	// what gpu_memory_utilization holds back; the cache's part opened out
 	// into the map below it. The room at the cells' sides, over them for the
 	// bar and the caption over the zoom, and under them
-	const EDGE = 8, TOP = 44, FOOT = 4;
+	const EDGE = 12, TOP = 66, FOOT = 8;
 	// cells from as large as this to no smaller than this, should the window
-	// be made very small. A pane wider than WIDE has room for longer words
-	const MOST_CELL = 24, LEAST_CELL = 2, WIDE = 640;
+	// be made very small
+	const MOST_CELL = 24, LEAST_CELL = 2;
 	// The cells the largest that leave the chats' rows their least (as
 	// _programs.scss sets them: --rows of --row and their gaps), of the height
 	// the rows and the map share, the body's less the gap between the panes,
@@ -1033,7 +1004,7 @@
 		const n = census(), key = [n.shared, n.used, n.cached, n.free, now.stranded].join();
 		if (key === geo.barKey) return;
 		geo.barKey = key;
-		const { W } = geo, x0 = EDGE, x1 = W - EDGE, y = 13, h = 11;
+		const { W } = geo, x0 = EDGE, x1 = W - EDGE, y = 20, h = 14;
 		cx.fillStyle = '#ffffff';
 		cx.fillRect(0, 0, W, geo.y0 - 1);
 		// what gpu_memory_utilization allows the cache, and what it has
@@ -1065,20 +1036,18 @@
 		paintBarWords(cx, { x0, x1, y, h, mem, weights, allowed, kv });
 		paintZoom(cx, xw, xk, y + h);
 	}
-	// the bar's words, the shorter in a narrow pane
+	// the bar's words
 	function paintBarWords(cx, { x0, x1, y, h, mem, weights, allowed, kv }) {
-		const wide = geo.W > WIDE, line = 10;
+		const line = 12;
 		cx.font = FONT;
 		cx.textAlign = 'left';
 		cx.fillStyle = C.ink;
-		cx.fillText('One H100 of the two, ' + gib(mem) + (wide ? ' as CUDA reports it' : ''), x0, line);
+		cx.fillText('One of the two H100s, ' + gib(mem), x0, line);
 		cx.fillStyle = '#ffffff';
-		cx.fillText((wide ? 'the weights, half the model’s: ' : 'weights, half: ') + gib(weights), x0 + 5, y + h - 2);
+		cx.fillText('weights ' + gib(weights), x0 + 6, y + h - 3);
 		cx.textAlign = 'right';
 		cx.fillStyle = C.ink;
-		cx.fillText('KV cache ' + gib(kv) + (at.cache < 1 ? ' of ' + gib(allowed) : '') + '  ·  '
-				+ gib(mem * (1 - E.UTIL)) + ' held back' + (wide ? ', gpu_memory_utilization ' + E.UTIL : ''),
-			x1, line);
+		cx.fillText('KV cache ' + gib(kv) + (at.cache < 1 ? ' of ' + gib(allowed) : ''), x1, line);
 	}
 	// The cache's part of the bar, from xw to xk at its foot, opened out to
 	// the map's width, and the map's caption over the zoom's edges, on the
@@ -1101,9 +1070,7 @@
 		cx.moveTo(xk - 0.5, foot);
 		cx.lineTo(gx1 - 0.5, gy);
 		cx.stroke();
-		const caption = fmt(run.N) + ' blocks of ' + BLOCK + ' tokens'
-			+ (geo.W > WIDE ? ', numbered as vLLM numbers them, ' : ', ')
-			+ mib(run.bytes / E.GPUS) + ' a block on each GPU';
+		const caption = fmt(run.N) + ' blocks of ' + BLOCK + ' tokens, ' + mib(run.bytes / E.GPUS) + ' each';
 		const mid = (gx0 + gx1) / 2, half = cx.measureText(caption).width / 2 + 4;
 		cx.fillStyle = '#ffffff';
 		cx.fillRect(mid - half, gy - 16, 2 * half, 13);
@@ -1287,7 +1254,7 @@
 	// they are stranded, external fragmentation; the rest free. Each step's
 	// slots as the engine counts them (its slots). Drawn once a run
 	// off-screen; the playhead and the pointer's guide over it
-	const R = { top: 16, foot: 19, left: 6, right: 6 };
+	const R = { top: 26, foot: 19, left: 12, right: 12 };
 	const SLOTS = [
 		{ key: 'system', label: 'system prompt', fill: C.gold,
 			tip: 'The system prompt’s blocks, one copy shared by every request that starts with it' },
@@ -1336,17 +1303,19 @@
 			}
 		}
 		// the frame: the cache's size at the top, the run's seconds at the foot
-		cx.strokeStyle = '#c9c5c9';
-		cx.strokeRect(R.left - 0.5, Y(run.N * BLOCK) - 0.5, W - R.left - R.right + 1, Y(0) - Y(run.N * BLOCK) + 1);
-		cx.font = FONT;
+		framed(cx, R.left, Y(run.N * BLOCK), W - R.right, Y(0));
+		const title = 'The cache over the run';
+		cx.font = TITLE;
 		cx.fillStyle = C.ink;
 		cx.textAlign = 'left';
-		cx.fillText('The cache over the run: ' + fmt(run.N)
-				+ ' blocks, stacked by what their slots hold; preemptions ticked in red', R.left, 11);
+		cx.fillText(title, R.left, 14);
+		const past = R.left + cx.measureText(title).width + 9;
+		cx.font = FONT;
 		cx.fillStyle = C.red;
+		if (run.preempts.length) cx.fillText('preemptions', past, 14);
 		for (const t of run.preempts) cx.fillRect(Math.round(X(t)) - 0.5, Y(run.N * BLOCK) - 4, 1, 4);
-		cx.fillStyle = C.mute;
-		cx.font = MONO;
+		cx.fillStyle = C.soft;
+		cx.font = SMALL;
 		E.ticks(0, endOf()).forEach((t, i) => {
 			cx.textAlign = i === 0 ? 'left' : X(t) > W - 30 ? 'right' : 'center';
 			cx.fillText(stamp(t), X(t), H - 5);
@@ -1447,12 +1416,37 @@
 	const TOP_TOKENS = 65536; // tokens at a box's top: a static batch's padded prompts run past the budget
 	const SHARE = { decode: C.navy, prefill: C.purple, recompute: C.red, pad: STATES.pad };
 	const GUTTER = 12; // between the halves
-	// the spans a box's plot from a to b gives its servers
+	// A box's plot, the same in all four so that their frames line up: the
+	// numbers of its own axis at its left and the other's under it, and with
+	// two servers their names over it
+	function plotOf(cv) {
+		const two = sides.length > 1, { cx, W, H } = fitCanvas(cv);
+		cx.font = SMALL;
+		return { cx, two, x0: 48, x1: W - 12, y0: two ? 24 : 6, y1: H - 20, under: H - 6 };
+	}
+	// the spans a plot from a to b gives its servers
 	function halves(a, b) {
 		if (sides.length < 2) return [[a, b]];
 		const mid = (a + b) / 2;
 		return [[a, mid - GUTTER / 2], [mid + GUTTER / 2, b]];
 	}
+	// a line across a plot at height y, with its number at its left
+	function rule(cx, { x0, x1, y0, y1 }, y, text) {
+		cx.fillStyle = C.grid;
+		if (y > y0 && y < y1) cx.fillRect(x0, y, x1 - x0, 1);
+		cx.fillStyle = C.soft;
+		cx.textAlign = 'right';
+		cx.fillText(text, x0 - 6, y + 3);
+	}
+	// the numbers under a span, at its start and its end
+	function endsOf(cx, a, b, under, from, to) {
+		cx.fillStyle = C.soft;
+		cx.textAlign = 'left';
+		cx.fillText(from, a, under);
+		cx.textAlign = 'right';
+		cx.fillText(to, b, under);
+	}
+	const decade = e => e < 0 ? 10 ** (e + 3) + ' ms' : 10 ** e + ' s';
 	const nameOfSide = i => (i ? 'with ' + changeOf(versus).label : sides[0].name);
 	// what a half says in a box's label, after its server's name when there are two
 	const forSide = (i, text) => (sides.length > 1 ? nameOfSide(i) + ': ' : '') + text;
@@ -1468,21 +1462,13 @@
 	const describe = (cv, text) => setAttr(cv, 'aria-label', text);
 	// The steps of the last WINDOW seconds: a column a step, as wide as it
 	// took and as tall as its tokens on a log scale, split by what they were;
-	// the budget dashed, the step under way outlined; then the key
+	// the budget dashed, the step under way outlined. The box's header is
+	// its key
 	function drawSteps(t) {
-		const two = sides.length > 1, { cx, W, H } = fitCanvas(stepsCv),
-			x0 = 30, x1 = W - 6, top = 16, foot = H - 13, labels = [];
+		const plot = plotOf(stepsCv), { cx, two, x0, x1, y0: top, y1: foot } = plot, labels = [];
 		const t1 = Math.max(t, WINDOW), t0 = t1 - WINDOW;
 		const Y = n => foot - Math.log10(1 + n) / Math.log10(TOP_TOKENS) * (foot - top);
-		cx.font = SMALL;
-		cx.textAlign = 'right';
-		for (const n of [1, 100, 10000]) {
-			const y = Math.round(Y(n));
-			cx.fillStyle = C.grid;
-			cx.fillRect(x0, y, x1 - x0, 1);
-			cx.fillStyle = C.faint;
-			cx.fillText(n >= 1000 ? n / 1000 + 'k' : n, x0 - 3, y + 3);
-		}
+		for (const n of [1, 100, 10000]) rule(cx, plot, Math.round(Y(n)), n >= 1000 ? n / 1000 + 'k' : n);
 		halves(x0, x1).forEach(([a, b], i) => {
 			const v = sides[i], X = s => a + (s - t0) / WINDOW * (b - a);
 			if (two) heading(cx, i, a, b);
@@ -1508,20 +1494,15 @@
 			}
 			if (!v.whole) {
 				const yb = Math.round(Y(v.run.budget)) + 0.5;
-				cx.strokeStyle = C.ink;
-				cx.setLineDash([3, 3]);
-				cx.beginPath();
-				cx.moveTo(a, yb);
-				cx.lineTo(b, yb);
-				cx.stroke();
-				cx.setLineDash([]);
+				dashed(cx, [3, 3], a, yb, b, yb);
 				cx.fillStyle = C.ink;
 				cx.textAlign = 'right';
-				cx.fillText('budget ' + fmt(v.run.budget), b, yb - 3);
+				cx.fillText('budget ' + fmt(v.run.budget), b - 6, yb + 11);
 			}
+			framed(cx, a, top, b, foot);
+			endsOf(cx, a, b, plot.under, secs(t0), t < WINDOW ? secs(t1) : 'now');
 			labels.push(forSide(i, fmt(count) + ' steps, ' + fmt(tokens) + ' tokens'));
 		});
-		drawStepsKey(cx, two, x0, x1, H, t0, t1, t);
 		describe(stepsCv, 'The steps of the last ' + WINDOW + ' seconds. ' + labels.join('; '));
 	}
 	// a step's tokens by what they were; a static batch's prompts padded to
@@ -1538,65 +1519,39 @@
 		}
 		return n;
 	}
-	// the colours' key, over the plot when the box is whole, the window's
-	// ends under it; under the halves, whose heads take the top
-	function drawStepsKey(cx, two, x0, x1, H, t0, t1, t) {
-		const key = [['answers', SHARE.decode], ['prompts', SHARE.prefill],
-			['again', SHARE.recompute], ['padding', SHARE.pad]];
-		const keyW = key.reduce((w, [word]) => w + cx.measureText(word).width, 0) + 3 * 8;
-		let x = Math.max(x0, two ? (x0 + x1 - keyW) / 2 : x1 - keyW);
-		cx.textAlign = 'left';
-		for (const [word, colour] of key) {
-			cx.fillStyle = colour;
-			cx.fillText(word, x, two ? H - 2 : 10);
-			x += cx.measureText(word).width + 8;
-		}
-		if (!two) {
-			cx.fillStyle = C.mute;
-			cx.fillText(secs(t0), x0, H - 2);
-			cx.textAlign = 'right';
-			cx.fillText(t < WINDOW ? secs(t1) : 'now', x1, H - 2);
-		}
-	}
-	// The blocks in use at the clock, as a share of those a request can be
-	// given, vLLM's kv_cache_usage: those held, then those free but still
-	// holding a prefix, then the free; and the server's figures so far
-	function drawUsage(t, states) {
-		const two = sides.length > 1, { cx, W } = fitCanvas(usageCv), labels = [];
-		cx.font = SMALL;
-		halves(6, W - 6).forEach(([a, b], i) => {
-			const v = sides[i], s = E.cacheAt(v.run, t), N = v.run.usable;
-			const held = s ? s.used : 0, cached = s ? s.cached : 0;
-			const running = states[i].filter(c => c.phase === 'answering').length,
-				waiting = states[i].filter(c => c.phase === 'waiting').length;
-			const recent = upto(v.made, t) - upto(v.made, t - 1),
-				out = upto(v.run.preempts, t), share = Math.round(held / N * 100);
-			const y = two ? 17 : 4;
+	// The share of the blocks a request can be given that are in use, vLLM's
+	// kv_cache_usage, over the run as far as the clock has come
+	function drawUsage(t) {
+		const plot = plotOf(usageCv), { cx, two, x0, x1, y0, y1 } = plot, end = endOf(), labels = [];
+		const Y = share => y1 - share * (y1 - y0 - 6);
+		for (const share of [0, 0.5, 1]) rule(cx, plot, Math.round(Y(share)), share * 100 + '%');
+		halves(x0, x1).forEach(([a, b], i) => {
+			const v = sides[i], X = s => a + s / end * (b - a);
+			const shareAt = s => (E.cacheAt(v.run, s)?.used || 0) / v.run.usable;
 			if (two) heading(cx, i, a, b);
-			cx.fillStyle = C.ink;
-			cx.textAlign = 'left';
-			cx.fillText(cut(cx, share + '% of ' + fmt(N) + ' blocks', b - a), a, y + 9);
-			const by = y + 13, bh = 9, X = n => a + n / N * (b - a);
-			cx.fillStyle = '#ffffff';
-			cx.fillRect(a, by, b - a, bh);
+			// a point a pixel, its edge up and down at every jump
+			cx.beginPath();
+			cx.moveTo(a, y1);
+			for (let x = a, was = y1; x < X(t); x++) {
+				const y = Y(shareAt((x - a) / (b - a) * end));
+				cx.lineTo(x, was);
+				cx.lineTo(x, (was = y));
+			}
+			cx.strokeStyle = C.navy;
+			cx.lineWidth = 1.5;
+			cx.stroke();
+			cx.lineTo(X(t), y1);
+			cx.fillStyle = tint(C.navy, 0.28);
+			cx.fill();
+			const share = shareAt(t), text = Math.round(share * 100) + '%';
 			cx.fillStyle = C.navy;
-			cx.fillRect(a, by, X(held) - a, bh);
-			cx.fillStyle = CACHED;
-			cx.fillRect(X(held), by, X(held + cached) - X(held), bh);
-			cx.strokeStyle = C.faint;
-			cx.strokeRect(a + 0.5, by + 0.5, b - a - 1, bh - 1);
-			const refused = v.run.refused ? ', ' + v.run.refused + ' refused' : '';
-			const lines = two
-				? [running + ' running, ' + waiting + ' waiting',
-					fmt(recent) + ' tokens a second', out + ' preempted' + refused]
-				: [running + ' running, ' + waiting + ' waiting',
-					fmt(recent) + ' tokens made in the last second', out + ' preempted so far' + refused,
-					cached ? fmt(cached) + ' free blocks still hold a prefix' : ''];
-			cx.fillStyle = C.mute;
-			lines.filter(Boolean).forEach((l, j) => cx.fillText(cut(cx, l, b - a), a, by + bh + 12 + j * 13));
-			labels.push(forSide(i,
-				share + '% of ' + N + ' blocks in use, ' + running + ' running, '
-					+ waiting + ' waiting, ' + out + ' preempted'));
+			cx.font = 'bold ' + SMALL;
+			cx.textAlign = 'left';
+			cx.fillText(text, Math.min(X(t) + 5, b - 28), Math.min(Y(share) + 3, y1 - 4));
+			cx.font = SMALL;
+			framed(cx, a, y0, b, y1);
+			endsOf(cx, a, b, plot.under, '0 s', secs(end));
+			labels.push(forSide(i, text + ' of ' + fmt(v.run.usable) + ' blocks'));
 		});
 		describe(usageCv, 'KV cache usage. ' + labels.join('; '));
 	}
@@ -1604,29 +1559,19 @@
 	// first token is with it; the median and the 99th percentile so far
 	// ruled across, as vllm bench serve takes them
 	function drawTtft(t) {
-		const two = sides.length > 1, { cx, W, H } = fitCanvas(ttftCv),
-			x0 = 40, x1 = W - 8, y0 = two ? 18 : 6, y1 = H - 14, labels = [];
+		const plot = plotOf(ttftCv), { cx, two, x0, x1, y0, y1 } = plot, labels = [];
 		const span = lastArrival() * 1.03 || 1;
 		const worst = Math.max(1, ...sides.flatMap(v => v.firsts.map(f => f[1])));
 		const lo = -2, hi = Math.ceil(Math.log10(worst * 1.2));
-		const Y = s => y1 - (Math.log10(Math.max(s, 0.01)) - lo) / (hi - lo) * (y1 - y0);
-		cx.font = SMALL;
-		for (let e = lo; e <= hi; e++) {
-			const y = Math.round(Y(10 ** e));
-			cx.fillStyle = C.grid;
-			cx.fillRect(x0, y, x1 - x0, 1);
-			cx.fillStyle = C.faint;
-			cx.textAlign = 'right';
-			cx.fillText(e < 0 ? 10 ** (e + 3) + ' ms' : 10 ** e + ' s', x0 - 3, y + 3);
-		}
-		cx.textAlign = 'left';
-		cx.fillText('arrived at', x0, H - 2);
+		const low = y1 - 16; // the axis stands clear of the figures at the foot
+		const Y = s => low - (Math.log10(Math.max(s, 0.01)) - lo) / (hi - lo) * (low - y0);
+		// a decade a line, every other one named
+		for (let e = lo; e <= hi; e++) rule(cx, plot, Math.round(Y(10 ** e)), (e - lo) % 2 ? '' : decade(e));
 		halves(x0, x1).forEach(([a, b], i) => {
 			const v = sides[i], X = s => a + s / span * (b - a);
 			if (two) heading(cx, i, a, b);
-			cx.fillStyle = C.faint;
-			cx.textAlign = 'right';
-			cx.fillText(secs(span), b, H - 2);
+			framed(cx, a, y0, b, y1);
+			endsOf(cx, a, b, plot.under, (i ? '' : 'arrived at ') + '0 s', secs(span));
 			const come = v.firsts.slice(0, upto(v.firsts, t, f => f[0]));
 			for (const [, ttft, id] of come) {
 				cx.beginPath();
@@ -1635,22 +1580,16 @@
 				cx.fill();
 			}
 			if (!come.length) return labels.push(forSide(i, 'none yet'));
-			// the median, dashed, its figure under its line; the 99th
-			// percentile dotted, its figure over
+			// the median, dashed, and the 99th percentile, dotted, with their
+			// figures at the foot
 			const ttfts = come.map(f => f[1]), p50 = E.quantile(ttfts, 0.5), p99 = E.quantile(ttfts, 0.99);
-			[[p50, [5, 3], 11, 'p50 '], [p99, [2, 3], -3, 'p99 ']].forEach(([s, dash, dy, word]) => {
+			for (const [s, dash] of [[p50, [5, 3]], [p99, [2, 3]]]) {
 				const y = Math.round(Y(s)) + 0.5;
-				cx.strokeStyle = C.ink;
-				cx.setLineDash(dash);
-				cx.beginPath();
-				cx.moveTo(a, y);
-				cx.lineTo(b, y);
-				cx.stroke();
-				cx.setLineDash([]);
-				cx.fillStyle = C.ink;
-				cx.textAlign = 'right';
-				cx.fillText(word + secs(s), b, y + dy);
-			});
+				dashed(cx, dash, a, y, b, y);
+			}
+			cx.fillStyle = C.ink;
+			cx.textAlign = 'right';
+			cx.fillText(cut(cx, 'p50 ' + secs(p50) + ' · p99 ' + secs(p99), b - a - 16), b - 8, y1 - 5);
 			labels.push(forSide(i, 'p50 ' + secs(p50) + ', p99 ' + secs(p99)));
 		});
 		describe(ttftCv, 'Time to first token so far. ' + labels.join('; '));
@@ -1667,14 +1606,12 @@
 		return { come, bins };
 	}
 	function drawItl(t) {
-		const two = sides.length > 1, { cx, W, H } = fitCanvas(itlCv), y0 = two ? 34 : 22, y1 = H - 14, labels = [];
-		const n = (BINS.hi - BINS.lo) * BINS.per, spans = halves(8, W - 8);
+		const { cx, two, x0, x1, y0, y1, under } = plotOf(itlCv), n = (BINS.hi - BINS.lo) * BINS.per, labels = [];
 		// each server's bins, then the tallest share of either, for one scale
 		const sets = sides.map(v => v.whole ? null : gapsBy(v, t));
 		const most = Math.max(1e-9,
 			...sets.filter(x => x && x.come.length).map(x => Math.max(...x.bins) / x.come.length));
-		cx.font = SMALL;
-		spans.forEach(([a, b], i) => {
+		halves(x0, x1).forEach(([a, b], i) => {
 			const set = sets[i], X = s => a + (Math.log10(s) - BINS.lo) / (BINS.hi - BINS.lo) * (b - a);
 			if (two) heading(cx, i, a, b);
 			// a decade a line, every other one named when halved
@@ -1683,35 +1620,33 @@
 				cx.fillStyle = C.grid;
 				cx.fillRect(x, y0, 1, y1 - y0);
 				if (two && (e - BINS.lo) % 2) continue;
-				cx.fillStyle = C.faint;
+				cx.fillStyle = C.soft;
 				cx.textAlign = e === BINS.lo ? 'left' : e === BINS.hi ? 'right' : 'center';
-				cx.fillText(e < 0 ? 10 ** (e + 3) + ' ms' : 10 ** e + ' s', x, H - 2);
+				cx.fillText(decade(e), x, under);
 			}
-			const textY = two ? 22 : 10;
+			framed(cx, a, y0, b, y1);
+			const textY = y0 + 14; // in the plot, over the bars
 			cx.fillStyle = C.mute;
 			cx.textAlign = 'left';
 			if (!set) {
-				cx.fillText(two ? 'sent whole: a static' : 'a static batch sends each answer whole', a, textY);
-				if (two) cx.fillText('batch has no gaps', a, textY + 12);
+				cx.fillText(two ? 'sent whole: a static' : 'a static batch sends each answer whole', a + 8, textY);
+				if (two) cx.fillText('batch has no gaps', a + 8, textY + 13);
 				return labels.push(forSide(i, 'a static batch sends each answer whole'));
 			}
 			if (!set.come.length) return labels.push(forSide(i, 'none yet'));
 			const w = (b - a) / n;
 			cx.fillStyle = C.navy;
 			set.bins.forEach((count, j) => {
-				const h = count / set.come.length / most * (y1 - y0 - 4);
+				const h = count / set.come.length / most * (y1 - y0 - 22);
 				cx.fillRect(a + j * w + 1, y1 - h, w - 2, h);
 			});
 			const p50 = E.quantile(set.come, 0.5), p99 = E.quantile(set.come, 0.99);
 			cx.fillStyle = C.ink;
-			cx.fillText(cut(cx, 'p50 ' + secs(p50) + ' · p99 ' + secs(p99), b - a), a, textY);
-			for (const s of [p50, p99]) {
-				const x = X(s);
-				cx.beginPath();
-				cx.moveTo(x - 3, y0 - 6);
-				cx.lineTo(x + 3, y0 - 6);
-				cx.lineTo(x, y0 - 1);
-				cx.fill();
+			cx.textAlign = 'right';
+			cx.fillText(cut(cx, 'p50 ' + secs(p50) + ' · p99 ' + secs(p99), b - a - 16), b - 8, textY);
+			for (const [s, dash] of [[p50, [5, 3]], [p99, [2, 3]]]) {
+				const x = Math.round(X(s)) + 0.5;
+				dashed(cx, dash, x, y0 + 20, x, y1);
 			}
 			labels.push(forSide(i, 'p50 ' + secs(p50) + ', p99 ' + secs(p99)));
 		});
@@ -2061,7 +1996,7 @@
 		if (view === 'users') {
 			drawPin(t);
 			drawSteps(t);
-			drawUsage(t, states);
+			drawUsage(t);
 			drawTtft(t);
 			drawItl(t);
 		} else {

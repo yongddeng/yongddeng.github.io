@@ -71,7 +71,7 @@
 
 	// what a post says it is, for its infotip and its phone row: its opening
 	// sentence, or what a post that opens on controls holds
-	const leadOf = p => p.xp.lead || (p.xp.about ? p.xp.about.join('. ') + '.' : '');
+	const leadOf = p => p.xp.about || p.xp.lead;
 	// "12 notes, 201 to 212"
 	function span(ps) {
 		const kind = ps.every(p => p.xp.about) ? 'program' : ps.some(p => p.xp.about) ? 'file' : 'note';

@@ -69,7 +69,7 @@ function rasterFig(el, seq) {
 		for (const m of [1, 16, 32, 48]) label(c, String(m), colX(m) + colW / 2, G.y0 + G.h + 14, 'center');
 		label(c, '64', G.x0 + G.w, G.y0 + G.h + 14, 'right');
 		label(c, 'n →', G.x0 + G.w + 8, G.y0 + G.h + 14);
-		label(c, 'dark where', G.x0 + G.w + 10, G.y0 + 12, 'left', COL.ink);
+		label(c, 'dark if', G.x0 + G.w + 10, G.y0 + 12, 'left', COL.ink);
 		label(c, 'Xₙ(ω) > ε', G.x0 + G.w + 10, G.y0 + 26, 'left', COL.ink);
 		label(c, 'faded', G.x0 + G.w + 10, G.y0 + 50);
 		label(c, 'before n', G.x0 + G.w + 10, G.y0 + 64);

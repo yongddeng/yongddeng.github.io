@@ -5,7 +5,7 @@ tags: cs300
 note: "307"
 icon: executable-gear.png
 winclass: exe-win sv-win
-description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by a small rewrite of vLLM's scheduler, each step timed by the roofline. In Users, the chats as the people who sent them see them, in English, Korean and other languages, each answer coming in as the engine makes its tokens, the steps, the cache and the latencies under them, and a second server beside the first serving the same chats; in Memory, the chats a line each over the KV cache, block by block, and the cache through the run. From static batches, through prefill first, to chunked prefill, the cache contiguous or paged, prefix caching, bf16 or fp8, and the load.
+description: Twenty-four chats answered by Llama 3.1 70B on two H100s, under a small rewrite of vLLM's scheduler, from static batches to chunked prefill.
 ---
 
 <div class="exe sv view-users" tabindex="0" role="region" aria-label="scheduler.exe: Space plays and pauses, the left and right arrows step, Shift ten steps, Home and End go to the run’s start and end; Tab reaches the chats, Enter picks one, Escape lets go of it; and ? lights the parts with a What's This? card">
@@ -51,14 +51,12 @@ description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by
 <div class="sv-users">
 <div class="sv-sides" data-wt="chats">
 <section class="sv-side" data-side="0">
-<header class="sv-head"><b data-out="name"></b><span data-out="count"></span></header>
-<p class="sv-event" data-out="event"></p>
+<header class="sv-head"><b data-out="name"></b><span data-out="count"></span><span class="sv-event" data-out="event"></span></header>
 <p class="sv-why-line" data-out="why"></p>
 <div class="sv-wall"></div>
 </section>
 <section class="sv-side" data-side="1" hidden>
-<header class="sv-head"><b data-out="name"></b><span data-out="count"></span></header>
-<p class="sv-event" data-out="event"></p>
+<header class="sv-head"><b data-out="name"></b><span data-out="count"></span><span class="sv-event" data-out="event"></span></header>
 <div class="sv-wall"></div>
 </section>
 </div>
@@ -76,16 +74,14 @@ description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by
 <p class="sv-key" data-out="key"></p>
 </section>
 </div>
-<section class="sv-box">
-<span class="sv-box-title" role="heading" aria-level="2">The server</span>
 <div class="sv-strip">
 <section class="sv-pane" data-wt="steps">
-<header title="Each step a column as wide as it took, as tall as its tokens on a log scale, split by what they were: answers’ next tokens, prompts going through, prompts and answers computed again after a preemption, a static batch’s padding">The steps, last <span data-out="window"></span> s <i>tokens, log</i></header>
+<header title="Each step a column as wide as it took, as tall as its tokens on a log scale, split by what they were: answers’ next tokens, prompts going through, prompts and answers computed again after a preemption, a static batch’s padding">The steps, last <span data-out="window"></span> s <i data-kind="decode">answers</i><i data-kind="prefill">prompts</i><i data-kind="recompute">again</i><i data-kind="pad">padding</i></header>
 <canvas class="sv-steps" role="img" aria-label="The steps of the last two seconds, each as wide as its time and as tall as its tokens"></canvas>
 </section>
 <section class="sv-pane" data-wt="usage">
 <header title="The blocks of the KV cache in use, as vLLM’s kv_cache_usage counts them, of those a request can be given, the null block not among them; a free block still holding a prefix counts as free">KV cache usage</header>
-<canvas class="sv-usage" role="img" aria-label="How much of the KV cache is in use, and the run’s figures so far"></canvas>
+<canvas class="sv-usage" role="img" aria-label="How much of the KV cache is in use, over the run"></canvas>
 </section>
 <section class="sv-pane" data-wt="ttft">
 <header title="Each request’s time to first token, against when it arrived: a dot as its first token reaches its user, for a static batch with its last; the median and the 99th percentile of those so far, as vllm bench serve reports them">Time to first token</header>
@@ -96,7 +92,6 @@ description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by
 <canvas class="sv-itl" role="img" aria-label="How the gaps between tokens are spread"></canvas>
 </section>
 </div>
-</section>
 <section class="lit-pane sv-time" data-wt="river">
 <canvas class="sv-river" role="img" aria-label="The cache over the run, in blocks, stacked by kind, with the playhead; drag across it to move through the run"></canvas>
 </section>
@@ -107,11 +102,11 @@ description: Twenty-four chat requests served to Llama 3.1 70B over two H100s by
 <p data-note="engine">The engine, in vLLM’s names. The scheduler fills a step a static batch at a time, the oldest way, or whole prompts first with the decodes waiting, or chunks of prompts beside the decodes within a token budget, vLLM’s v1 scheduler. The KV cache is contiguous, a run of blocks a request set aside for its prompt and max_tokens, or paged, blocks as tokens need them, from anywhere (PagedAttention), with prefix caching a paged cache’s only. kv_cache_dtype halves the bytes in fp8, num_gpu_blocks sets the cache’s size and max_num_seqs the most requests a step runs.</p>
 <p data-note="chats">The chats. In Users, as the people who sent them see them, a tile a request, each answer coming in as the engine makes its tokens; compare with puts a second server beside the first, serving the same chats. In Memory, a line each over the KV cache, with why the head of the queue waits. A click on a chat, or Enter on one reached by Tab, picks it, with what it did from its arrival to its last token; Escape lets go.</p>
 <p data-note="cache">The KV cache, a cell a block, in the order vLLM numbers them, each filled as its sixteen slots hold tokens, under a bar of one GPU’s memory: what the weights take, what gpu_memory_utilization holds back, and the cache.</p>
-<p data-note="river">The cache over the whole run, in blocks, stacked by kind, with the playhead where the clock is. A drag across it moves through the run, as the seek field does.</p>
+<p data-note="river">The cache over the whole run, in blocks, stacked by kind, with the playhead where the clock is, and a red tick over it for each preemption. A drag across it moves through the run, as the seek field does.</p>
 <p data-note="steps">The steps of the last two seconds, each a column as wide as it took and as tall as its tokens on a log scale, split by what they were: answers’ next tokens, prompts going through, prompts and answers computed again after a preemption, and a static batch’s padding.</p>
-<p data-note="usage">KV cache usage: the blocks in use, as vLLM’s kv_cache_usage counts them, of those a request can be given, the null block not among them; a free block still holding a prefix counts as free. Under it, the requests running and waiting, the tokens made in the last second and the preemptions so far.</p>
-<p data-note="ttft">Time to first token: a dot for each request as its first token reaches its user, against when it arrived, for a static batch with its last; the median and the 99th percentile of those so far, as vllm bench serve reports them.</p>
-<p data-note="itl">Between tokens: the gaps between an answer’s tokens as they reach its user, every answer’s, on a log scale, vllm bench serve’s inter-token latency, with its median and 99th percentile.</p>
+<p data-note="usage">KV cache usage: the blocks in use, as vLLM’s kv_cache_usage counts them, of those a request can be given, the null block not among them; a free block still holding a prefix counts as free. It is drawn over the run, as far as the clock has come.</p>
+<p data-note="ttft">Time to first token: a dot for each request as its first token reaches its user, against when it arrived, for a static batch with its last; the median, dashed, and the 99th percentile, dotted, of those so far, as vllm bench serve reports them.</p>
+<p data-note="itl">Between tokens: the gaps between an answer’s tokens as they reach its user, every answer’s, on a log scale, vllm bench serve’s inter-token latency, with its median dashed and its 99th percentile dotted.</p>
 </div>
 <a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>
 </div>

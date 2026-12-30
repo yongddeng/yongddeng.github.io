@@ -40,7 +40,7 @@ FIGS['201/borel'] = el => {
 		}
 		frameBox(c, P);
 		for (const [n, s] of [[1, '1'], [10, '10'], [100, '10²'], [1000, '10³'], [10000, '10⁴']]) label(c, s, X(n), P.y0 + 13, 'center');
-		label(c, 'n →', P.x1 + 8, P.y0 + 13);
+		label(c, 'n →', P.x1 - 18, P.y0 + 13, 'right');
 		label(c, 'ω', P.x0 - 8, (P.y0 + P.y1) / 2 + 4, 'right');
 		label(c, 'a mark where Aₙ occurs, independent, P(Aₙ) = n⁻ᵖ', P.x0, 12, 'left', COL.ink);
 		label(c, p <= 1 ? 'Σ n⁻ᵖ = ∞' : `Σ n⁻ᵖ = ${zeta(p).toFixed(3)}`, P.x1, 12, 'right', COL.black);

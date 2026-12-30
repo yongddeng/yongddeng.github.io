@@ -1,6 +1,6 @@
-# 306. positional.exe: its seven methods, a row of each table on its page
-# (_programs/positional.html) and a shape in its scene. The script has their maths
-# by id (assets/js/positional.js). Ink is a method's colour, kept if its score sees
+# 306. toy-pe.exe: its seven methods, a row of each table on its page
+# (_programs/toy-pe.html) and a shape in its scene. The script has their maths
+# by id (assets/js/toy-pe.js). Ink is a method's colour, kept if its score sees
 # only the distance and broken if not. Has is which of the four properties it has,
 # enters the TeX of where position goes in, and fold the part of the page with its proof
 - id: sin

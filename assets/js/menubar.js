@@ -109,7 +109,7 @@
 	}
 
 	// A program's views, one entry per [data-view] button, per fold named so
-	// as positional.exe has, or per editor tab as device.exe has, named as the button is: by its words, or for an icon
+	// as toy-pe.exe has, or per editor tab as device.exe has, named as the button is: by its words, or for an icon
 	// by its title up to the colon. Choosing one presses the button, so the
 	// program switches as it would. The tabs of files stepped into are the
 	// debugger's, not views

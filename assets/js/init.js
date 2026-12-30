@@ -44,14 +44,14 @@
 	const SV_LO = -8, SV_HI = 1, SV_BIN = 0.25; // the histogram's log₁₀ σ
 	const INK = {
 		ink: '#1d3c8f', tail: '#b8780f', text: '#4d4852', grid: '#ebe8e2', frame: '#808080', bad: '#a40000',
-		act: '#1f7a55', weight: '#9b3f8f', input: '#5b5560', paper: '#fdfcf8', sign: '#2b2730', norm: '#4d79c7',
+		act: '#1f7a55', weight: '#9b3f8f', input: '#5b5560', paper: '#fdfcf8', sign: '#2b2730', norm: '#4d79c7', line: '#bdb6c0', soft: '#6b6570',
 		grad: '#a8322d', gate: '#c77a2c',
 	};
 	// a line's colour by what it holds: the input, a layer's sums, the sums normalised, or what the activation makes of
 	// them; and on the way back the gradient at a, past the gate φ′, and past the norm too
 	const KIND = { input: INK.input, sum: INK.ink, norm: INK.norm, out: INK.act, back: INK.grad, slope: INK.gate, gated: INK.gate };
 	// the panes set as a printed page is: a serif, and each line's name in italic, as maths
-	const SERIF = 'Georgia, "Times New Roman", serif', FONT = '11px ' + SERIF, BOLD = 'bold 12.5px ' + SERIF, NAME = 'italic 14px ' + SERIF;
+	const SERIF = 'Georgia, "Times New Roman", serif', FONT = '11px ' + SERIF, BOLD = 'bold 12px ' + SERIF, EMPH = 'bold 11px ' + SERIF, NAME = 'italic 14px ' + SERIF;
 
 	// ---- the scales, each the weights' variance it sets, with no bias, and what
 	// to look at where its button is down, by view and activation ----
@@ -630,7 +630,7 @@
 	}
 
 	// ---- state, and what it computes; `at` is the step Run is at, up the layers and in Units back down them ----
-	const S = { act: 'tanh', norm: 'none', w: 1, b: 0, draw: 'gauss', wiring: 'dense', L: 16, layer: 3, at: 3, view: 'units', beside: 'charts' };
+	const S = { act: 'tanh', norm: 'none', w: 1, b: 0, draw: 'gauss', wiring: 'dense', L: 16, layer: 1, at: 1, view: 'units', beside: 'charts' };
 	const last = () => (S.view === 'units' ? 2 * S.L : S.L), layerAt = step => (step <= S.L ? step : 2 * S.L + 1 - step);
 	const blend = (x, y, u) => x.map((v, j) => v + (y[j] - v) * u);
 	// the clock: step n is under way while tau goes from n − 1 to n, and at rest tau is S.at. A step's beats, as
@@ -735,11 +735,9 @@
 		// c = 1 is stable up to χ₁ = 1, which rounding can put a hair above 1
 		const c = isFinite(fp.q) && fp.chi > 1 + 1e-9 ? cStar(ACTS[S.act], S.w, S.b, fp.q, NORMS[S.norm] ? 1 : fp.q) : 1;
 		const ceiling = c < 0.99 ? K * Math.sqrt(2 * fp.q * (1 - c)) : NaN;
-		// the first layer the drawn length falls a third short of √χ, on its way to that ceiling
-		const bend = isFinite(ceiling) ? len.findIndex((v, l) => l > 1 && v < guide[l] / 1.5) : -1;
 		let reach = 0;
 		for (const xy of rings.slice(1)) for (let k = 0; k < K; k++) reach = Math.max(reach, Math.hypot(xy[2 * k], xy[2 * k + 1]));
-		return { rings, share, len, guide, ceiling, bend, reach, sv: jacobian(fp.q) };
+		return { rings, share, len, guide, ceiling, reach, sv: jacobian(fp.q) };
 	}
 	// mean field's q by layer from unit inputs, χ at each layer's q, the fixed points, and the view's own.
 	// Under a norm the activation reads ẑ of variance 1 at every layer, and χ is over the q the norm divides by.
@@ -765,95 +763,33 @@
 		cx.beginPath();
 		points.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
 	}
-	// a key a series, each in its colour, along the baseline y from x
-	function keyed(cx, keys, x, y) {
-		cx.font = FONT;
-		for (const [colour, text] of keys) {
+	// words along the baseline y from x, each in its colour and perhaps a face of its own
+	function keyed(cx, keys, x, y, gap = 10) {
+		cx.textAlign = 'left';
+		for (const [colour, text, font = FONT] of keys) {
+			cx.font = font;
 			cx.fillStyle = colour;
 			cx.fillText(text, x, y);
-			x += cx.measureText(text).width + 10;
+			x += cx.measureText(text).width + gap;
 		}
 	}
-	// its heading: the title in bold, a key a series beside it, notes under it
-	function heading(cx, title, keys, notes = []) {
-		cx.textAlign = 'left';
-		cx.fillStyle = '#000000';
-		cx.font = BOLD;
-		cx.fillText(title, 8, 15);
-		keyed(cx, keys, 8 + cx.measureText(title).width + 10, 15);
-		cx.fillStyle = INK.text;
-		notes.forEach((text, i) => cx.fillText(text, 8, 27 + 12 * i));
+	// its heading: the title in bold, and what goes beside it
+	const heading = (cx, title, ...beside) => keyed(cx, [['#000000', title, BOLD], ...beside], 10, 17);
+	// a chart's frame, and the numbers under it with its axis's letter at the end
+	function boxed(cx, x, y, wide, tall) {
+		cx.strokeStyle = INK.line;
+		cx.lineWidth = 1;
+		cx.strokeRect(x - 0.5, y - 0.5, wide + 1, tall + 1);
 	}
-	// a log axis by layer: its dots as measured, the bold layer's larger, and a
-	// line beside them; a level dashed across and a layer marked if there are any;
-	// two decades at least, up from the dots
-	function byLayer(cv, { dots, line, ink }, level, mark) {
-		const { cx, W, H } = fitCanvas(cv), L = S.L, x0 = 40, x1 = W - 10, y0 = H - 20, y1 = 46;
-		const X = l => x0 + (l - 1) / (L - 1) * (x1 - x0);
-		let lo = Infinity, hi = -Infinity;
-		for (const arr of [dots, line]) for (let l = 1; l <= L; l++) {
-			const v = arr[l];
-			if (v > 0 && isFinite(v)) { lo = Math.min(lo, Math.log10(v)); hi = Math.max(hi, Math.log10(v)); }
-		}
-		if (isFinite(level)) hi = Math.max(hi, Math.log10(level));
-		// nothing above 0, as when every weight is 0: a log axis has no place for it
-		if (!isFinite(lo)) {
-			cx.font = FONT;
-			cx.fillStyle = INK.text;
-			cx.textAlign = 'center';
-			cx.fillText('0 at every layer, below any log axis', (x0 + x1) / 2, (y0 + y1) / 2);
-			return cx;
-		}
-		lo = Math.floor(lo - 0.05);
-		hi = Math.ceil(hi + 0.05);
-		if (hi - lo < 2) hi = lo + 2;
-		const Y = v => y0 - (Math.log10(v) - lo) / (hi - lo) * (y0 - y1);
+	function axis(cx, marks, y, name, end, align = 'right') {
 		cx.font = FONT;
-		cx.textAlign = 'right';
-		const step = Math.max(1, Math.ceil((hi - lo) / 5));
-		for (let e = lo; e <= hi; e += step) {
-			const y = Math.round(Y(10 ** e)) + 0.5;
-			cx.strokeStyle = INK.grid;
-			cx.lineWidth = 1;
-			cx.beginPath(); cx.moveTo(x0, y); cx.lineTo(x1, y); cx.stroke();
-			cx.fillStyle = INK.text;
-			cx.fillText(decade(e), x0 - 4, y + 3);
-		}
-		cx.textAlign = 'center';
-		for (const l of [1, L / 2, L]) cx.fillText(String(l), X(l), H - 6);
-		if (isFinite(level)) {
-			cx.strokeStyle = INK.frame;
-			cx.setLineDash([4, 3]);
-			cx.beginPath(); cx.moveTo(x0, Y(level)); cx.lineTo(x1, Y(level)); cx.stroke();
-			cx.setLineDash([]);
-		}
-		cx.strokeStyle = INK.tail;
-		cx.lineWidth = 1.2;
-		cx.setLineDash([5, 3]);
-		cx.beginPath();
-		let on = false;
-		for (let l = 1; l <= L; l++) {
-			const v = line[l];
-			if (!(v > 0 && isFinite(v))) { on = false; continue; }
-			on ? cx.lineTo(X(l), Y(v)) : cx.moveTo(X(l), Y(v));
-			on = true;
-		}
-		cx.stroke();
-		cx.setLineDash([]);
-		cx.fillStyle = ink;
-		for (let l = 1; l <= L; l++) {
-			const v = dots[l];
-			if (!(v > 0 && isFinite(v))) continue;
-			cx.beginPath(); cx.arc(X(l), Y(v), l === S.layer ? 3.6 : 2.2, 0, 2 * Math.PI); cx.fill();
-		}
-		if (mark > 0) {
-			const x = X(mark);
-			cx.strokeStyle = INK.frame;
-			cx.lineWidth = 1;
-			cx.beginPath(); cx.moveTo(x + 0.5, y1); cx.lineTo(x + 0.5, y0); cx.stroke();
-		}
-		return cx;
+		for (const [text, x] of marks) label(cx, text, x, y, 'center', INK.soft);
+		if (!name) return;
+		cx.font = 'italic ' + FONT;
+		label(cx, name, end, y, align, INK.sign);
+		cx.font = FONT;
 	}
+
 	// ---- Units: three layers on a ground that turns ----
 	// value across (u), the layers away from the input (v), height (h). A line
 	// is a layer's z or a, a dot a unit of the one input, the input nearest.
@@ -1218,11 +1154,11 @@
 	function titled({ cx, act, rows, down }) {
 		const norm = NORMS[S.norm], from = rows[0].l, to = rows[rows.length - 1].l;
 		const tug = [[INK.weight, '— adds'], [INK.weight, '╌ takes away']];
-		heading(cx, down ? `Layers ${to} to ${from}, the gradient coming back` : `Layers ${from} to ${to}, unit by unit`, []);
+		heading(cx, down ? `Layers ${to} to ${from}, the gradient coming back` : `Layers ${from} to ${to}, unit by unit`);
 		keyed(cx, down
 			? [[INK.grad, '● δa = Wᵀδz'], ...(norm ? [[INK.gate, '● δẑ = φ′(ẑ) δa, δz back through the norm']] : [[INK.gate, '● δz = φ′(z) δa']]), ...tug]
 			: [...(from > 1 ? [] : [[INK.input, '● x']]), [INK.ink, '● z = Wa + b'], ...(norm ? [[INK.norm, `● ẑ = ${norm.label}(z)`]] : []),
-				[INK.act, `● a = ${coded(act)}`], ...tug, [INK.text, `┄ ${100 * WIDE}%`]], 8, 28);
+				[INK.act, `● a = ${coded(act)}`], ...tug, [INK.text, `┄ ${100 * WIDE}%`]], 10, 32);
 	}
 	function drawGround(cv) {
 		const sc = scene(cv), { cx, project, across, half, deep, down, rows, lines, live } = sc;
@@ -1292,7 +1228,7 @@
 
 	// ---- Units' first chart: every layer's values a column, as deep as they lie densely, the signal's over the
 	// gradient's, each against mean field's ±2 standard deviations; pressed, it goes to a layer ----
-	const STRIP = { l: 42, r: 26, t: 42, b: 24, gap: 30, bins: 56, scale: 0.3, most: 0.9, dash: [4, 2.5] };
+	const STRIP = { l: 40, r: 14, t: 46, b: 22, gap: 28, bins: 56, scale: 0.3, most: 0.9, dash: [4, 2.5] };
 	// each layer's values as shares of the deepest the colour goes, `unit` of them to one of SIGNAL's
 	const columns = (layers, unit) => layers.map(values => {
 		const { bins, scale } = STRIP, { range } = SIGNAL, bw = 2 * range / bins, counts = new Float64Array(bins);
@@ -1306,14 +1242,13 @@
 		const { cx, W, H } = fitCanvas(cv), L = S.L, { l: x0, t, b, gap, bins, most, dash } = STRIP, R = SIGNAL.range, x1 = W - STRIP.r;
 		const wide = (x1 - x0) / L, tall = (H - t - gap - b) / 2, paper = rgb(INK.paper), top = Math.sqrt(data.m2b[L]) || 1;
 		const { up, back } = data.columns ||= { up: columns(data.H, 1), back: columns(data.G.z, top) };
-		// the first of the three layers the ground shows
-		const first = within(S.at > S.L ? S.layer - 1 : S.layer - FLOOR.shown, [0, L - FLOOR.shown]);
-		cx.font = FONT;
-		for (const { cols, ink, mean, unit, y } of [{ cols: up, ink: INK.ink, mean: data.q, unit: 1, y: t }, { cols: back, ink: INK.grad, mean: data.qb, unit: top, y: t + tall + gap }]) {
+		const charts = [
+			{ name: 'z', says: 'going up', cols: up, ink: INK.ink, mean: data.q, unit: 1, y: t },
+			{ name: 'δz', says: `coming back, over layer ${L}’s σ`, cols: back, ink: INK.grad, mean: data.qb, unit: top, y: t + tall + gap },
+		];
+		for (const { name, says, cols, ink, mean, unit, y } of charts) {
 			const Y = v => y + (1 - v / R) * tall / 2, to = rgb(ink);
-			cx.strokeStyle = INK.grid;
-			cx.lineWidth = 1;
-			cx.strokeRect(x0 - 0.5, y - 0.5, x1 - x0 + 1, tall + 1);
+			keyed(cx, [[ink, name, EMPH], [INK.soft, says]], x0, y - 7, 5);
 			for (let l = 1; l <= L; l++) cols[l].forEach((d, k) => {
 				if (d < 0.02) return;
 				cx.fillStyle = `rgb(${paper.map((p, j) => Math.round(p + (to[j] - p) * most * d)).join(', ')})`;
@@ -1321,27 +1256,23 @@
 				cx.fillRect(x0 + (l - 1) * wide + 0.4, y + tall * (1 - (k + 1) / bins), wide - 0.8, tall / bins + 0.4);
 			});
 			for (const side of [-2, 2]) stroke(cx, Array.from({ length: L }, (_, i) => [x0 + (i + 0.5) * wide, Y(within(side * Math.sqrt(mean[i + 1]) / unit, [-R, R]))]), INK.tail, 1.3, dash);
-			label(cx, tickText(R), x0 - 4, y + 6, 'right');
-			label(cx, '0', x0 - 4, Y(0) + 3, 'right');
-			label(cx, tickText(-R), x0 - 4, y + tall, 'right');
-			// the layers the ground shows, and the bold one
-			cx.strokeStyle = INK.frame;
-			cx.strokeRect(x0 + first * wide, y - 0.5, FLOOR.shown * wide, tall + 1);
+			for (const [v, dy] of [[R, 8], [0, 3], [-R, 0]]) label(cx, tickText(v), x0 - 6, Y(v) + dy, 'right', INK.soft);
+			boxed(cx, x0, y, x1 - x0, tall);
+			// the bold layer
 			cx.strokeStyle = '#000000';
-			cx.lineWidth = 1.6;
+			cx.lineWidth = 1.5;
 			cx.strokeRect(x0 + (S.layer - 1) * wide, y - 0.5, wide, tall + 1);
 		}
-		for (const l of [1, L / 2, L]) label(cx, String(l), x0 + (l - 0.5) * wide, H - 4);
-		heading(cx, 'Every layer’s values', []);
-		keyed(cx, [[INK.ink, '■ z going up'], [INK.tail, '╌ ±2σ, mean field']], 8, 30);
-		keyed(cx, [[INK.grad, `■ δz coming back, over layer ${L}’s σ`]], 8, t + tall + 16);
+		axis(cx, [1, L / 2].map(l => [String(l), x0 + (l - 0.5) * wide]), H - 7, 'l', x1);
+		heading(cx, 'Every layer’s values', [INK.tail, '╌ ±2σ']);
 	}
 
 	// ---- Units' second chart: how the bold layer comes by its values. Up it, the one input's 64 sums as their terms
 	// come in, and then the activation; back down it, the gate φ′ and then the sums of the gradient at the a below,
 	// from right to left ----
-	// where the sums' plot, the curve and the strip under the sums lie, and how far the ridges stand
-	const LAYER = { l: 46, r: 26, t: 50, b: 26, sums: 0.53, gap: 36, square: 38, room: 24, ridge: 17, side: 28, steps: 160 };
+	// Four boxes in two columns: the sums over their mean square, and the activation, `wide` across, over the spread of
+	// what it makes, the lower two `low` tall, with a band over the mean square for its number
+	const LAYER = { l: 40, r: 14, t: 46, b: 22, wide: 104, gap: 32, low: 46, band: 14, room: 10, ridge: 34, steps: 160 };
 	const AXES = [1, 1.5, 2, 3, 4, 5, 7.5, 10], REACH = 2.9; // an axis ends at one of these times a power of ten, past so many σ
 	function axisFor(...sets) {
 		const most = REACH * Math.sqrt(Math.max(...sets.map(meanSq)));
@@ -1395,7 +1326,7 @@
 	}
 	function drawLayer(cv) {
 		const { cx, W, H } = fitCanvas(cv), step = layerStep(), { l, down, count, ink, name, R, walks } = step, dense = S.wiring === 'dense';
-		const x0 = LAYER.l, x1 = Math.round(W * LAYER.sums), foot = H - LAYER.b, y1 = LAYER.t, y0 = foot - LAYER.square - LAYER.room;
+		const x0 = LAYER.l, x3 = W - LAYER.r, x2 = x3 - LAYER.wide, x1 = x2 - LAYER.gap, foot = H - LAYER.b, low = foot - LAYER.low, y1 = LAYER.t, y0 = low - LAYER.room;
 		const X = n => (down ? x1 - n / N * (x1 - x0) : x0 + n / N * (x1 - x0)), Y = v => (y0 + y1) / 2 - within(v / R, [-1, 1]) * (y0 - y1) / 2;
 		const whole = Math.floor(count), walk = i => {
 			const points = Array.from({ length: whole + 1 }, (_, n) => [X(n), Y(walks[n][i])]);
@@ -1406,16 +1337,16 @@
 		cx.lineJoin = 'round';
 		// the sums a term at a time, the ringed unit's in black, in the ±2σ their variance foretells. A convolution's
 		// units read different terms, so no one line is all of theirs
-		stroke(cx, [[x0, Math.round(Y(0)) + 0.5], [x1, Math.round(Y(0)) + 0.5]], INK.grid);
-		stroke(cx, [[x0 + 0.5, y1], [x0 + 0.5, y0 + 0.5], [x1, y0 + 0.5]], INK.frame);
-		for (const v of [-R, 0, R]) label(cx, fmt(v).replace('-', MINUS), x0 - 4, Y(v) + 3, 'right');
+		stroke(cx, [[x0, Y(0)], [x1, Y(0)]], INK.grid);
 		cx.globalAlpha = 0.3;
 		for (let i = 0; i < N; i++) stroke(cx, walk(i), ink, 0.7);
 		cx.globalAlpha = 1;
 		if (dense) for (const side of [-2, 2]) foretold(cx, step.so.map((v, n) => [X(n), Y(side * Math.sqrt(v))]), count);
 		stroke(cx, walk(picked), '#000000', 1.6);
+		for (const [v, dy] of [[R, 8], [0, 3], [-R, 0]]) label(cx, fmt(v).replace('-', MINUS), x0 - 6, Y(v) + dy, 'right', INK.soft);
+		boxed(cx, x0, y1, x1 - x0, y0 - y1);
 		// under them their mean square by then, against that variance
-		const most = 1.12 * Math.max(step.so[N], ...step.squares) || 1, V = v => foot - v / most * LAYER.square, square = step.squares.slice(0, whole + 1).map((v, n) => [X(n), V(v)]);
+		const most = 1.05 * Math.max(step.so[N], ...step.squares) || 1, V = v => foot - v / most * (LAYER.low - LAYER.band), square = step.squares.slice(0, whole + 1).map((v, n) => [X(n), V(v)]);
 		cx.globalAlpha = 0.14;
 		cx.fillStyle = ink;
 		path(cx, [[X(0), foot], ...square, [X(whole), foot]]);
@@ -1423,19 +1354,15 @@
 		cx.globalAlpha = 1;
 		stroke(cx, square, ink, 1.5);
 		if (dense) foretold(cx, step.so.map((v, n) => [X(n), V(v)]), count);
-		stroke(cx, [[x0 + 0.5, foot - LAYER.square], [x0 + 0.5, foot + 0.5], [x1, foot + 0.5]], INK.frame);
-		label(cx, '0', x0 - 4, foot + 3, 'right');
-		label(cx, `their mean square${count >= N ? `, ${fmt(+step.squares[N].toPrecision(2))}` : ''}`, down ? x1 - 4 : x0 + 6, foot - LAYER.square - 5, down ? 'right' : 'left', ink);
-		for (const n of [1, N / 2]) label(cx, String(n), X(n), foot + 12);
-		label(cx, down ? String(N) : `${N} terms`, down ? X(N) : x1 + 12, foot + 12, down ? 'center' : 'right');
+		boxed(cx, x0, low, x1 - x0, LAYER.low);
+		label(cx, `mean square ${fmt(+step.squares[whole].toPrecision(2))}`, down ? x1 - 5 : x0 + 5, low + 11, down ? 'right' : 'left', ink);
+		axis(cx, [1, N / 2].map(n => [String(n), X(n)]), H - 7, 'j', down ? x0 : x1, down ? 'left' : 'right');
 		if (count >= N) drawEnds(cx, step, x1, Y);
-		drawCurve(cx, step, { W, x1, x2: x1 + LAYER.gap, x3: W - LAYER.r, y1, y0, foot });
-		const act = ACTS[S.act];
-		heading(cx, down ? `Layer ${l}, from δa${exeSup(l)} back to ${name}${l > 1 ? exeSup(l - 1) : ''}` : `Layer ${l}, from its terms to a${exeSup(l)}`, []);
-		keyed(cx, [[ink, `— ${N} ${name}, a term at a time`], ...(dense ? [[INK.tail, '╌ ±2σ, and σ²']] : []), down ? [INK.gate, `— × φ′(${reading()}), the gate`] : [INK.act, `— a = ${coded(act)}`]], 8, 29);
+		drawCurve(cx, step, { x1, x2, x3, y1, y0, low, foot });
+		keyed(cx, [[ink, `${N} ${name}`, EMPH], [INK.soft, 'a term at a time']], x0, y1 - 7, 5);
+		heading(cx, down ? `Layer ${l}, from δa${exeSup(l)} back to ${name}${l > 1 ? exeSup(l - 1) : ''}` : `Layer ${l}, from its terms to a${exeSup(l)}`);
 	}
-	// where the sums end: going up their spread, or under a norm each led to where it leaves it;
-	// coming back a dot a unit, as on the ground
+	// where the sums end: under a norm each led to where it leaves it, and coming back a dot a unit, as on the ground
 	function drawEnds(cx, { z, read, walks, levels, down, R }, x1, Y) {
 		if (down) {
 			cx.fillStyle = INK.grad;
@@ -1447,48 +1374,39 @@
 			cx.lineWidth = 1.3;
 			cx.stroke();
 		} else if (NORMS[S.norm]) {
-			const from = x1 + 3, to = from + (LAYER.gap - 7) * levels;
+			const from = x1 + 3, to = from + (LAYER.gap - 6) * levels;
 			cx.globalAlpha = 0.45;
 			z.forEach((v, i) => stroke(cx, [[from, Y(v)], [to, Y(v + (read[i] - v) * levels)]], INK.norm, 0.7));
 			cx.globalAlpha = 1;
-		} else ridge(cx, bell(z, R), (share, h) => [x1 + 3 + LAYER.side * h, Y(R * (2 * share - 1))], INK.ink);
+		}
 	}
 	// the activation with what it reads up and what it makes of it across, on the sums' own axis, the layer's units on it
-	// and the ringed one's way through, and the spread of a along the foot. Coming back, its slope φ′ in its place, each
-	// unit sliding from × 1 to what its gradient is multiplied by
-	function drawCurve(cx, { down, done, read, Rz }, { W, x1, x2, x3, y1, y0, foot }) {
+	// and the ringed one's way through, over the spread of a. Coming back, its slope φ′ in its place, each unit sliding
+	// from × 1 to what its gradient is multiplied by
+	function drawCurve(cx, { down, done, read, Rz }, { x1, x2, x3, y1, y0, low, foot }) {
 		const act = ACTS[S.act], lo = down ? 0 : Math.max(act.lo, -Rz), hi = down ? 1 : Math.min(act.hi, Rz), pad = 0.1 * (hi - lo), v0 = lo - pad, v1 = hi + pad;
-		const f = down ? act.d : act.f, at = z => (down ? 1 + (f(z) - 1) * done : f(z));
+		const f = down ? act.d : act.f, at = z => (down ? 1 + (f(z) - 1) * done : f(z)), ink = down ? INK.gate : INK.act, z = read[picked];
 		const A = v => x2 + (within(v, [v0, v1]) - v0) / (v1 - v0) * (x3 - x2), Y = z => (y0 + y1) / 2 - within(z / Rz, [-1, 1]) * (y0 - y1) / 2;
 		stroke(cx, [[x2, Y(0)], [x3, Y(0)]], INK.grid);
-		stroke(cx, [[A(0), y1], [A(0), y0]], INK.grid);
-		stroke(cx, Array.from({ length: LAYER.steps + 1 }, (_, i) => { const z = Rz * (2 * i / LAYER.steps - 1); return [A(f(z)), Y(z)]; }), down ? INK.gate : INK.act, 1.9);
-		stroke(cx, [[x2, foot + 0.5], [x3, foot + 0.5]], INK.frame);
-		for (const v of new Set([lo, 0, hi])) label(cx, fmt(v).replace('-', MINUS), A(v), foot + 12);
-		if (!done) return;
-		const seen = down ? Math.min(1, 4 * done) : done, z = read[picked], [px, py] = [A(at(z)), Y(z)];
-		cx.fillStyle = '#000000';
-		cx.globalAlpha = 0.5 * seen;
-		for (const v of read) if (Math.abs(v) <= Rz) disc(cx, [A(at(v)), Y(v)], 1.8);
-		cx.globalAlpha = seen;
-		stroke(cx, [[down || NORMS[S.norm] ? x2 - 3 : x1, py], [px, py], [px, foot]], INK.frame, 1, [3, 3]);
-		cx.fillStyle = '#000000';
-		disc(cx, [px, py], 3.5);
-		if (down) {
-			// what the ringed unit's is multiplied by, on the outside of the slope, held in from the pane's edge
-			const text = `× ${fmt(+at(z).toPrecision(2))}`, edge = W - 4 - cx.measureText(text).width, near = px + 8 > edge;
-			const by = [text, Math.min(px + 8, edge), py + (z < 0 ? 5 : 0) + Math.sign(z || 1) * (near ? -14 : -6)];
-			cx.textAlign = 'left';
-			cx.lineWidth = 3;
-			cx.strokeStyle = '#ffffff';
-			cx.strokeText(...by);
-			label(cx, ...by, 'left', INK.gate);
+		for (const [top, end] of [[y1, y0], [low, foot]]) stroke(cx, [[A(0), top], [A(0), end]], INK.grid);
+		stroke(cx, Array.from({ length: LAYER.steps + 1 }, (_, i) => { const z = Rz * (2 * i / LAYER.steps - 1); return [A(f(z)), Y(z)]; }), ink, 1.9);
+		if (done) {
+			const seen = down ? Math.min(1, 4 * done) : done, [px, py] = [A(at(z)), Y(z)], reach = Math.max(-v0, v1);
+			ridge(cx, bell(read.map(at), reach), (share, h) => [A(reach * (2 * share - 1)), foot - LAYER.ridge * h], ink, seen);
+			cx.fillStyle = '#000000';
+			cx.globalAlpha = 0.5 * seen;
+			for (const v of read) if (Math.abs(v) <= Rz) disc(cx, [A(at(v)), Y(v)], 1.8);
+			cx.globalAlpha = seen;
+			stroke(cx, [[down || NORMS[S.norm] ? x2 : x1, py], [px, py], [px, foot]], INK.frame, 1, [3, 3]);
+			cx.fillStyle = '#000000';
+			disc(cx, [px, py], 3.5);
+			cx.globalAlpha = 1;
 		}
-		cx.globalAlpha = 1;
-		if (!down) {
-			const reach = Math.max(-v0, v1);
-			ridge(cx, bell(read.map(f), reach), (share, h) => [A(reach * (2 * share - 1)), foot - LAYER.ridge * h], INK.act, done);
-		}
+		boxed(cx, x2, y1, x3 - x2, y0 - y1);
+		boxed(cx, x2, low, x3 - x2, foot - low);
+		axis(cx, [...new Set([lo, 0, hi])].map(v => [fmt(v).replace('-', MINUS), A(v)]), foot + 15);
+		// coming back, what the ringed unit's is multiplied by too
+		keyed(cx, down ? [[ink, `× φ′(${reading()})`, EMPH], ...(done ? [[ink, `= ${fmt(+at(z).toPrecision(2))}`]] : [])] : [[ink, `a = ${coded(act)}`, EMPH]], x2, y1 - 7, 4);
 	}
 
 	// ---- Shape: the ring as a tube, turned by a drag ----
@@ -1554,7 +1472,8 @@
 		for (let l = 1; l <= L; l++) if (l !== S.layer) drawn(l, 0.9);
 		drawn(S.layer, 2.4, 1);
 		cx.globalAlpha = 1;
-		heading(cx, `A ring of ${K} inputs, layer by layer`, [], ['each layer on its own top two principal components · drag to turn']);
+		heading(cx, `A ring of ${K} inputs, layer by layer`);
+		keyed(cx, [[INK.soft, 'each layer on its own top two principal components']], 10, 32);
 		drawInset(cx, W);
 	}
 	// the bold layer's ring alone in the corner, scaled to fit, so its shape
@@ -1581,16 +1500,32 @@
 		cx.textAlign = 'center';
 		cx.fillText(`layer ${S.layer}, scaled to fit`, x0 + SIZE / 2, y0 + SIZE + 12);
 	}
-	// the ring's length by layer, on a log axis
+	// the ring's length by layer on a log axis, two decades of it at least: its dots as measured, the bold layer's larger,
+	// mean field's line beside them, and dashed across the most its points can span
+	const PLOT = { l: 40, r: 14, t: 30, b: 22 };
 	function drawLength(cv) {
-		const cx = byLayer(cv, { dots: data.len, line: data.guide, ink: INK.ink }, data.ceiling, data.bend), notes = [];
-		if (isFinite(data.ceiling)) notes.push(`dashed, the most ${K} points can span, K√(2q*(1 − c*))`);
-		if (data.bend > 0) notes.push(`from layer ${data.bend} it falls short, as neighbours near any two’s distance`);
-		heading(cx, 'The ring’s length', [[INK.ink, '● measured'], [INK.tail, '╌ √χ a layer']], notes);
+		const { cx, W, H } = fitCanvas(cv), L = S.L, x0 = PLOT.l, x1 = W - PLOT.r, y0 = H - PLOT.b, y1 = PLOT.t, { len, guide, ceiling } = data;
+		const seen = v => v > 0 && isFinite(v), X = l => x0 + (l - 0.5) / L * (x1 - x0), layers = Array.from({ length: L }, (_, i) => i + 1);
+		heading(cx, 'The ring’s length', [INK.ink, '● measured'], [INK.tail, '╌ √χ a layer']);
+		boxed(cx, x0, y1, x1 - x0, y0 - y1);
+		axis(cx, [1, L / 2].map(l => [String(l), X(l)]), H - 7, 'l', x1);
+		const logs = [...layers.flatMap(l => [len[l], guide[l]]), ceiling].filter(seen).map(Math.log10);
+		// nothing above 0, as when every weight is 0: a log axis has no place for it
+		if (!logs.length) return label(cx, '0 at every layer, below any log axis', (x0 + x1) / 2, (y0 + y1) / 2, 'center', INK.soft);
+		const lo = Math.floor(Math.min(...logs) - 0.05), hi = Math.max(lo + 2, Math.ceil(Math.max(...logs) + 0.05)), Y = v => y0 - (Math.log10(v) - lo) / (hi - lo) * (y0 - y1);
+		for (let e = lo; e <= hi; e += Math.max(1, Math.ceil((hi - lo) / 4))) {
+			const y = Y(10 ** e);
+			if (e > lo && e < hi) stroke(cx, [[x0, y], [x1, y]], INK.grid);
+			label(cx, decade(e), x0 - 6, y + (e === lo ? 0 : e === hi ? 8 : 3), 'right', INK.soft);
+		}
+		if (seen(ceiling)) stroke(cx, [[x0, Y(ceiling)], [x1, Y(ceiling)]], INK.frame, 1, [4, 3]);
+		stroke(cx, layers.filter(l => seen(guide[l])).map(l => [X(l), Y(guide[l])]), INK.tail, 1.3, [5, 3]);
+		cx.fillStyle = INK.ink;
+		for (const l of layers) if (seen(len[l])) disc(cx, [X(l), Y(len[l])], l === S.layer ? 3.6 : 2.2);
 	}
 	// the Jacobian's singular values, a histogram of log₁₀ σ
 	function drawJacobian(cv) {
-		const { cx, W, H } = fitCanvas(cv), x0 = 30, x1 = W - 10, y0 = H - 20, y1 = 34;
+		const { cx, W, H } = fitCanvas(cv), x0 = PLOT.l, x1 = W - PLOT.r, y0 = H - PLOT.b, y1 = PLOT.t;
 		const bins = Math.round((SV_HI - SV_LO) / SV_BIN), counts = new Float64Array(bins);
 		let below = 0, above = 0;
 		for (const sv of data.sv) {
@@ -1599,32 +1534,20 @@
 			else if (e >= SV_HI) above++;
 			else counts[Math.floor((e - SV_LO) / SV_BIN)]++;
 		}
-		// an end bin either side for σ past the axis, one bar's width from the bins
+		// an end bin either side for σ past the axis, one bar's width from the bins, and room over the bars for σ = 1
 		const bw = (x1 - x0) / (bins + 4), X = e => x0 + 2 * bw + (e - SV_LO) / (SV_HI - SV_LO) * bins * bw;
-		const max = Math.max(1, below, above, ...counts), tall = v => v / max * (y0 - y1);
-		cx.font = FONT;
+		const max = Math.max(1, below, above, ...counts), tall = v => v / max * (y0 - y1 - 22);
 		cx.fillStyle = INK.bad;
 		cx.fillRect(x0, y0 - tall(below), bw - 1, tall(below));
 		cx.fillRect(x1 - bw, y0 - tall(above), bw - 1, tall(above));
 		cx.fillStyle = INK.ink;
 		counts.forEach((v, i) => cx.fillRect(X(SV_LO + i * SV_BIN), y0 - tall(v), Math.max(1, bw - 1), tall(v)));
-		cx.strokeStyle = INK.frame;
-		cx.lineWidth = 1;
-		cx.beginPath(); cx.moveTo(x0, y0 + 0.5); cx.lineTo(x1, y0 + 0.5); cx.stroke();
 		// σ = 1
-		cx.strokeStyle = INK.tail;
-		cx.lineWidth = 1.5;
-		cx.beginPath(); cx.moveTo(X(0), y1 - 4); cx.lineTo(X(0), y0); cx.stroke();
-		cx.fillStyle = INK.text;
-		cx.textAlign = 'left';
-		cx.fillText('< 10⁻⁸', x0, H - 6);
-		cx.textAlign = 'right';
-		cx.fillText('> 10', x1, H - 6);
-		cx.textAlign = 'center';
-		for (const e of [-6, -4, -2, 0]) cx.fillText(decade(e), X(e), H - 6);
-		cx.fillStyle = INK.tail;
-		cx.fillText('σ = 1', X(0), y1 - 6);
-		heading(cx, 'Singular values of ∂zᴸ/∂z¹', [], ['from one input at q*']);
+		stroke(cx, [[X(0), y1 + 16], [X(0), y0]], INK.tail, 1.5);
+		boxed(cx, x0, y1, x1 - x0, y0 - y1);
+		axis(cx, [['< 10⁻⁸', x0 + 6], ...[-6, -4, -2, 0].map(e => [decade(e), X(e)]), ['> 10', x1 - 6]], H - 7);
+		label(cx, 'σ = 1', X(0), y1 + 12, 'center', INK.tail);
+		heading(cx, 'Singular values of ∂zᴸ/∂z¹', [INK.soft, 'from one input at q*']);
 	}
 
 	// the bold layer's gradient on the way back, and without a norm the same from the layer above's
