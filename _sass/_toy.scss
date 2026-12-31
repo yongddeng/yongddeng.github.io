@@ -6,8 +6,9 @@
 @use "main";
 
 $toy-scale: 0.9;
-// the page's own faces, KaTeX's, as its equations are set
+// the figures' face, KaTeX's, as the equations are set, and the page's text, in System Properties' Font
 $toy-serif: KaTeX_Main, "Times New Roman", main.$serif;
+$toy-text: var(--font, #{$toy-serif});
 $toy-ink: #111111;
 $toy-grey: #444444;
 
@@ -82,8 +83,16 @@ $toy-grey: #444444;
 	top: 0;
 	overflow: hidden;
 }
+// the solids, and over them the words and lines
+.toy-solid {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+}
 .toy-cube {
 	display: block;
+	position: relative;
 	width: 100%;
 	height: 100%;
 	cursor: grab;
@@ -123,6 +132,7 @@ $toy-grey: #444444;
 .toy.matrices {
 	.toy-over { display: block; }
 	.toy-cube { cursor: default; }
+	.toy-solid { visibility: hidden; }
 }
 
 // the maths pane: a sticky map of the steps, then the page
@@ -179,10 +189,10 @@ $toy-grey: #444444;
 	.katex { font-size: 1em; line-height: 1; }
 }
 
-// the page, sized by System Properties' Text size
+// the page, in System Properties' Font and Text size
 .toy-page {
 	padding-top: 6px;
-	font: calc(var(--text, 13px) + 0.5px)/1.5 $toy-serif;
+	font: calc(var(--text, 13px) + 0.5px)/1.5 $toy-text;
 	color: $toy-ink;
 
 	b { font-weight: bold; }
@@ -200,13 +210,13 @@ $toy-grey: #444444;
 	}
 	h3 {
 		margin: 0 0 3px;
-		font: bold 1.33em/1.25 $toy-serif;
+		font: bold 1.33em/1.25 $toy-text;
 
 		span { margin-right: 10px; }
 	}
 	h4 {
 		margin: 12px 0 4px;
-		font: bold 1em/1.4 $toy-serif;
+		font: bold 1em/1.4 $toy-text;
 	}
 	summary {
 		cursor: pointer;
@@ -390,7 +400,7 @@ $toy-grey: #444444;
 			color: #000000;
 		}
 		.num { color: main.$navy; }
-		em { margin-left: 4px; font: italic 0.9em $toy-serif; color: $toy-grey; }
+		em { margin-left: 4px; font: italic 0.9em $toy-text; color: $toy-grey; }
 	}
 	&[open] .toy-preh::after { content: "−"; }
 }

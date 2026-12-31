@@ -139,9 +139,9 @@ function exeRunning(button, on) {
 function exeSpeeds() {
 	return [0.1, 0.25, 0.5, 1, 2, 4, 8];
 }
-// A select of the speeds, at `at`; `to` is told the one chosen
-function exeSpeed(select, at, to) {
-	select.innerHTML = exeSpeeds().map(function (v) {
+// A select of the speeds, or of a program's own, at `at`; `to` is told the one chosen
+function exeSpeed(select, at, to, speeds) {
+	select.innerHTML = (speeds || exeSpeeds()).map(function (v) {
 		return '<option value="' + v + '"' + (v === at ? ' selected' : '') + '>×' + v + '</option>';
 	}).join('');
 	select.addEventListener('change', function () {

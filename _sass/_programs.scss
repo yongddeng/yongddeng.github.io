@@ -1438,9 +1438,15 @@ $exe-mute: #4d4852;
 	output[data-out="b"] {
 		min-width: 6ch;
 	}
-	// as wide as “↓ layer 16 of 16”
+	// as wide as “backward 16 of 16”
 	.exe-at {
-		min-width: 16ch;
+		min-width: 17ch;
+	}
+	// Units goes there and back: up to the middle in its sums' blue and on in its gradients' red, white over what is to come
+	&[data-view="units"] .exe-at {
+		background: linear-gradient(#ffffff, #ffffff) 100% 0 / calc(100% - var(--at)) 100% no-repeat,
+			linear-gradient(90deg, #1d3c8f 50%, #a8322d 50%) 0 100% / 100% 2px no-repeat,
+			linear-gradient(90deg, #dbe0f0 50%, #f3dfdb 50%);
 	}
 }
 // the ground and the tube turn under a drag, which on a touch screen is not a

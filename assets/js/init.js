@@ -35,7 +35,7 @@
 	const QN = 400;                  // the quantiles a line's values are kept as, for the river
 	const ARCS = 12;                 // the ring drawn in arcs of one hue each
 	const LMAX = 64;                 // the layers drawn, more than are shown: the seeds below were picked with this many
-	const STEP_MS = { up: 4500, back: 7000, shape: 620 }; // Run's pace at ×1, a layer a step, with time to see each
+	const STEP_MS = { up: 2500, back: 3900, shape: 620 }; // Run's pace at ×1, a layer a step, with time to see each
 	const GLIDE_MS = 360;            // the ground eases from one setting to the next
 	const PART = 8;                  // the river's spread is taken every so many terms of a sum, and eased between
 	const FLIGHT = 5;                // how many terms are on their way to a sum at once
@@ -61,6 +61,10 @@
 			linear: {
 				xavier: 'A linear unit hands on exactly what it summed, so each a line repeats the z line under it and nothing is bounded. Xavier’s σw² = 1 keeps the spread the same from layer to layer in the mean, and that alone holds it.',
 				he: 'A linear unit hands on exactly what it summed, and He’s σw² = 2 doubles the second moment at every layer. By layer 6 most dots have run off the axis and wait hollow at its ends.',
+			},
+			sigmoid: {
+				xavier: 'Sigmoid takes every sum into (0, 1), and one near 0 to about ½. So a layer hands on much the same however narrow its sums, and going up the spread settles within a few layers. Coming back it does not. The slope is at most ¼, so at Xavier’s σw² = 1 the gradient’s second moment falls to about 0.056 of itself at every layer.',
+				he: 'Sigmoid takes every sum into (0, 1), and one near 0 to about ½, so going up the spread settles within a few layers. Coming back the slope is at most ¼, and He’s σw² = 2 still leaves the gradient’s second moment only about a tenth of itself at every layer.',
 			},
 			tanh: {
 				xavier: 'tanh takes every sum into (−1, 1), so that band is all the next layer reads from. With σw² = 1 and no bias the weights give back less than tanh takes off, so the sums narrow with depth towards 0, where tanh is nearly the identity. Step on through the layers and the links straighten.',
@@ -91,10 +95,11 @@
 	// elsewhere. Units: each activation by its range, which is all the next layer reads from
 	const HANDS = {
 		linear: 'A linear unit hands on exactly what it summed. Its range is the whole line, so nothing bounds what the next layer is given, and the stack is one linear map of the input plus a bias.',
+		sigmoid: 'Sigmoid takes every sum into (0, 1), and one near 0 to about ½, so the signal settles at any σw². The slope is at most ¼, so χ is at most σw² / 16. With no bias the gradient is kept only at σw² ≈ 103, far past the slider’s end.',
 		tanh: 'tanh takes every sum into (−1, 1). However wide a layer’s sums, the next layer reads from that band alone, so mean field’s q can never pass σw² + σb². A wide sum is cut back hard and a narrow one hardly at all.',
 		relu: 'ReLU sends every negative sum to 0 and hands on the rest unchanged. Its range is the half line from 0, with no upper end, so it halves the second moment and bounds nothing. Only the weights hold the scale.',
 	};
-	// Shape: tanh by the slope χ₁ at q*, the others by their own law
+	// Shape: sigmoid and tanh by the slope χ₁ at q*, the others by their own law
 	const PHASES = [
 		{ below: 0.98, text: 'χ₁ is below 1 at q*, the ordered phase. Nearby inputs draw together and the ring shrinks towards a point.' },
 		{ below: 1.02, text: 'χ₁ is close to 1 at q*, near the edge of chaos. Nearby inputs keep their distance, so the length holds nearly level, while the ring’s span narrows slowly.' },
@@ -111,6 +116,7 @@
 			rms: 'RMSNorm divides each input’s 64 sums by their root mean square before the activation, so the blue ẑ lines hold E ẑ² = 1 at every layer, whatever σw² and the depth. E z² stops compounding and sits level from layer 2 at σw² E φ(ẑ)² + σb². Only σb² / σw² reaches ẑ, so Xavier and He build the same stack. It is LayerNorm without the centring, which sums of zero-mean weights hardly need (Zhang and Sennrich 2019).',
 		},
 		shape: {
+			sigmoid: 'A norm holds ẑ at variance 1, but it cannot make sigmoid any steeper. With no bias χ₁ is about 0.15 at any σw², and a bias lowers it further. So nearby inputs still draw together and the gradient still vanishes. The norm fixes the scale, not the slope.',
 			tanh: 'A norm holds ẑ at variance 1, where tanh still bends: χ₁ = σw² E φ′(ẑ)² / (σw² E φ(ẑ)² + σb²), 1.18 with no bias at any σw². So nearby inputs fly apart and the Jacobian’s σ² grows by about 1.18 a layer. The norm fixes the scale, not the phase. A bias of σb² = 0.07 σw² brings χ₁ to 1.',
 			relu: 'Under a norm ReLU’s χ₁ is (σw² / 2) / (σw² / 2 + σb²), so with no bias it is exactly 1 at any σw², the edge however the weights are scaled. A bias puts the stack in order.',
 			linear: 'Under a norm a linear stack’s χ₁ is σw² / (σw² + σb²), 1 with no bias and under 1 with one. With no bias each layer’s ring lies in a plane through 0, and the norm puts every input at the same distance from 0, so ẑ’s ring is a circle at every layer and the sums’ ring an ellipse, a circle only under orthogonal weights.',
@@ -144,8 +150,10 @@
 
 	// ---- mean field ----
 	// each activation as code writes a = φ(z), with its derivative and its range's ends
+	const logistic = x => 1 / (1 + Math.exp(-x));
 	const ACTS = {
 		linear: { code: 'z', f: x => x, d: () => 1, lo: -Infinity, hi: Infinity },
+		sigmoid: { code: 'sigmoid(z)', f: logistic, d: x => logistic(x) * (1 - logistic(x)), lo: 0, hi: 1 },
 		tanh: { code: 'tanh(z)', f: Math.tanh, d: x => 1 - Math.tanh(x) ** 2, lo: -1, hi: 1 },
 		relu: { code: 'relu(z)', f: x => (x > 0 ? x : 0), d: x => (x > 0 ? 1 : 0), lo: 0, hi: Infinity },
 	};
@@ -301,12 +309,23 @@
 			Z.push(WIRINGS[wiring](draw, entry, gauss));
 			zb.push(Float32Array.from({ length: N }, gauss));
 		}
-		const u = toN(pick()), v = pick(), along = dot(u, v) / N, x = toN(pick());
+		const u = toN(pick()), v = pick(), along = dot(u, v) / N, x = typical(Z[0], [toN(pick()), ...others(seed)]);
 		const rows = Float64Array.from({ length: ROWS * N }, gauss), signs = Float64Array.from({ length: ROWS * N }, () => (gauss() < 0 ? -1 : 1));
 		const fanIn = Z[0].slice(0, N).filter(z => z).length;
 		// the loss's gradient at the last layer's a for the river's inputs, drawn after the rest so that it leaves them as they were
 		const top = Float64Array.from({ length: ROWS * N }, gauss);
 		return { key, fanIn, Z, zb, u, v: toN(v.map((y, j) => y - along * u[j])), x, rows, signs, top };
+	}
+	// the one input: of a few draws, the one whose first sums have the mean square nearest their variance, so that the
+	// sums a term at a time are a fair picture of it. The rest come from normals of their own and leave every other draw as it was
+	const DRAWS = 24;
+	function others(seed) {
+		const gauss = normals(exeRng(seed + 2));
+		return Array.from({ length: DRAWS - 1 }, () => toN(Float64Array.from({ length: N }, gauss)));
+	}
+	function typical(Z, draws) {
+		const off = x => Math.abs(meanSq(Array.from({ length: N }, (_, i) => dot(x, Z.subarray(i * N, (i + 1) * N)))) / N - 1);
+		return draws.reduce((best, x) => (off(x) < off(best) ? x : best));
 	}
 	// the norms, each over a row's N sums, as PyTorch's start: γ = 1 and β = 0, and
 	// their eps, nn.RMSNorm's float32's own. LayerNorm takes the mean off, then
@@ -580,7 +599,7 @@
 	// holds many times a typical bin's count is a pile and keeps to itself, and a
 	// kernel folds back from a pile or an empty bin as from a wall. So a bell
 	// comes out smooth, a point mass stays a needle with the bell beside it whole,
-	// and nothing leaks past an edge such as ReLU's 0 or tanh's ±1
+	// and nothing leaks past an edge such as ReLU's 0, sigmoid's 0 and 1 or tanh's ±1
 	function ridgeOf(axis, values) {
 		const { range, bins, scale } = axis, bw = 2 * range / bins, counts = new Float64Array(bins), spread = new Float64Array(bins);
 		let inside = 0;
@@ -630,7 +649,7 @@
 	}
 
 	// ---- state, and what it computes; `at` is the step Run is at, up the layers and in Units back down them ----
-	const S = { act: 'tanh', norm: 'none', w: 1, b: 0, draw: 'gauss', wiring: 'dense', L: 16, layer: 1, at: 1, view: 'units', beside: 'charts' };
+	const S = { act: 'sigmoid', norm: 'none', w: 1, b: 0, draw: 'gauss', wiring: 'dense', L: 16, layer: 1, at: 1, view: 'units', beside: 'charts' };
 	const last = () => (S.view === 'units' ? 2 * S.L : S.L), layerAt = step => (step <= S.L ? step : 2 * S.L + 1 - step);
 	const blend = (x, y, u) => x.map((v, j) => v + (y[j] - v) * u);
 	// the clock: step n is under way while tau goes from n − 1 to n, and at rest tau is S.at. A step's beats, as
@@ -773,6 +792,8 @@
 			x += cx.measureText(text).width + gap;
 		}
 	}
+	// how wide such a row is
+	const span = (cx, keys, gap) => keys.reduce((wide, [, text, font = FONT]) => { cx.font = font; return wide + cx.measureText(text).width + gap; }, -gap);
 	// its heading: the title in bold, and what goes beside it
 	const heading = (cx, title, ...beside) => keyed(cx, [['#000000', title, BOLD], ...beside], 10, 17);
 	// a chart's frame, and the numbers under it with its axis's letter at the end
@@ -1343,7 +1364,10 @@
 		cx.globalAlpha = 1;
 		if (dense) for (const side of [-2, 2]) foretold(cx, step.so.map((v, n) => [X(n), Y(side * Math.sqrt(v))]), count);
 		stroke(cx, walk(picked), '#000000', 1.6);
-		for (const [v, dy] of [[R, 8], [0, 3], [-R, 0]]) label(cx, fmt(v).replace('-', MINUS), x0 - 6, Y(v) + dy, 'right', INK.soft);
+		// a gradient that has all but vanished has its power of ten taken out, and named inside the box
+		const power = v => (v > 0 && v < 1e-3 ? Math.floor(Math.log10(v)) : 0), e = power(R);
+		for (const [v, dy] of [[R, 8], [0, 3], [-R, 0]]) label(cx, fmt(+(v / 10 ** e).toPrecision(3)), x0 - 6, Y(v) + dy, 'right', INK.soft);
+		if (e) label(cx, `× ${exePower(e)}`, x0 + 5, y1 + 12, 'left', INK.soft);
 		boxed(cx, x0, y1, x1 - x0, y0 - y1);
 		// under them their mean square by then, against that variance
 		const most = 1.05 * Math.max(step.so[N], ...step.squares) || 1, V = v => foot - v / most * (LAYER.low - LAYER.band), square = step.squares.slice(0, whole + 1).map((v, n) => [X(n), V(v)]);
@@ -1355,12 +1379,17 @@
 		stroke(cx, square, ink, 1.5);
 		if (dense) foretold(cx, step.so.map((v, n) => [X(n), V(v)]), count);
 		boxed(cx, x0, low, x1 - x0, LAYER.low);
-		label(cx, `mean square ${fmt(+step.squares[whole].toPrecision(2))}`, down ? x1 - 5 : x0 + 5, low + 11, down ? 'right' : 'left', ink);
-		axis(cx, [1, N / 2].map(n => [String(n), X(n)]), H - 7, 'j', down ? x0 : x1, down ? 'left' : 'right');
+		const e2 = power(step.so[N]), brief = v => fmt(+(v / 10 ** e2).toPrecision(2));
+		const says = [[ink, `mean square ${brief(step.squares[whole])}`], ...(dense ? [[INK.tail, `σ² ${brief(step.so[whole])}`]] : []), ...(e2 ? [[INK.soft, `× ${exePower(e2)}`]] : [])];
+		keyed(cx, says, down ? x1 - 5 - span(cx, says, 6) : x0 + 5, low + 11, 6);
+		// along the foot, how many terms are in; a convolution's units each read but a few of the 64
+		axis(cx, [['1', X(1)]], H - 7);
+		label(cx, dense ? `${N} terms added` : `${N} units ${down ? 'above' : 'below'}`, down ? x0 : x1, H - 7, down ? 'left' : 'right', INK.soft);
 		if (count >= N) drawEnds(cx, step, x1, Y);
 		drawCurve(cx, step, { x1, x2, x3, y1, y0, low, foot });
-		keyed(cx, [[ink, `${N} ${name}`, EMPH], [INK.soft, 'a term at a time']], x0, y1 - 7, 5);
-		heading(cx, down ? `Layer ${l}, from δa${exeSup(l)} back to ${name}${l > 1 ? exeSup(l - 1) : ''}` : `Layer ${l}, from its terms to a${exeSup(l)}`);
+		keyed(cx, [[ink, `${N} ${name}`, EMPH], [INK.soft, 'as their terms add up']], x0, y1 - 7, 5);
+		heading(cx, down ? `Layer ${l}, from δa${exeSup(l)} back to ${name}${l > 1 ? exeSup(l - 1) : ''}` : `Layer ${l}, from its terms to a${exeSup(l)}`,
+			['#000000', `— unit ${picked + 1}`], ...(dense ? [[INK.tail, '╌ ±2σ']] : []));
 	}
 	// where the sums end: under a norm each led to where it leaves it, and coming back a dot a unit, as on the ground
 	function drawEnds(cx, { z, read, walks, levels, down, R }, x1, Y) {
@@ -1389,7 +1418,10 @@
 		const A = v => x2 + (within(v, [v0, v1]) - v0) / (v1 - v0) * (x3 - x2), Y = z => (y0 + y1) / 2 - within(z / Rz, [-1, 1]) * (y0 - y1) / 2;
 		stroke(cx, [[x2, Y(0)], [x3, Y(0)]], INK.grid);
 		for (const [top, end] of [[y1, y0], [low, foot]]) stroke(cx, [[A(0), top], [A(0), end]], INK.grid);
-		stroke(cx, Array.from({ length: LAYER.steps + 1 }, (_, i) => { const z = Rz * (2 * i / LAYER.steps - 1); return [A(f(z)), Y(z)]; }), ink, 1.9);
+		const curve = (of, colour, width) => stroke(cx, Array.from({ length: LAYER.steps + 1 }, (_, i) => { const z = Rz * (2 * i / LAYER.steps - 1); return [A(of(z)), Y(z)]; }), colour, width);
+		// going up, its slope too, thinner: what the gradient is multiplied by on its way back
+		if (!down) curve(act.d, INK.gate, 1.2);
+		curve(f, ink, 1.9);
 		if (done) {
 			const seen = down ? Math.min(1, 4 * done) : done, [px, py] = [A(at(z)), Y(z)], reach = Math.max(-v0, v1);
 			ridge(cx, bell(read.map(at), reach), (share, h) => [A(reach * (2 * share - 1)), foot - LAYER.ridge * h], ink, seen);
@@ -1400,13 +1432,17 @@
 			stroke(cx, [[down || NORMS[S.norm] ? x2 : x1, py], [px, py], [px, foot]], INK.frame, 1, [3, 3]);
 			cx.fillStyle = '#000000';
 			disc(cx, [px, py], 3.5);
+			if (!down) {
+				cx.fillStyle = INK.gate;
+				disc(cx, [A(act.d(z)), py], 3);
+			}
 			cx.globalAlpha = 1;
 		}
 		boxed(cx, x2, y1, x3 - x2, y0 - y1);
 		boxed(cx, x2, low, x3 - x2, foot - low);
 		axis(cx, [...new Set([lo, 0, hi])].map(v => [fmt(v).replace('-', MINUS), A(v)]), foot + 15);
 		// coming back, what the ringed unit's is multiplied by too
-		keyed(cx, down ? [[ink, `× φ′(${reading()})`, EMPH], ...(done ? [[ink, `= ${fmt(+at(z).toPrecision(2))}`]] : [])] : [[ink, `a = ${coded(act)}`, EMPH]], x2, y1 - 7, 4);
+		keyed(cx, down ? [[ink, `× φ′(${reading()})`, EMPH], ...(done ? [[ink, `= ${fmt(+at(z).toPrecision(2))}`]] : [])] : [[ink, `a = ${coded(act)}`, EMPH], [INK.gate, 'φ′', EMPH]], x2, y1 - 7, down ? 4 : 8);
 	}
 
 	// ---- Shape: the ring as a tube, turned by a drag ----
@@ -1643,8 +1679,9 @@
 		}).join('');
 	}
 	function writePage() {
-		// homogeneous, a φ that scales with its sum, as linear and ReLU do
-		const now = [S.view, S.act, NORMS[S.norm] ? 'norm' : 'plain', S.act === 'tanh' ? '' : 'homogeneous'], kept = S.act === 'relu' ? 2 : 1;
+		// homogeneous, a φ that scales with its sum, as linear and ReLU do, or bounded; and kept, one that some scale here
+		// keeps the gradient of, as none does sigmoid's
+		const now = [S.view, S.act, NORMS[S.norm] ? 'norm' : 'plain', isFinite(ACTS[S.act].hi) ? 'bounded' : 'homogeneous', S.act === 'sigmoid' ? '' : 'kept'], kept = S.act === 'relu' ? 2 : 1;
 		const numbers = {
 			layer: `${S.layer} of ${S.L}`, l: S.layer, L: S.L, fan: net.fanIn, w: fmt(+S.w.toPrecision(3)), b: fmt(S.b), norm: NORMS[S.norm]?.label, kept, held: fmt(+(kept / net.fanIn).toPrecision(3)),
 			chi: fmt(data.fp.chi), q: limit(data.fp.q), mean: fmt(data.fp.chi ** (S.L - 1)),
@@ -1685,9 +1722,9 @@
 		bIn.value = vOf(S.b);
 		$('[data-out="w"]').textContent = String(+S.w.toPrecision(4));
 		$('[data-out="b"]').textContent = fmt(S.b);
-		// the layer it is at, on the way back with an arrow, and the field filled as far as Run has come
-		atField.textContent = `${S.at > S.L ? '↓ ' : ''}layer ${S.layer} of ${S.L}`;
-		atField.style.setProperty('--at', Math.round((S.at - 1) / (last() - 1) * atField.clientWidth) + 'px');
+		// the layer it is at, in Units by the pass it is on, and the field filled as far as Run has come
+		atField.textContent = `${S.view === 'shape' ? 'layer' : S.at > S.L ? 'backward' : 'forward'} ${S.layer} of ${S.L}`;
+		atField.style.setProperty('--at', 100 * S.at / last() + '%');
 		press('[data-act-f]', 'actF', S.act);
 		press('[data-norm]', 'norm', S.norm);
 		press('[data-draw]', 'draw', S.draw);
@@ -1764,7 +1801,7 @@
 		const { left, width } = e.currentTarget.getBoundingClientRect(), l = within(Math.ceil((e.clientX - left - STRIP.l) / (width - STRIP.l - STRIP.r) * S.L), [1, S.L]);
 		if (l !== S.layer) go(S.at > S.L ? 2 * S.L + 1 - l : l);
 	});
-	exeSeekBar(atField, share => go(1 + Math.round(share * (last() - 1))));
+	exeSeekBar(atField, share => go(Math.ceil(share * last())));
 
 	// ---- the transport: to the first step, back n, on n or to the last, greyed
 	// at the two ends; and Run, from the first to the last, a layer a step at the
@@ -1773,7 +1810,7 @@
 	$$('.exe-buttons [data-act]').forEach(b => b.addEventListener('click', () => go(STEP[b.dataset.act](S.at, 1))));
 	const runBtn = $('[data-act="run"]');
 	let running = 0, due = 0;
-	exeSpeed($('[data-in="speed"]'), speed, v => { speed = v; });
+	exeSpeed($('[data-in="speed"]'), speed, v => { speed = v; }, [0.25, 0.5, 1, 2, 4]);
 	function stop() {
 		cancelAnimationFrame(running);
 		running = 0;

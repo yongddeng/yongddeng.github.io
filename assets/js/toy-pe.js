@@ -136,6 +136,7 @@
 		// a method whose score sees only the distance, one whose score does not, and one with no position at all, as .pos-kept has them
 		kept: '#23518f', broken: '#b83227', none: '#4d4852', x: '#2f7fb8', y: '#8a5bb0',
 		dark: '#1c1e21', soft: '#6b6570', low: '#77717c', grey: '#a59dab', line: '#bdb6c0', grid: '#e3dfe6',
+		along: '#f1eff5', // the ground of what runs along the text, a shade off the planes'
 	};
 	const SERIF = 'Georgia, "Times New Roman", serif', MAIN = 'KaTeX_Main, "Times New Roman", serif', LETTER = 'KaTeX_Math, "Times New Roman", serif';
 	const FACE = {
@@ -453,6 +454,8 @@
 	function drawAlong(cx, { of, most, ticks }, i, p, x, y, tall) {
 		const all = planes()[i][of], PAD = 5, up = v => y + tall - PAD - v / most * (tall - BAND - 2 * PAD), over = m => x + (m + 0.5) * BOX / S.len;
 		const q = FINE * (p - first()), k = Math.floor(q), now = BOTH.map(([id]) => lerp(all[id][k], all[id][k + 1] ?? all[id][k], q - k));
+		cx.fillStyle = INK.along;
+		cx.fillRect(x, y, BOX, tall);
 		ticks.forEach(([v, ...text]) => {
 			line(cx, [[x, up(v)], [x + BOX, up(v)]], INK.grid);
 			if (!i) words(cx, inked(text, INK.soft), x - 5, up(v) + 3, 'right');

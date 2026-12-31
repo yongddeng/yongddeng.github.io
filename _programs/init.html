@@ -18,8 +18,8 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <button type="button" class="lit-btn" data-act="next" title="On a layer (→, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
 <button type="button" class="lit-btn" data-act="end" title="Go to the end of the way back, or in Shape to the last layer (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
 </span>
-<span class="exe-at" data-out="at" title="The layer drawn bold, with an arrow on the way back, filled as far as Run has come: press or drag to go to another"></span>
-<label class="exe-lbl" title="How fast Run walks the layers: at ×1, a layer every 4.5 s going up and every 7 s coming back in Units, and every 0.62 s in Shape">speed <select data-in="speed"></select></label>
+<span class="exe-at" data-out="at" title="The layer drawn bold, and in Units the pass it is on: blue fills to the middle going forward, then red on to the end coming back. Press or drag to go to another"></span>
+<label class="exe-lbl" title="How fast Run walks the layers: at ×1, a layer every 2.5 s going up and every 3.9 s coming back in Units, and every 0.62 s in Shape">speed <select data-in="speed"></select></label>
 <span class="exe-views" role="group" aria-label="View">
 <button type="button" class="lit-btn" data-view="units" title="Units: three layers, each unit a dot at its value, the river of the values, the terms of one unit’s sum and each layer’s weights">Units</button>
 <button type="button" class="lit-btn" data-view="shape" title="Shape: a ring of inputs through the stack, its length, and the Jacobian’s singular values">Shape</button>
@@ -31,6 +31,7 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <div class="lit-tool">
 <span class="exe-lbl">activation</span>
 <button type="button" class="lit-btn" data-act-f="linear" title="a = z">linear</button>
+<button type="button" class="lit-btn" data-act-f="sigmoid" title="a = 1 / (1 + e⁻ᶻ)">sigmoid</button>
 <button type="button" class="lit-btn" data-act-f="tanh" title="a = tanh(z)">tanh</button>
 <button type="button" class="lit-btn" data-act-f="relu" title="a = max(z, 0)">ReLU</button>
 <span class="lit-sep"></span>
@@ -71,7 +72,7 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <tr><td>$n$</td><td>the fan-in, the terms of a sum</td><td><span data-n="fan"></span></td></tr>
 <tr><td>$\sigma_w^2$</td><td>the scale, $n\operatorname{Var}W$</td><td><span data-n="w"></span></td></tr>
 <tr><td>$\sigma_b^2$</td><td>$\operatorname{Var}b$</td><td><span data-n="b"></span></td></tr>
-<tr><td>$\phi(z)$</td><td>the activation</td><td><span data-when="linear">$z$</span><span data-when="tanh">$\tanh z$</span><span data-when="relu">$\max(z,0)$</span></td></tr>
+<tr><td>$\phi(z)$</td><td>the activation</td><td><span data-when="linear">$z$</span><span data-when="sigmoid">$1/(1+e^{-z})$</span><span data-when="tanh">$\tanh z$</span><span data-when="relu">$\max(z,0)$</span></td></tr>
 <tr data-when="norm"><td>$\hat z^l$</td><td>$z^l$ after the norm</td><td><span data-n="norm"></span></td></tr>
 <tr><td>$\delta^l$</td><td>the gradient, $\partial\ell/\partial z^l$</td><td></td></tr>
 <tr><td>$\operatorname{E}$</td><td>the mean over units and inputs</td><td></td></tr>
@@ -98,18 +99,23 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <p>and the sum has $n$ uncorrelated terms, as in (2).</p>
 <h4>The scale</h4>
 <p data-when="plain linear">With no bias a linear unit hands on its sum, and $\phi'=1$, so both are kept at Xavier’s scale,</p>
+<p data-when="plain sigmoid">As $0&lt;a^l&lt;1$, the signal settles at any scale. The slope is at most $\tfrac14$, so by (3)</p>
+<div class="exe-eq" data-when="plain sigmoid">$$\chi\le\sigma_w^2/16,$$<span>(5)</span></div>
+<p data-when="plain sigmoid">and no scale up to 16 can keep the gradient. With no bias it is kept at $\sigma_w^2\approx103$.</p>
 <p data-when="plain tanh">With no bias, and $\tanh z\approx z$ near 0, both are kept there at Xavier’s scale,</p>
 <p data-when="plain relu">ReLU keeps half of $\operatorname{E}[(z^l)^2]$, and half of the slopes are 1. With no bias both are kept at He’s scale,</p>
-<div class="exe-eq" data-when="plain"><span>$\sigma_w^2=$ <span data-n="kept"></span>$,\quad\operatorname{Var}W=\sigma_w^2/n=$ <span data-n="held"></span>.</span><span>(5)</span></div>
+<div class="exe-eq" data-when="plain kept"><span>$\sigma_w^2=$ <span data-n="kept"></span>$,\quad\operatorname{Var}W=\sigma_w^2/n=$ <span data-n="held"></span>.</span><span>(5)</span></div>
 <p data-when="norm">The norm keeps the signal at any scale but 0. With no bias $\sigma_w^2$ cancels from (3) too, past the first layer,</p>
 <div class="exe-eq" data-when="norm"><span>$\displaystyle\chi=\frac{\operatorname{E}[(\phi'(\hat z))^2]}{\operatorname{E}[(\phi(\hat z))^2]}=$ <span data-n="level"></span>.</span><span>(5)</span></div>
 <p>The same draw at each scale, at layer <span data-n="l"></span>,</p>
 <table class="ini-scales"><thead><tr><th>scale</th><th>$\operatorname{Var}W$</th><th>(i)</th><th>(ii)</th><th>(iii)</th><th>$\operatorname{E}[(z^l)^2]$</th><th>$\operatorname{E}[(\delta^l)^2]$</th></tr></thead><tbody></tbody></table>
 <p>Xavier’s is $2/(n_{\text{in}}+n_{\text{out}})$ in full, which is $1/n$ between layers of one width.</p>
 <p data-when="plain linear"><b>Remark.</b> With no bias He’s scale doubles both at every layer, by $2^{L-1}$ from end to end.</p>
+<p data-when="plain sigmoid"><b>Remark.</b> With no bias, deep in the stack, $\chi\approx0.056$ at Xavier’s scale and $0.10$ at He’s.</p>
 <p data-when="plain tanh"><b>Remark.</b> With no bias the signal still falls at Xavier’s scale, but like $1/(2l)$ and not exponentially.</p>
 <p data-when="plain relu"><b>Remark.</b> With no bias Xavier’s scale halves both at every layer, by $2^{-(L-1)}$ from end to end.</p>
 <p data-when="norm"><b>Remark.</b> With no bias Xavier’s and He’s scales give the same $\hat z^l$ at every layer.</p>
+<p data-when="norm sigmoid"><b>Remark.</b> A norm fixes the size of the sums and not the slope, so the gradient still vanishes.</p>
 </div>
 <div data-when="shape">
 <h3>The distance between inputs</h3>
@@ -135,9 +141,11 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <table class="ini-phases"><tr><th>$\chi_1$</th><th>phase</th><th>nearby inputs</th><th>gradient</th></tr>
 <tr data-phase="-1"><td>$&lt;1$</td><td>order</td><td>draw together</td><td>vanishes</td></tr>
 <tr data-phase="0"><td>$=1$</td><td>edge of chaos</td><td>keep their distance</td><td>is kept</td></tr>
-<tr data-phase="1"><td>$&gt;1$</td><td><span data-when="tanh">chaos</span><span data-when="homogeneous">&ndash;</span></td><td>move apart</td><td>explodes</td></tr></table>
+<tr data-phase="1"><td>$&gt;1$</td><td><span data-when="bounded">chaos</span><span data-when="homogeneous">&ndash;</span></td><td>move apart</td><td>explodes</td></tr></table>
+<p data-when="plain sigmoid"><b>Remark.</b> With no bias sigmoid is in order until $\sigma_w^2\approx103$, so at every scale here.</p>
 <p data-when="plain tanh"><b>Remark.</b> With no bias $\tanh$ is at the edge at Xavier’s scale, $\sigma_w^2=1$.</p>
 <p data-when="plain homogeneous"><b>Remark.</b> As $\phi(cz)=c\,\phi(z)$ for $c&gt;0$, there is no chaos. Where $\chi_1&gt;1$ the sums and their differences grow alike.</p>
+<p data-when="norm sigmoid"><b>Remark.</b> With no bias $\chi_1\approx0.15$ at any $\sigma_w^2$, so a norm fixes the scale and leaves sigmoid in order.</p>
 <p data-when="norm tanh"><b>Remark.</b> With no bias $\chi_1\approx1.18$ at any $\sigma_w^2$, so a norm fixes the scale and leaves $\tanh$ in chaos.</p>
 <p data-when="norm homogeneous"><b>Remark.</b> With no bias $\chi_1=1$ at any $\sigma_w^2$, so a norm puts the stack at the edge.</p>
 <h4>The Jacobian</h4>
@@ -145,6 +153,7 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <div class="exe-eq"><span>$\tfrac1N\textstyle\sum_i\sigma_i^2\approx\chi_1^{L-1}=$ <span data-n="mean"></span>.</span><span>(3)</span></div>
 <p><b>Proof.</b> The left side is $\tfrac1N\operatorname{tr}J^{\top}J$, the mean of $\lVert Ju\rVert^2$ over unit vectors $u$. By (1) each of the ${L-1}$ layers multiplies it by $\chi_1$.</p>
 <p data-when="linear">(3) sets their mean, not their spread, which is wide for Gaussian, narrow for orthogonal weights.</p>
+<p data-when="plain sigmoid">(3) sets their mean, not their spread. As $\phi'\le\tfrac14$, none can exceed $4^{-(L-1)}$ times the product of the norms of $W^2,\dots,W^L$.</p>
 <p data-when="plain tanh">(3) sets their mean, not their spread. Near $q^*=0$ it is wide for Gaussian, narrow for orthogonal weights.</p>
 <p data-when="relu">(3) sets their mean, not their spread. A unit below 0 passes nothing on, so half or more are 0.</p>
 </div>
@@ -163,8 +172,8 @@ description: A stack of layers at initialisation, its signal going up and its gr
 <p data-note="page">The maths of the view, with its numbers as they are at the bold layer. In Units its table has the same draw at Zero’s, Xavier’s and He’s scales, each ticked for the three properties, and the scale now in use shaded. In Shape the phase the stack is in is shaded.</p>
 <p data-note="top" data-for="units">Every layer’s values as a column, darker where they lie densely. In navy are its sums <i>z</i> over 64 units and 256 inputs. The dashed lines are ±2 standard deviations by mean field, ±2√<i>q</i>. Its <i>q</i> starts at <i>σ</i><sub>w</sub>² + <i>σ</i><sub>b</sub>², and each layer takes it to <i>σ</i><sub>w</sub>² E <i>a</i>² + <i>σ</i><sub>b</sub>², with <i>a</i> the activation of a Gaussian <i>z</i> of variance <i>q</i>, or under a norm of a standard normal <i>ẑ</i>, the same at every layer. The black box is the bold layer. Press a column to go to its layer.</p>
 <p data-note="top" data-for="units">In red are the backward pass’s <i>δz</i> = ∂ℓ/∂<i>z</i>, in units of the last layer’s standard deviation, for a loss whose gradient at the last layer’s <i>a</i> is drawn standard normal, as mean field takes it (Schoenholz et al. 2017). Going down, each layer multiplies a unit’s gradient by its own <i>φ</i>′(<i>z</i>) and sums it down <i>W</i>’s columns, so mean field’s E <i>δz</i>² gains <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′² a layer, the <i>χ</i> of Shape.</p>
-<p data-note="foot" data-for="units">On the left are the bold layer’s 64 sums for the one input as their terms come in, the ringed unit’s in black. A term’s variance is Var <i>W</i> times what it reads squared, and the variances of uncorrelated terms add, so the sums stay mostly inside the dashed ±2<i>σ</i>. Under them their mean square climbs with that variance. A convolution’s units read different terms, so it has no dashed line.</p>
-<p data-note="foot" data-for="units">On the right the activation takes each sum, or under a norm each <i>ẑ</i>, to its <i>a</i>, with the ringed unit’s way through dashed and the spread of the 64 <i>a</i> under it. On the way back its slope <i>φ</i>′ takes its place, the gate the gradient goes through first, over the spread of the 64 slopes. A unit far out on tanh’s flat ends, or below ReLU’s 0, passes almost nothing back. Then the sums of the gradient below build up from right to left.</p>
+<p data-note="foot" data-for="units">On the left are the bold layer’s 64 sums for the one input as their terms come in, the ringed unit’s in black. A term’s variance is Var <i>W</i> times what it reads squared, and the variances of uncorrelated terms add, so about 95% of the sums end inside the dashed ±2<i>σ</i>. The order of the terms means nothing, only how far the sums have spread once all are in. Under them their mean square climbs with that variance <i>σ</i>². The input is a typical one, chosen of 24 so that the two are close at layer 1. A convolution’s units read different terms, so it has no dashed line.</p>
+<p data-note="foot" data-for="units">On the right the activation takes each sum, or under a norm each <i>ẑ</i>, to its <i>a</i>, with the ringed unit’s way through dashed and the spread of the 64 <i>a</i> under it. In orange is its slope <i>φ</i>′ at each sum, with a dot at the ringed unit’s. On the way back the slope takes its place, the gate the gradient goes through first, over the spread of the 64 slopes. A unit far out on sigmoid’s or tanh’s flat ends, or below ReLU’s 0, passes almost nothing back. Then the sums of the gradient below build up from right to left.</p>
 <p data-note="main" data-for="shape">A ring of 96 inputs, <i>u</i> cos <i>θ</i> + <i>v</i> sin <i>θ</i> with <i>u</i> and <i>v</i> random, orthogonal and of unit variance a unit, goes through a plain stack of <i>N</i> = 64 units a layer. Each layer’s ring is drawn on its own top two principal components, turned to match the layer before, so the tube shows the ring’s shape and size layer by layer. Poole et al. (2016) drew theirs on three components, at layers 5 and 10.</p>
 <p data-note="top" data-for="shape">The ring’s length is the sum of its 96 steps. The distance between two nearby inputs grows by √<i>χ</i> a layer, with <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(√<i>q ξ</i>)² at that layer’s <i>q</i>, <i>φ</i> the activation and <i>ξ</i> a standard normal. Under a norm the activation reads <i>ξ</i> itself and the norm divides by √<i>q</i>, so <i>χ</i> = <i>σ</i><sub>w</sub>² E <i>φ</i>′(<i>ξ</i>)² / <i>q</i>. In chaos the steps grow until neighbours are as far apart as any two inputs, √(2<i>q</i>*(1 − <i>c</i>*)) a unit, and the drawn length levels off, at most at the grey dashes, while the ring’s own length keeps growing.</p>
 <p data-note="foot" data-for="shape">The input-output Jacobian ∂<i>z</i><sup><i>L</i></sup>/∂<i>z</i><sup>1</sup> is taken at one input scaled to start at <i>q</i>*. Mean field gives the mean of its <i>σ</i>², <i>χ</i><sub>1</sub> a layer, but not their spread. Orthogonal weights with tanh near <i>q</i>* = 0 keep them near 1, the dynamical isometry of Pennington, Schoenholz and Ganguli (2017). Gaussian weights spread them over decades. ReLU’s inactive units leave half or more at 0, since the Jacobian’s rank is at most the fewest units active in any layer.</p>
