@@ -2285,6 +2285,11 @@ $trn-scale: 0.95;
 	em:empty {
 		display: none;
 	}
+	// with the boards square to the page, the amount goes under the name
+	.square &:not(.under) em:not(:empty) {
+		display: block;
+		margin-left: 0;
+	}
 	// what it is, wrapped short so that the label stays off its part
 	span {
 		display: none;
@@ -2304,6 +2309,9 @@ $trn-scale: 0.95;
 	}
 	&.lit span {
 		display: block;
+	}
+	.square & span {
+		display: none;
 	}
 	&.lit::before {
 		content: attr(data-n);
