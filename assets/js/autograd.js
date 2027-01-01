@@ -1,17 +1,17 @@
-// autograd.exe, for 306: one backward pass through a small network, x → Linear → φ
-// → Linear → φ → Linear, under nn.MSELoss over a batch of 8, in float64, run a
-// node at a time in the order torch.autograd's engine runs it. Every partial
-// derivative has one of three roles: ∂J/∂W and ∂J/∂b update, kept in .grad;
-// δ = ∂J/∂z and ∂J/∂a back-propagate, handed down one hop and dropped; a local
-// derivative multiplies, from what the forward pass saved. Two views of the one
-// pass. Pass: the derivative tree, the tape of gates and the graph torch
-// records, on one vertical from J down to x, over what the pass costs, each
-// node a vector–Jacobian product against the forward pass. Chain Rule:
-// the chain rule a line at a time, each line the product a line above made
-// times one local derivative, over what is held, step by step. Drawn in
-// PyTorch's red, indigo and teal on white, a colour a role, set in IBM Plex.
-// The desktop runs a window's scripts each time it opens one, so this runs once
-// per window and claims it with data-ready.
+// autograd.exe, for 306: one small network, x → Linear → φ → Linear → φ → Linear, under nn.MSELoss over a batch of 64,
+// in float64 and in two views that share a building, whose floors are the tensors x, a₁, a₂ and z₃. Pass is the
+// backward pass, a node at a time: the graph autograd records, the tape its nodes read, in 3D with each tensor lying on
+// its floor, and the .grads they fill, then the step() that reads those, and under them how much is held after each.
+// Target is what the gradients are for: the network with one input's gradients, and the batch on every floor as 600 steps of Adam roll it down the
+// loss to its targets, a hidden layer mapped to three dimensions. One maths page stands beside both, and has the chain
+// rule a line at a time.
+// Every partial derivative has one of three roles, and a colour a role: ∂J/∂W and ∂J/∂b update, kept in .grad;
+// δ = ∂J/∂z and ∂J/∂a back-propagate, handed down one hop and dropped; a local derivative multiplies, from what the
+// forward pass saved.
+// In order: the look, the network, the building, the cloth a layer folds, the training, the graph and its state, the
+// motion, then what draws Pass, the wells, Target and the foot, and last the controls.
+// The desktop runs a window's scripts each time it opens one, so this runs once per window and claims it with
+// data-ready.
 (function () {
 	const root = document.querySelector('.grd:not([data-ready])');
 	if (!root) return;
@@ -19,50 +19,48 @@
 	const $ = sel => root.querySelector(sel), $$ = sel => [...root.querySelectorAll(sel)];
 	const say = exeStatus(root);
 
-	const WIDTHS = [4, 6, 6, 3];         // x's width, then each layer's
+	const WIDTHS = [2, 8, 8, 2];         // x's width, then each layer's
 	const L = WIDTHS.length - 1;         // layers
-	const BATCH = 8;                     // inputs in the batch
-	const SHOWN = 0;                     // the input the tape and the step show, the first
+	const BATCH = 64;                    // inputs in the batch
+	const SHOWN = 8;                     // the inputs a tensor is drawn with, the first
 	const ENTRIES = BATCH * WIDTHS[L];   // the entries nn.MSELoss takes the mean over
-	const SEED = 7;                      // the weights' draw, and the data's
+	const STEPS = 600, LR = 0.01;        // the training, by Adam
+	const START = 40, DRAWN = 3;         // the seeds of the weights and of the inputs
 	const STEP_MS = 1300;                // Run's pace at ×1, a node a step, with time to read each
 
-	// ---- the look: PyTorch's, its red, indigo and teal on white, the words and
-	// the code set in IBM Plex as its pages are, the maths in Georgia, every size
-	// a tenth up so the panes read at a glance. weight is what updates, grad what
-	// back-propagates, act a local derivative, which multiplies; gold the step's
-	// path and ink the node running, both black; onfill words on a solid role.
-	// The three pass the dataviz validator on white, every pair: colour-blind
-	// separation 12.6, normal vision 27, contrast 4.5:1 or more. The chain rule's
-	// table takes the same colours from the stylesheet ----
+	// ---- the look: plaster models in a cabinet, white boards with a soft shadow under each on a near white, and colour for
+	// the three roles alone, Windows' own teal, maroon and olive: weight is what updates, grad what back-propagates and act
+	// what multiplies, a local derivative. _programs.scss gives the maths page the same three ----
 	const INK = {
-		ink: '#141414', grad: '#e0301e', weight: '#3f3ac6', act: '#08866d', text: '#111111', grid: '#c3c6d0',
-		frame: '#8f929b', paper: '#f6f6f8', ground: '#ffffff', sign: '#141414', mute: '#4a4a52', edge: '#7a7d86',
-		param: '#141414', data: '#4a4a52', gold: '#141414', card: '#f3f4f7', wire: '#2a2a2a', onfill: '#ffffff',
+		ink: '#242424', mute: '#6a6a6a', soft: '#9b9b9b',           // words and what is drawn, what says less, and arrows
+		weight: '#7d7100', grad: '#9a1f33', act: '#008484',
+		data: '#606060', param: '#3a3a3a',                          // x and y, and W and b
+		paper: ['#ffffff', '#f3f2f3'],                              // the ground, from the top down
+		board: '#ffffff', frame: '#e3e1e3', side: '#d3cfd3',
+		shadow: 'rgba(50, 44, 50, 0.28)', under: '#efedef',         // a board's on the ground, and what lies on a board's
+		own: [214, 230, 227], other: [253, 252, 247],               // the two sides of the cloth, ●'s and ○'s
+		thread: 'rgba(50, 60, 60, 0.17)', hem: 'rgba(44, 48, 48, 0.6)',
+		band: 'rgba(38, 38, 38, 0.07)',                             // the step reached, along the foot
 	};
-	// a faded mark's opacity, held up to a floor so it still reads
-	const faded = a => Math.max(a, 0.6);
-	// one language for memory in every pane, the tracks': what is held solid in its own colour; what is gone from
-	// memory, freed or dropped, faded in its own colour, a fill, a line or words; what is still to come dashed
-	const GONE = { fill: 0.25, line: 0.35, text: 0.6 }, AHEAD = [3, 2];
-	// a canvas font's size, a tenth up on the size it was drawn at; the code's names keep theirs, the graph's
-	// boxes being measured for them
-	const SCALE = 1.1, scaled = n => `${+(n * SCALE).toFixed(2)}px `;
-	const SANS = '"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif', SERIF = 'Georgia, "Times New Roman", serif';
-	const MONOFACE = '"IBM Plex Mono", "Lucida Console", Menlo, Monaco, monospace';
-	const FONT = scaled(10.5) + SANS, SMALL = scaled(10) + SANS, BOLD = '600 ' + scaled(12) + SANS, NAME = 'italic ' + scaled(12.5) + SERIF;
-	const MONO = '9.5px ' + MONOFACE;
-	// IBM Plex comes from Google Fonts with the first window, as KaTeX comes from cdnjs with the first maths. A
-	// canvas cannot wait for a face, so the panes are drawn at once in the fallbacks and again once Plex is in
+	// one language for memory in every pane: what is held solid in its own colour; what is gone from memory, freed or
+	// dropped, faded in its own colour, a fill, a line or words; what is still to come dashed
+	const GONE = { fill: 0.22, line: 0.35, text: 0.6 }, AHEAD = [3, 2.5];
+	// the faces: words and the code's names in IBM Plex, and maths in KaTeX's own, as on the page, given by its size alone
+	const SANS = '"IBM Plex Sans", "Helvetica Neue", Arial, sans-serif', MAIN = 'KaTeX_Main, "Times New Roman", serif';
+	const FONT = '10.5px ' + SANS, SMALL = '9.5px ' + SANS, CODE = '9px ' + SANS, BOLD = '600 12px ' + SANS;
+	const NAME = 13, LABEL = 11;
+	// IBM Plex comes from Google Fonts with the first window, as KaTeX comes from cdnjs with the first maths. A canvas
+	// cannot wait for a face, so the panes are drawn at once in the fallbacks and again once they are in
 	const PLEX = 'https://fonts.googleapis.com/css2?family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;600&display=swap';
-	function plex() {
+	const FACES = [FONT, BOLD, '14px KaTeX_Main', 'italic 14px KaTeX_Math', '14px KaTeX_AMS'];
+	function faces() {
 		let link = document.querySelector(`link[href="${PLEX}"]`);
 		if (!link) {
 			link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: PLEX });
 			document.head.appendChild(link);
 		}
 		const sheet = link.sheet ? Promise.resolve() : new Promise(done => link.addEventListener('load', done, { once: true }));
-		return sheet.then(() => Promise.all([FONT, BOLD, MONO].map(f => document.fonts.load(f))));
+		return sheet.then(() => Promise.all(FACES.map(f => document.fonts.load(f))));
 	}
 
 	// ---- numbers ----
@@ -75,123 +73,74 @@
 		const e = Math.floor(Math.log10(a));
 		return `${sign}${+(a / 10 ** e).toPrecision(2)}×${exePower(e)}`;
 	}
-	// bytes, as float32 would hold them
-	function size(n) {
-		if (n < 1024) return `${Math.round(n)} B`;
-		return n < 1024 ** 2 ? `${+(n / 1024).toPrecision(3)} KiB` : `${+(n / 1024 ** 2).toPrecision(3)} MiB`;
-	}
 	const rgba = (hex, a) => `rgba(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')}, ${a})`;
 	const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+	const total = list => list.reduce((t, m) => t + m, 0);
+	const mix = (a, b, u) => a.map((v, i) => v + (b[i] - v) * u);
+	const most = M => M.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-12);
 
 	// ---- a pane's furniture ----
-	// a pane's canvas, cleared to the paper, lighter at its middle, squared in
-	// faint lines
-	function paper(cv) {
-		const { cx, W, H } = fitCanvas(cv);
-		const g = cx.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.max(W, H) * 0.75);
-		g.addColorStop(0, INK.ground);
-		g.addColorStop(1, INK.paper);
+	// a pane on its ground. Each is laid out for WIDE by its own high and drawn as large as it has the room for, a view in
+	// the middle and the chart along the foot from side to side; taken holds by how much and how far in, for a click to undo
+	const WIDE = 480, taken = new Map();
+	function paper(cv, high, middle = true) {
+		const { cx, W, H } = fitCanvas(cv), g = cx.createLinearGradient(0, 0, 0, H);
+		INK.paper.forEach((colour, k) => g.addColorStop(k, colour));
 		cx.fillStyle = g;
 		cx.fillRect(0, 0, W, H);
-		for (let k = 0; k * 12 < Math.max(W, H); k++) {
-			cx.fillStyle = rgba(INK.grid, k % 5 ? 0.16 : 0.32);
-			cx.fillRect(k * 12, 0, 1, H);
-			cx.fillRect(0, k * 12, W, 1);
-		}
-		return { cx, W, H };
+		const k = Math.max(1, Math.min(W / WIDE, H / high)), left = middle ? Math.max(0, (W - k * WIDE) / 2) : 0;
+		taken.set(cv, [k, left]);
+		cx.translate(left, 0);
+		cx.scale(k, k);
+		return { cx, W: W / k, H: H / k };
 	}
-	// a run of words along the baseline y from x, each [text, colour, font]; returns where it ends
-	function words(cx, parts, x, y) {
+	// words as the runs they are set in, [text, font, how far down]. A font is a font, or for maths a size: its letters
+	// are italic, its subscripts and powers small, and its ℝ double-struck
+	const SUBS = '₀₁₂₃₄₅₆₇₈₉', POWERS = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+	function typeset(text, font) {
+		if (typeof font === 'string') return [[text, font, 0]];
+		const small = `${0.7 * font}px ${MAIN}`, digits = (run, from) => [...run].map(d => from.indexOf(d)).join('');
+		return text.match(/[₀-₉]+|[⁰¹²³⁴-⁹]+|ℝ|[A-Za-zα-ω]+|[^₀-₉⁰¹²³⁴-⁹ℝA-Za-zα-ω]+/g).map(run => {
+			if (SUBS.includes(run[0])) return [digits(run, SUBS), small, 0.18 * font];
+			if (POWERS.includes(run[0])) return [digits(run, POWERS), small, -0.36 * font];
+			if (run === 'ℝ') return ['R', `${font}px KaTeX_AMS, ${MAIN}`, 0];
+			return [run, /[A-Za-zα-ω]/.test(run) ? `italic ${font}px KaTeX_Math, ${MAIN}` : `${font}px ${MAIN}`, 0];
+		});
+	}
+	// a run of words along the baseline y from x, each [text, colour, font], on a halo if one is given; returns where it
+	// ends
+	function words(cx, parts, x, y, halo = null) {
 		cx.textAlign = 'left';
-		for (const [text, colour, font] of parts) {
-			if (font) cx.font = font;
-			cx.fillStyle = colour;
-			cx.fillText(text, x, y);
-			x += cx.measureText(text).width;
-		}
-		return x;
-	}
-	// words set from x, or centred on it, or ending at it, the first with a font
-	function put(cx, parts, x, y, align = 'left') {
-		let w = 0;
-		for (const [text, , font] of parts) {
-			if (font) cx.font = font;
-			w += cx.measureText(text).width;
-		}
-		words(cx, parts, align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y);
-	}
-	// words set across a width, broken where they no longer fit; returns the baseline after the last line
-	function wrap(cx, text, x, y, width, colour, font, lead) {
-		cx.font = font;
-		cx.fillStyle = colour;
-		cx.textAlign = 'left';
-		let row = '';
-		for (const w of text.split(' ')) {
-			const next = row ? `${row} ${w}` : w;
-			if (cx.measureText(next).width > width && row) {
-				cx.fillText(row, x, y);
-				y += lead;
-				row = w;
-			} else row = next;
-		}
-		if (row) cx.fillText(row, x, y);
-		return y + lead;
-	}
-	// a pane's heading: its title in bold, underlined in red, a key a series beside it, the keys going on to a line under it where
-	// the pane is too narrow for them, as on a phone; returns how far down that line moves what is under it
-	function heading(cx, title, keys = []) {
-		const end = words(cx, [[title, INK.sign, BOLD]], 8, 15);
-		cx.fillStyle = INK.grad;
-		cx.fillRect(8, 18, end - 8, 2);
-		let x = end + 10, y = 15;
-		cx.font = FONT;
-		for (const [colour, text] of keys) {
-			if (x + cx.measureText(text).width > cx.canvas.clientWidth - 8) [x, y] = [8, y + 13];
-			x = words(cx, [[text, colour]], x, y) + 9;
-		}
-		return y - 15;
-	}
-	// maths set as a printed page sets it, along the baseline y from x: a string, or [text, colour], in italic;
-	// {op} upright with room either side; {n, d} a fraction, its bar on the maths axis. With measure, nothing
-	// is drawn. Returns where the run ends
-	function maths(cx, x, y, pieces, px = 12, colour = INK.sign, measure = false) {
-		px *= SCALE;
-		for (const p of pieces) {
-			if (p.n !== undefined) {
-				cx.font = `italic ${Math.round(px * 0.88)}px ${SERIF}`;
-				const w = Math.max(cx.measureText(p.n).width, cx.measureText(p.d).width) + 5, bar = y - px * 0.3;
-				if (!measure) {
-					cx.fillStyle = p.c || colour;
-					cx.textAlign = 'center';
-					cx.fillText(p.n, x + w / 2, bar - px * 0.22);
-					cx.fillText(p.d, x + w / 2, bar + px * 0.8);
-					cx.fillRect(x + 1.5, bar, w - 3, 0.9);
-				}
-				x += w;
-			} else if (p.op !== undefined) {
-				cx.font = `${px}px ${SERIF}`;
-				const w = cx.measureText(p.op).width + px * 0.55;
-				if (!measure) {
-					cx.fillStyle = p.c || INK.text;
-					cx.textAlign = 'center';
-					cx.fillText(p.op, x + w / 2, y);
-				}
-				x += w;
-			} else {
-				const [t, c] = Array.isArray(p) ? p : [p, colour];
-				cx.font = `italic ${px}px ${SERIF}`;
-				if (!measure) {
-					cx.fillStyle = c;
-					cx.textAlign = 'left';
-					cx.fillText(t, x, y);
-				}
-				x += cx.measureText(t).width;
+		for (const [text, colour, font] of parts) for (const [run, face, down] of typeset(text, font)) {
+			cx.font = face;
+			if (halo) {
+				cx.strokeStyle = halo;
+				cx.lineWidth = 3;
+				cx.lineJoin = 'round';
+				cx.strokeText(run, x, y + down);
 			}
+			cx.fillStyle = colour;
+			cx.fillText(run, x, y + down);
+			x += cx.measureText(run).width;
 		}
 		return x;
 	}
-	// ∂top/∂bottom, a fraction for maths(), in a colour
-	const partial = (top, bottom, c) => ({ n: `∂${top}`, d: `∂${bottom}`, c });
+	// words set from x, or centred on it, or ending at it
+	function put(cx, parts, x, y, align = 'left', halo = null) {
+		let w = 0;
+		for (const [text, , font] of parts) for (const [run, face] of typeset(text, font)) {
+			cx.font = face;
+			w += cx.measureText(run).width;
+		}
+		words(cx, parts, align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y, halo);
+	}
+	// maths over a drawing, on a halo of the board so that what passes behind it does not cross it
+	const over = (cx, text, colour, x, y, align = 'center') => put(cx, [[text, colour, LABEL]], x, y, align, rgba(INK.board, 0.9));
+	function path(cx, pts) {
+		cx.beginPath();
+		pts.forEach(([x, y], i) => (i ? cx.lineTo(x, y) : cx.moveTo(x, y)));
+		cx.closePath();
+	}
 	function line(cx, pts, colour, width = 1, dash = []) {
 		cx.strokeStyle = colour;
 		cx.lineWidth = width;
@@ -224,8 +173,8 @@
 		cx.fillStyle = colour;
 		cx.beginPath();
 		cx.moveTo(x, y);
-		cx.lineTo(x - 6 * Math.cos(a - 0.42), y - 6 * Math.sin(a - 0.42));
-		cx.lineTo(x - 6 * Math.cos(a + 0.42), y - 6 * Math.sin(a + 0.42));
+		cx.lineTo(x - 5.5 * Math.cos(a - 0.42), y - 5.5 * Math.sin(a - 0.42));
+		cx.lineTo(x - 5.5 * Math.cos(a + 0.42), y - 5.5 * Math.sin(a + 0.42));
 		cx.fill();
 	}
 	const box = (cx, x, y, w, h) => {
@@ -236,83 +185,136 @@
 		cx.beginPath();
 		cx.arc(x, y, r, 0, 2 * Math.PI);
 	};
-	// a tensor's entries as a heatmap, darker the larger in size
-	function heat(cx, x, y, M, rows, cols, cell, colour) {
-		let max = 1e-12;
-		for (let k = 0; k < rows * cols; k++) max = Math.max(max, Math.abs(M[k]));
-		for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-			cx.fillStyle = rgba(colour, 0.07 + 0.93 * Math.abs(M[r * cols + c]) / max);
-			cx.fillRect(x + c * cell, y + r * cell, cell - 1, cell - 1);
+	// a disc filled and ringed in ink
+	function ball(cx, x, y, r, fill, ring = 1) {
+		disc(cx, x, y, r);
+		cx.fillStyle = fill;
+		cx.fill();
+		pen(cx, () => {}, INK.ink, ring);
+	}
+	// a drawing's heading, from x: its title, and beside it a key a series, its mark, a line, a fill or the batch's two
+	// dots, in its colour, and what it is, in one font and, if there is more, on in the words'
+	const KEYED = { line: 18, fill: 13, dots: 20 };       // how far past a key's mark its words start
+	function heading(cx, x, title, keys = []) {
+		let left = words(cx, [[title, INK.ink, BOLD]], x, 16) + 11;
+		for (const [mark, colour, text, font = FONT, more = ''] of keys) {
+			cx.fillStyle = colour;
+			if (mark === 'line') cx.fillRect(left, 11.5, 13, 1.8);
+			else if (mark === 'fill') cx.fillRect(left, 8, 8, 8);
+			else [INK.ink, INK.board].forEach((fill, k) => ball(cx, left + 3 + 9 * k, 12.5, 2.8, fill));
+			left = words(cx, [[text, INK.mute, font], [more, INK.mute, FONT]], left + KEYED[mark], 16) + 11;
 		}
 	}
-	// one input's row of a tensor as cells, darker the larger
-	function strip(cx, x, y, vals, n, count, cell, colour, alpha = 1) {
-		const max = vals.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-12);
-		cx.globalAlpha = alpha;
-		for (let c = 0; c < count; c++) {
-			cx.fillStyle = rgba(colour, 0.08 + 0.92 * Math.abs(vals[n * count + c]) / max);
-			cx.fillRect(x + c * cell, y, cell - 1, cell - 1);
-		}
-		cx.globalAlpha = 1;
+	// a sheet's side, on the edges of it that face the eye
+	function side(cx, pts, thick, colour) {
+		const middle = total(pts.map(p => p[1])) / pts.length;
+		pts.forEach((p, i) => {
+			const q = pts[(i + 1) % pts.length];
+			if ((p[1] + q[1]) / 2 <= middle) return;
+			path(cx, [p, q, [q[0], q[1] + thick], [p[0], p[1] + thick]]);
+			cx.fillStyle = colour;
+			cx.fill();
+		});
+	}
+	// a board, over its shadow, whose blur and drop the canvas takes in its own pixels, not in these
+	function board(cx, pts) {
+		const k = cx.getTransform().a;
+		cx.save();
+		Object.assign(cx, { shadowColor: INK.shadow, shadowBlur: 13 * k, shadowOffsetY: 6 * k });
+		path(cx, pts);
+		cx.fillStyle = INK.board;
+		cx.fill();
+		cx.restore();
+		side(cx, pts, 3, INK.side);
+		pen(cx, () => path(cx, pts), INK.frame, 0.9);
 	}
 
+	// ---- the building: every stack of boards stands on its own spot and turns about its own upright, all by the one drag,
+	// so that none comes in front of another however far they are turned. A place on one is X across, Y back and Z up, in
+	// pixels from the middle of its lowest board ----
+	const HOME = [0.3, 0.4];
+	let [turn, tilt] = HOME;
+	const eye = (mid, F) => {
+		const c = Math.cos(turn), s = Math.sin(turn);
+		return (X, Y, Z) => [mid + X * c - Y * s, F - Z - tilt * (X * s + Y * c)];
+	};
+	// how far away a place is, the farther the larger, for what is nearer to be drawn over it
+	const away = (X, Y, Z = 0) => X * Math.sin(turn) + Y * Math.cos(turn) - tilt * Z;
+	// how far below its a the parts of a storey lie, in storeys: φ, z, the bias added, the product, and the last two's
+	// middle; the last layer has no φ, so its two sit higher
+	const DOWN = { phi: 0.2, z: 0.42, add: 0.62, mul: 0.8, layer: 0.71 }, LAST = { add: 0.4, mul: 0.58, layer: 0.49 }, LOSS = 27;
+	const below = (part, l, G) => l * G - (l === L && part !== 'z' ? LAST : l === L ? { z: 0 } : DOWN)[part] * G;
+	const CELL = 5.4, DEEP = 4, THICK = 1.8;
+	const corners = (at, x0, x1, y0, y1, Z) => [at(x0, y1, Z), at(x1, y1, Z), at(x1, y0, Z), at(x0, y0, Z)];
+	const slab = (cx, at, x0, x1, deep, Z) => board(cx, corners(at, x0, x1, -deep, deep, Z));
+	// a matrix lying flat, from X across: a row a step nearer, a column a step right, a cell darker the larger. alpha is
+	// how much of it is still held; one still to come is a dashed outline. Returns the edges the eye has at its front, its
+	// back and its left, whichever they are at this turn, and its box for a click
+	function plate(cx, at, { X, Z, M, rows, cols, colour, alpha = 1, wide = cols * CELL, ahead = false }) {
+		const n = Math.min(rows, SHOWN), h = n * DEEP / 2, c = wide / cols, pts = corners(at, X, X + wide, -h, h, Z);
+		if (ahead) penLine(cx, [...pts, pts[0]], colour, 0.9, 0.45, AHEAD);
+		else {
+			const top = most(M), held = alpha > GONE.fill;
+			const rim = rgba(colour, held ? 0.55 : 0.25);
+			if (held) side(cx, pts, THICK, rim);
+			path(cx, pts);
+			cx.fillStyle = INK.board;
+			cx.fill();
+			pen(cx, () => {}, rim, 0.8);
+			for (let r = 0; r < n; r++) for (let k = 0; k < cols; k++) {
+				path(cx, corners(at, X + k * c + 0.35, X + (k + 1) * c - 0.35, h - (r + 1) * DEEP + 0.35, h - r * DEEP - 0.35, Z));
+				cx.fillStyle = rgba(colour, alpha * (0.06 + 0.94 * Math.abs(M[r * cols + k]) / top));
+				cx.fill();
+			}
+		}
+		const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+		const edges = pts.map((p, i) => [p, pts[(i + 1) % 4]].sort((a, b) => a[0] - b[0])), middle = ([a, b]) => mix(a, b, 0.5);
+		const facing = (k, way) => edges.reduce((m, e) => (way * (middle(e)[k] - middle(m)[k]) > 0 ? e : m));
+		return { pts, front: facing(1, 1), back: middle(facing(1, -1)), left: middle(facing(0, -1)),
+			x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+	}
 	// ---- the network: x → Linear → φ → Linear → φ → Linear → z₃, under
 	// nn.MSELoss, in float64 ----
-	// each activation: its φ and φ′, φ′ from what its node saved, the node autograd records for it, and its local
-	// derivative as the chain rule writes it
+	// each activation: its φ and φ′, φ′ from what its node saved, and the node autograd records for it
 	const ACTS = {
-		tanh: {
-			label: 'tanh', f: Math.tanh, d: (z, a) => 1 - a * a,
-			node: 'TanhBackward0', saves: 'result', local: k => `1 − a${sub(k)}²`,
-		},
-		relu: {
-			label: 'ReLU', f: z => Math.max(z, 0), d: (z, a) => (a > 0 ? 1 : 0),
-			node: 'ReluBackward0', saves: 'result', local: k => `1[a${sub(k)} > 0]`,
-		},
+		tanh: { label: 'tanh', f: Math.tanh, d: a => 1 - a * a, node: 'TanhBackward0' },
+		relu: { label: 'ReLU', f: z => Math.max(z, 0), d: a => (a > 0 ? 1 : 0), node: 'ReluBackward0' },
 	};
-	// nn.Linear's own init, U(−1/√fan-in, 1/√fan-in) for W and b
-	function params(seed) {
-		const r = exeRng(seed), W = [null], b = [null];
-		for (let l = 1; l <= L; l++) {
-			const n = WIDTHS[l], m = WIDTHS[l - 1], k = 1 / Math.sqrt(m);
-			W[l] = Float64Array.from({ length: n * m }, () => (2 * r() - 1) * k);
-			b[l] = Float64Array.from({ length: n }, () => (2 * r() - 1) * k);
+	// two interlocking arcs, an input of one and then of the other, and a target for each
+	const TARGETS = [[-0.7, 0.5], [0.7, -0.5]], ARC = Array.from({ length: BATCH }, (_, k) => k % 2);
+	const X = new Float64Array(BATCH * 2), Y = Float64Array.from(ARC.flatMap(c => TARGETS[c]));
+	{
+		const r = exeRng(DRAWN), off = () => (r() + r() - 1) * 0.16;
+		ARC.forEach((c, k) => {
+			const t = Math.PI * ((k >> 1) + 0.5) / (BATCH / 2);
+			X.set(c ? [0.55 - Math.cos(t) + off(), 0.23 - 0.95 * Math.sin(t) + off()] : [-0.55 + Math.cos(t) + off(), -0.35 + 0.95 * Math.sin(t) + off()], 2 * k);
+		});
+	}
+	// layer l of net, over n rows of a
+	function linear(net, l, a, n) {
+		const no = WIDTHS[l], ni = WIDTHS[l - 1], W = net.W[l], b = net.b[l], z = new Float64Array(n * no);
+		for (let r = 0; r < n; r++) for (let o = 0; o < no; o++) {
+			let t = b[o];
+			for (let i = 0; i < ni; i++) t += a[r * ni + i] * W[o * ni + i];
+			z[r * no + o] = t;
 		}
-		return { W, b };
+		return z;
 	}
-	// x and the targets standard normal, the first of a draw of 64 each
-	function data(seed) {
-		const g = exeRng(seed * 31 + 5);
-		const X = Float64Array.from({ length: 64 * WIDTHS[0] }, () => exeNormal(g)).slice(0, BATCH * WIDTHS[0]);
-		const Y = Float64Array.from({ length: 64 * WIDTHS[L] }, () => exeNormal(g)).slice(0, BATCH * WIDTHS[L]);
-		return { X, Y };
-	}
-	function forward(net) {
-		const { W, b, X } = net, f = ACTS[net.act].f, a = [X], z = [null];
+	function forward(net, x = X, n = BATCH) {
+		const a = [x], z = [null];
 		for (let l = 1; l <= L; l++) {
-			const n = WIDTHS[l], m = WIDTHS[l - 1], Z = new Float64Array(BATCH * n);
-			for (let r = 0; r < BATCH; r++) for (let o = 0; o < n; o++) {
-				let s = b[l][o];
-				for (let i = 0; i < m; i++) s += a[l - 1][r * m + i] * W[l][o * m + i];
-				Z[r * n + o] = s;
-			}
-			z[l] = Z;
-			a[l] = l < L ? Z.map(f) : Z;
+			z[l] = linear(net, l, a[l - 1], n);
+			a[l] = l < L ? z[l].map(ACTS[S.act].f) : z[l];
 		}
 		return { a, z };
 	}
 	// J as nn.MSELoss() takes it: the mean over all the batch's entries
-	function lossOf(net, a) {
-		let s = 0;
-		for (let k = 0; k < a[L].length; k++) s += (a[L][k] - net.Y[k]) ** 2;
-		return s / a[L].length;
-	}
-	function backward(net, fw) {
-		const { W } = net, act = ACTS[net.act], { a, z } = fw;
-		const d = [], da = [], gW = [], gb = [], dphi = [];
-		d[L] = a[L].map((v, k) => 2 * (v - net.Y[k]) / ENTRIES);
+	const lossOf = a => a[L].reduce((t, v, k) => t + (v - Y[k]) ** 2, 0) / ENTRIES;
+	function backward(net, { a }) {
+		const d = [], da = [], gW = [], gb = [];
+		d[L] = a[L].map((v, k) => 2 * (v - Y[k]) / ENTRIES);
 		for (let l = L; l >= 1; l--) {
-			const no = WIDTHS[l], ni = WIDTHS[l - 1];
+			const no = WIDTHS[l], ni = WIDTHS[l - 1], W = net.W[l];
 			gW[l] = new Float64Array(no * ni);
 			gb[l] = new Float64Array(no);
 			da[l - 1] = new Float64Array(BATCH * ni);
@@ -321,98 +323,205 @@
 				gb[l][o] += g;
 				for (let i = 0; i < ni; i++) {
 					gW[l][o * ni + i] += g * a[l - 1][r * ni + i];
-					da[l - 1][r * ni + i] += g * W[l][o * ni + i];
+					da[l - 1][r * ni + i] += g * W[o * ni + i];
 				}
 			}
-			if (l > 1) {
-				dphi[l - 1] = z[l - 1].map((v, k) => act.d(v, a[l - 1][k]));
-				d[l - 1] = da[l - 1].map((v, k) => v * dphi[l - 1][k]);
-			}
+			if (l > 1) d[l - 1] = da[l - 1].map((v, k) => v * ACTS[S.act].d(a[l - 1][k]));
 		}
-		return { d, da, gW, gb, dphi };
-	}
-	// every ∂J/∂W and ∂J/∂b against central differences, the largest gap over the largest gradient
-	function gradcheck(net, bw) {
-		const eps = 1e-6;
-		let worst = 0, scale = 1e-12;
-		for (let l = 1; l <= L; l++) for (const [P, G] of [[net.W[l], bw.gW[l]], [net.b[l], bw.gb[l]]]) {
-			for (let k = 0; k < P.length; k++) {
-				const keep = P[k];
-				P[k] = keep + eps;
-				const up = lossOf(net, forward(net).a);
-				P[k] = keep - eps;
-				const dn = lossOf(net, forward(net).a);
-				P[k] = keep;
-				worst = Math.max(worst, Math.abs((up - dn) / (2 * eps) - G[k]));
-				scale = Math.max(scale, Math.abs(G[k]));
-			}
-		}
-		return worst / scale;
+		return { d, da, gW, gb };
 	}
 	function transpose(M, rows, cols) {
 		const T = new Float64Array(rows * cols);
 		for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) T[c * rows + r] = M[r * cols + c];
 		return T;
 	}
+	// ---- the cloth: the part of x's plane the batch lies in, with its corners rounded, as a mesh every layer can fold.
+	// Its cells are squares, cut where the rim crosses them; a drawn square is four cells wide ----
+	const FLOOR = [1.9, 1.32], ROOM = [3.5, 2.3];    // half a floor, and how far across and back a cloth may reach on it
+	const UNDER = 1.3, LEAN = HOME[1] / Math.cos(HOME[0]);    // how high it may stand at the middle, and how much lower a step back, to be clear of the floor above
+	const KEPT = 3;                      // the directions of a hidden layer π keeps: across, back and up
+	const cloth = (() => {
+		const [I, J] = [40, 22], STEP = 0.089, SQUARE = 4, ROUND = 0.62, half = [I * STEP / 2, J * STEP / 2], xs = [], names = {}, cells = [];
+		const spot = ([i, j]) => [i * STEP - half[0], j * STEP - half[1]];
+		const over = p => {
+			const [a, b] = spot(p).map((c, k) => Math.abs(c) - half[k] + ROUND);
+			return Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - ROUND;
+		};
+		const vertex = p => (names[p] ??= xs.push(...spot(p)) / 2 - 1);
+		for (let j = 0; j < J; j++) for (let i = 0; i < I; i++) {
+			const ring = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], rim = [], piece = ring.flatMap((p, k) => {
+				const q = ring[(k + 1) % 4], a = over(p), b = over(q);
+				if (a < 0 === b < 0) return a < 0 ? [p] : [];
+				rim.push(mix(p, q, a / (a - b)));
+				return a < 0 ? [p, rim.at(-1)] : [rim.at(-1)];
+			});
+			if (!piece.length) continue;
+			const pairs = piece.map((p, k) => [p, piece[(k + 1) % piece.length]]), along = (k, at) => ([p, q]) => p[k] === at && q[k] === at;
+			// the squares' sides that run along this cell's own two
+			const sides = [...((i - I / 2) % SQUARE ? [] : pairs.filter(along(0, i))), ...((j - J / 2) % SQUARE ? [] : pairs.filter(along(1, j)))];
+			// and the rim, where it cuts the cell or runs along the edge of the mesh
+			const edge = [along(0, 0), along(0, I), along(1, 0), along(1, J)].flatMap(on => pairs.filter(on));
+			if (rim.length === 2) edge.push(rim);
+			const named = list => list.map(pair => pair.map(vertex));
+			cells.push({ ring: piece.map(vertex), sides: named(sides), rim: named(edge) });
+		}
+		return { xs: Float64Array.from(xs), cells };
+	})();
+	// the cloth under this network: where each vertex lands on every floor, and in each cell the side nearer ●'s target
+	// and the line as near to one as to the other. A place between two vertices is [one, other, how far]
+	let folded = {};
+	function fold() {
+		if (folded.net === net) return folded;
+		const on = forward(net, cloth.xs, cloth.xs.length / 2).a.map((a, l) => rowsOf(a, WIDTHS[l]).map(p => land(l, p))), side = on[L].map(p => far(p, 0) - far(p, 1));
+		const cells = cloth.cells.map(cell => {
+			const { ring } = cell, line = [], own = ring.flatMap((p, k) => {
+				const q = ring[(k + 1) % ring.length], a = side[p], b = side[q];
+				if (a < 0 === b < 0) return a < 0 ? [p] : [];
+				line.push([p, q, a / (a - b)]);
+				return a < 0 ? [p, line.at(-1)] : [line.at(-1)];
+			});
+			return { ...cell, own, line: line.length === 2 ? [line] : [] };
+		});
+		// a vertex or a place, h floors up
+		const at = (k, h) => {
+			if (Array.isArray(k)) return mix(at(k[0], h), at(k[1], h), k[2]);
+			const l = Math.min(L, Math.floor(h));
+			return h > l ? mix(on[l][k], on[l + 1][k], h - l) : on[l][k];
+		};
+		return (folded = { net, cells, at });
+	}
+	// twice the area of a corner of the cloth as its floor has it, and below 0 if it lies face down
+	const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+	// where a value of layer l lands on its floor, and how high over it: as it is, and flat, where the layer is ℝ²
+	// already, but for the wells at the top, where it stands as high as its loss for target c
+	const land = (l, p, c = nearer(p)) => (history().maps[l] ? history().maps[l].to(p) : [...p, l === L ? far(p, c) ** 2 / 2 : 0]);
+	// how far the batch spreads along each direction of layer l, at this step
+	function spreads(l) {
+		const rows = rowsOf(fw.a[l], WIDTHS[l]), mean = rows[0].map((_, j) => rows.reduce((t, r) => t + r[j], 0) / rows.length);
+		return history().maps[l].v.map(e => Math.sqrt(rows.reduce((t, r) => t + e.reduce((s, c, j) => s + c * (r[j] - mean[j]), 0) ** 2, 0) / rows.length));
+	}
+	const rowsOf = (M, n) => Array.from({ length: M.length / n }, (_, r) => Array.from(M.subarray(r * n, (r + 1) * n)));
 
-	// ---- state: the toolbar's settings, the view, and how many nodes the pass has run ----
-	const S = { act: 'tanh', retainGrad: false, xGrad: false, retainGraph: false, view: 'pass', step: 0 };
-	const P = params(SEED);
-	let net, fw, bw, check, plan, chain;
-	// where each pane's parts were drawn, for a click to find
-	let treeAt = [], tapeAt = [], boxes = [], costAt = null, lifeAt = null;
-	const prevName = l => (l === 1 ? 'x' : `a${sub(l - 1)}`);
+	// ---- the training: the weights after each step of Adam, how many inputs are nearer their own target there, and for
+	// each wide layer one map for all the steps, so that a floor holds still ----
+	const runs = {};
+	function history() {
+		if (runs[S.act]) return runs[S.act];
+		const r = exeRng(START), nets = [], right = [], seen = WIDTHS.map(() => []);
+		let net = { W: [null], b: [null] };
+		for (let l = 1; l <= L; l++) {
+			const k = 1 / Math.sqrt(WIDTHS[l - 1]);
+			net.W[l] = Float64Array.from({ length: WIDTHS[l] * WIDTHS[l - 1] }, () => (2 * r() - 1) * k * 1.4);
+			net.b[l] = Float64Array.from({ length: WIDTHS[l] }, () => (2 * r() - 1) * k);
+		}
+		const zeros = () => ({ W: net.W.map(p => p && p.map(() => 0)), b: net.b.map(p => p && p.map(() => 0)) }), m = zeros(), v = zeros();
+		for (let t = 1; t <= STEPS + 1; t++) {
+			const fw = forward(net), bw = backward(net, fw), grad = { W: bw.gW, b: bw.gb };
+			nets.push(net);
+			right.push(rowsOf(fw.a[L], 2).filter((p, k) => nearer(p) === ARC[k]).length);
+			if (t % 20 === 1) for (let l = 1; l < L; l++) seen[l].push(...rowsOf(fw.a[l], WIDTHS[l]));
+			const next = { W: [null], b: [null] };
+			for (const k of ['W', 'b']) for (let l = 1; l <= L; l++) next[k][l] = net[k][l].map((p, i) => {
+				const g = grad[k][l][i];
+				m[k][l][i] = 0.9 * m[k][l][i] + 0.1 * g;
+				v[k][l][i] = 0.999 * v[k][l][i] + 0.001 * g * g;
+				return p - LR * (m[k][l][i] / (1 - 0.9 ** t)) / (Math.sqrt(v[k][l][i] / (1 - 0.999 ** t)) + 1e-8);
+			});
+			net = next;
+		}
+		// and the ones the last step's gradients would make, for the step() a pass ends in
+		return (runs[S.act] = { nets: [...nets, net], right, maps: seen.map((rows, l) => (rows.length ? fitted(principal(rows), l, nets) : null)) });
+	}
+	const far = (p, c) => Math.hypot(p[0] - TARGETS[c][0], p[1] - TARGETS[c][1]), nearer = p => (far(p, 0) < far(p, 1) ? 0 : 1);
+	// the principal directions of a layer's rows about their mean, all of them and the widest first, by orthogonal
+	// iteration
+	const dot = (p, q) => p.reduce((t, c, j) => t + c * q[j], 0);
+	function principal(rows) {
+		const mean = rows[0].map((_, j) => rows.reduce((t, r) => t + r[j], 0) / rows.length), off = rows.map(r => r.map((e, j) => e - mean[j]));
+		const cov = mean.map((_, i) => mean.map((_, j) => off.reduce((t, r) => t + r[i] * r[j], 0)));
+		let v = mean.map((_, k) => mean.map((_, j) => (j === k ? 1 : 0.1 * (j + 1))));
+		for (let t = 0; t < 300; t++) {
+			v = v.map(e => cov.map(row => dot(row, e)));
+			for (let k = 0; k < v.length; k++) {
+				for (const w of v.slice(0, k)) {
+					const over = dot(v[k], w);
+					v[k] = v[k].map((e, j) => e - over * w[j]);
+				}
+				const size = Math.hypot(...v[k]);
+				v[k] = v[k].map(e => e / size);
+			}
+		}
+		return { v, mean };
+	}
+	// π: a place of layer l along its first three directions, the third for its height, at one scale for all three and all
+	// the training, by which the cloth never leaves its floor
+	function fitted({ v, mean }, l, nets) {
+		const along = p => v.slice(0, KEPT).map(e => e.reduce((t, c, j) => t + c * (p[j] - mean[j]), 0));
+		const laid = net => rowsOf(forward(net, cloth.xs, cloth.xs.length / 2).a[l], WIDTHS[l]).map(along);
+		// a direction is as good as its opposite, so the second is the one by which the trained cloth lies face up, and the
+		// third the one by which it rises towards the back
+		const end = laid(nets.at(-1)), face = total(cloth.cells.map(({ ring: [p, q, r] }) => cross(end[p], end[q], end[r])));
+		if (face < 0) v[1] = v[1].map(c => -c);
+		if (face * total(end.map(p => p[1] * p[2])) < 0) v[2] = v[2].map(c => -c);
+		const seen = nets.filter((_, t) => t % 20 === 0).flatMap(laid);
+		const highest = of => seen.reduce((m, p) => Math.max(m, of(p)), -Infinity);
+		const least = [0, 1, 2].map(k => -highest(p => -p[k])), most = [0, 1].map(k => highest(p => p[k]));
+		const from = [(least[0] + most[0]) / 2, (least[1] + most[1]) / 2, least[2]], tall = highest(p => p[2] - from[2] + LEAN * (p[1] - from[1]));
+		const scale = Math.min(...ROOM.map((room, k) => room / (most[k] - least[k])), UNDER / tall);
+		return { v, to: p => along(p).map((c, k) => scale * (c - from[k])) };
+	}
+
+	// ---- state: the toolbar's settings, the view, how many nodes the pass has run, and one more once step() has, how many
+	// steps the training has had, and the input the network's units hold ----
+	const S = { act: 'tanh', retainGrad: false, xGrad: false, retainGraph: false, view: 'pass', step: 0, at: 0, one: 62 };
+	let net, fw, bw, plan;
+	// where the parts were drawn, for a click to find: { x0, x1, y0, y1 } with a node or an input
+	let marks = [], columnsAt = null;
 
 	// ---- the graph model(x) leaves: a node per op that needs a gradient,
 	// numbered in the order the forward pass made it (its sequence number), and
 	// an AccumulateGrad for each leaf that requires grad, which runs as soon as it
 	// is ready. Each node keeps what it saved; each edge, the partial derivative
-	// it hands on, its shape and values, and the .grad retain_grad() keeps it in ----
+	// it hands on, and the .grad retain_grad() keeps it in ----
 	function build() {
-		net = { act: S.act, W: P.W, b: P.b, ...data(SEED) };
+		net = history().nets[S.at];
 		fw = forward(net);
 		bw = backward(net, fw);
-		check = gradcheck(net, bw);
-		const act = ACTS[S.act], nodes = {}, edges = [];
+		const nodes = {}, edges = [];
 		let seq = 0;
 		const node = (id, name, l, saved) => (nodes[id] = { id, name, l, seq: seq++, saved, kids: [] });
-		const tensor = (name, rows, cols, data, role, shape = `${rows}×${cols}`, bytes = rows * cols * 4) =>
-			({ name, rows, cols, data, role, shape, bytes });
-		const A = WIDTHS.map((n, l) => tensor(l === 0 ? 'x' : `a${sub(l)}`, BATCH, n, fw.a[l], l === 0 ? 'data' : 'loc'));
-		const Z = WIDTHS.map((n, l) => (l && l < L ? tensor(`z${sub(l)}`, BATCH, n, fw.z[l], 'loc') : null));
-		const OUT = tensor(`z${sub(L)}`, BATCH, WIDTHS[L], fw.a[L], 'loc');
+		const tensor = (name, rows, cols, data, role, bytes = rows * cols * 4) => ({ name, rows, cols, data, role, bytes });
+		const A = WIDTHS.map((n, l) => tensor(l === 0 ? 'x' : `${l < L ? 'a' : 'z'}${sub(l)}`, BATCH, n, fw.a[l], l === 0 ? 'data' : 'loc'));
+		const YS = tensor('y', BATCH, WIDTHS[L], Y, 'data');
 		for (let l = 1; l <= L; l++) {
 			node('T' + l, 'TBackward0', l, []);
-			// mat2, the view Wᵀ, is saved only if mat1 needs a gradient: not at layer 1 unless x requires grad
-			const Wt = l > 1 || S.xGrad
-				? tensor(`W${sub(l)}ᵀ`, WIDTHS[l - 1], WIDTHS[l], transpose(net.W[l], WIDTHS[l], WIDTHS[l - 1]), 'param', 'a view of W', 0)
-				: tensor('None', 0, 0, null, 'none', '', 0);
-			node('M' + l, 'AddmmBackward0', l, [['mat1', A[l - 1]], ['mat2', Wt]]);
-			if (l < L) node('F' + l, act.node, l, [[act.saves, act.saves === 'result' ? A[l] : Z[l]]]);
+			// Wᵀ, a view of W, is saved only if the layer's input needs a gradient: not at layer 1 unless x requires grad
+			const Wt = tensor(`W${sub(l)}ᵀ`, WIDTHS[l - 1], WIDTHS[l], transpose(net.W[l], WIDTHS[l], WIDTHS[l - 1]), 'param', 0);
+			node('M' + l, 'AddmmBackward0', l, l > 1 || S.xGrad ? [A[l - 1], Wt] : [A[l - 1]]);
+			if (l < L) node('F' + l, ACTS[S.act].node, l, [A[l]]);
 		}
-		node('loss', 'MseLossBackward0', L, [['self', OUT], ['target', tensor('y', BATCH, WIDTHS[L], net.Y, 'data')]]);
-		const acc = (id, of, l, grad) => (nodes[id] = { id, name: 'AccumulateGrad', of, l, grad, seq: Infinity, saved: [], kids: [] });
+		node('loss', 'MseLossBackward0', L, [A[L], YS]);
+		const acc = (id, of, l) => (nodes[id] = { id, name: 'AccumulateGrad', of, l, seq: Infinity, saved: [], kids: [] });
 		for (let l = 1; l <= L; l++) {
-			acc('AW' + l, `W${sub(l)}`, l, bw.gW[l]);
-			acc('Ab' + l, `b${sub(l)}`, l, bw.gb[l]);
+			acc('AW' + l, `W${sub(l)}`, l);
+			acc('Ab' + l, `b${sub(l)}`, l);
 		}
-		if (S.xGrad) acc('Ax', 'x', 0, bw.da[0]);
-		const edge = (from, to, t, full, kept = null) => {
-			edges.push({ from, to, ...t, full, kept });
+		if (S.xGrad) acc('Ax', 'x', 0);
+		const edge = (from, to, t, kept = null) => {
+			edges.push({ from, to, ...t, kept });
 			nodes[from].kids.push(to);
 		};
-		const z = l => `z${sub(l)}`, a = l => `a${sub(l)}`, d = l => `δ${sub(l)}`;
-		edge('loss', 'M' + L, tensor(d(L), BATCH, WIDTHS[L], bw.d[L], 'mid'), `∂J/∂${z(L)} = ${d(L)}`, `${z(L)}.grad`);
+		const delta = l => tensor(`δ${sub(l)}`, BATCH, WIDTHS[l], bw.d[l], 'mid');
+		edge('loss', 'M' + L, delta(L), `z${sub(L)}.grad`);
 		for (let l = L; l >= 1; l--) {
-			const no = WIDTHS[l], ni = WIDTHS[l - 1];
-			edge('M' + l, 'Ab' + l, tensor(`∂J/∂b${sub(l)}`, 1, no, bw.gb[l], 'mid', String(no)), `∂J/∂b${sub(l)}`);
-			edge('M' + l, 'T' + l, tensor(`∂J/∂W${sub(l)}ᵀ`, ni, no, transpose(bw.gW[l], no, ni), 'mid'), `∂J/∂W${sub(l)}ᵀ`);
-			edge('T' + l, 'AW' + l, tensor(`∂J/∂W${sub(l)}`, no, ni, bw.gW[l], 'mid'), `∂J/∂W${sub(l)}`);
-			if (l > 1) {
-				const k = l - 1;
-				edge('M' + l, 'F' + k, tensor(`∂J/∂${a(k)}`, BATCH, ni, bw.da[k], 'mid'), `∂J/∂${a(k)}`, `${a(k)}.grad`);
-				edge('F' + k, 'M' + k, tensor(d(k), BATCH, ni, bw.d[k], 'mid'), `∂J/∂${z(k)} = ${d(k)}`, `${z(k)}.grad`);
-			} else if (S.xGrad) edge('M1', 'Ax', tensor('∂J/∂x', BATCH, ni, bw.da[0], 'mid'), '∂J/∂x');
+			const no = WIDTHS[l], ni = WIDTHS[l - 1], k = l - 1;
+			edge('M' + l, 'Ab' + l, tensor(`∂J/∂b${sub(l)}`, no, 1, bw.gb[l], 'mid'));
+			edge('M' + l, 'T' + l, tensor(`∂J/∂W${sub(l)}ᵀ`, ni, no, transpose(bw.gW[l], no, ni), 'mid'));
+			edge('T' + l, 'AW' + l, tensor(`∂J/∂W${sub(l)}`, no, ni, bw.gW[l], 'mid'));
+			if (k) {
+				edge('M' + l, 'F' + k, tensor(`∂J/∂a${sub(k)}`, BATCH, ni, bw.da[k], 'mid'), `a${sub(k)}.grad`);
+				edge('F' + k, 'M' + k, delta(k), `z${sub(k)}.grad`);
+			} else if (S.xGrad) edge('M1', 'Ax', tensor('∂J/∂x', BATCH, ni, bw.da[0], 'mid'));
 		}
 		// the engine's order: of the nodes ready, the one with the highest sequence number first
 		const ready = [nodes.loss], order = [];
@@ -423,9 +532,7 @@
 			n.ran = order.length;
 			for (const k of n.kids) ready.push(nodes[k]);
 		}
-		const saved = [...new Set(Object.values(nodes).flatMap(n => n.saved.map(([, t]) => t)))].filter(t => t.bytes);
-		plan = { nodes, edges, order, A, OUT, saved };
-		chain = chainLines();
+		plan = { nodes, edges, order, A, Y: YS };
 	}
 	// after s nodes have run: a gradient is made when its node runs and dropped once the next has run, unless
 	// retain_grad() keeps it; AccumulateGrad keeps the tensor it is handed as .grad; what a node saved goes once
@@ -440,1007 +547,716 @@
 		if (S.retainGrad && e.kept) return 'kept';
 		return to.ran === s ? 'used' : 'gone';
 	}
-	const holders = t => Object.values(plan.nodes).filter(n => n.saved.some(([, u]) => u === t));
+	const holders = t => Object.values(plan.nodes).filter(n => n.saved.includes(t));
 	function savedState(t, s) {
 		const by = holders(t), now = by.some(n => n.ran === s);
 		if (S.retainGraph || by.some(n => !ran(n.id, s))) return now ? 'read' : 'live';
 		return now ? 'freed' : 'gone';
 	}
-	// the bytes held: what the graph saved, of it x and y apart, the gradients in flight, and the .grads
-	function memory(s) {
-		const m = { loc: 0, data: 0, mid: 0, upd: 0 };
-		for (const t of plan.saved) if (['live', 'read'].includes(savedState(t, s))) m[t.role === 'data' ? 'data' : 'loc'] += t.bytes;
-		for (const e of plan.edges) {
-			const st = edgeState(e, s);
-			if (st === 'grad') m.upd += e.bytes;
-			else if (['new', 'live', 'kept'].includes(st)) m.mid += e.bytes;
-		}
-		return m;
-	}
+	// once every node has run, step() has too, and the parameters are the next step's
+	const stepped = s => s > plan.order.length, after = () => history().nets[S.at + 1];
+	const held = st => ['new', 'live', 'kept', 'grad'].includes(st), dropped = st => ['used', 'gone'].includes(st);
+	// the node a node shares its place with: a layer's TBackward0 and AccumulateGrads, and x's, its AddmmBackward0's
+	const ownerOf = id => (id === 'Ax' ? 'M1' : /^(T|AW|Ab)\d$/.test(id || '') ? 'M' + id.slice(-1) : id);
+	// how much of a gradient is left to draw: all of it while it is held, fading as the node that reads it runs
+	const remains = (st, q) => (held(st) ? 1 : st === 'used' ? 1 - (1 - GONE.fill) * q : GONE.fill);
 
-	// ---- the vertical the tree, the tape and the graph share: a level a
-	// tensor, from J down to x, and between two levels the band of the node that
-	// maps the lower to the upper. AddmmBackward0's TBackward0 and AccumulateGrads
-	// share its band ----
-	const LEVELS = ['J'], BANDS = ['loss'];
-	for (let l = L; l >= 1; l--) {
-		LEVELS.push('z' + l, l > 1 ? 'a' + (l - 1) : 'x');
-		BANDS.push('M' + l);
-		if (l > 1) BANDS.push('F' + (l - 1));
+	// ---- motion: the forward pass climbing the building, in Target the gradients falling back down it, and one node's
+	// own step ----
+	const MS = { climb: 2800, fall: 2100, node: 900 };
+	let move = null;
+	const u = kind => (move && move.kind === kind ? within((performance.now() - move.t0) * speed / MS[kind], 0, 1) : 1);
+	const ease = t => t * t * (3 - 2 * t);
+
+	// ---- Pass, in the order a node works in: the graph autograd recorded, a node level with the op it undoes; the tape in
+	// 3D, with what the node reads; and W and b over their .grads, with what it writes. Up the tape runs the wire of the
+	// forward pass, through a × and a + a layer, its φ and the loss. Left of it lies each tensor's value, tied in teal to
+	// the node that saved it, and right of it falls ∂J/∂ of each ----
+	const SPINE = 118, TAPE = 217, PARAMS = 382;         // where the three stand
+	const RIGHT = 6, ASIDE = 60;         // how far from the wire a plate starts, and a name, clear of the boards at any turn
+	const nameInk = (st, colour) => (st === 'ahead' ? rgba(INK.mute, 0.75) : dropped(st) ? rgba(colour, GONE.text) : colour);
+	const gates = l => [['mul', '×', 'M' + l], ['add', '+', 'M' + l], ...(l < L ? [['phi', 'φ', 'F' + l]] : [])];
+	// which gate of a layer the node running works: AddmmBackward0 both × and +, then the leaf it feeds
+	const WORKS = { mul: /^(M|T|AW|Ax)/, add: /^(M|Ab)/, phi: /^F/, loss: /^loss/ };
+	const gateOn = (type, id, run) => ownerOf(run) === id && WORKS[type].test(run);
+	// how high a node stands, level with the op it undoes, and whether the forward pass has come as far as recording it
+	const level = (id, G) => (id === 'loss' ? L * G + LOSS : below(id[0] === 'F' ? 'phi' : 'layer', +id[1], G));
+	const recorded = (id, reach) => reach >= (id === 'loss' ? L + 0.5 : id === 'Ax' ? 0.5 : +id.slice(-1) - (id[0] === 'F' ? 0.25 : 0.5));
+	function drawPass(cv, s) {
+		const { cx, H } = paper(cv, 402), F = H - 50, G = (F - 88) / L, view = { F, G, at: eye(TAPE, F) }, reach = s ? L + 1 : (L + 1) * u('climb');
+		heading(cx, 18, 'The graph', [['line', INK.act, 'saved']]);
+		heading(cx, 166, 'The tape', [['fill', INK.act, 'value'], ['fill', INK.grad, 'gradient']]);
+		heading(cx, 358, 'W, b', [['fill', INK.weight, '.grad']]);
+		const { values, falls, signs } = tape(cx, view, s, reach);
+		ties(cx, view, s, reach, values, falls);
+		graph(cx, view, s, reach);
+		// the gates over the ties that pass behind them
+		for (const sign of signs) gate(cx, view.at, sign, plan.order[s - 1]);
+		for (let l = 1; l <= L; l++) parameters(cx, view, l, s);
 	}
-	// the node whose band a node shares: a layer's TBackward0 and AccumulateGrads, and x's, its AddmmBackward0's
-	const ownerOf = id => (id === 'Ax' ? 'M1' : id && /^(T|AW|Ab)\d$/.test(id) ? 'M' + id.slice(-1) : id);
-	function rowsOf(H) {
-		const top = 46, step = (H - top - 30) / (LEVELS.length - 1);
-		return { lv: k => top + k * step, bd: b => top + (b + 0.5) * step, step };
+	// the gradients handed down, δ₃ to ∂J/∂x, each with the edge that carries it and how high it lies
+	const stem = G => Array.from({ length: L }, (_, i) => L - i).flatMap(l => [
+		{ l, e: l === L ? edgeOf('loss', 'M' + l) : edgeOf('F' + l, 'M' + l), Z: below('z', l, G) },
+		{ l: l - 1, e: l > 1 ? edgeOf('M' + l, 'F' + (l - 1)) : edgeOf('M1', 'Ax'), Z: (l - 1) * G },
+	]).filter(g => g.e);
+	// a name beside the tape, level with its plate, on the side the plate is at this turn: a gradient's is the wire's right
+	// and a value's its left, until they are turned about
+	function beside(cx, F, Z, text, colour, size, way) {
+		const right = way * Math.cos(turn) >= 0;
+		put(cx, [[text, colour, size]], TAPE + (right ? ASIDE : -ASIDE), F - Z + 4, right ? 'left' : 'right', rgba(INK.paper[1], 0.9));
 	}
-	const nameOf = k => (k === 'J' || k === 'x' || k === 'y' ? k : k[0] + sub(k[1]));
-	// the path from J to a quantity runs through the nodes from the loss down to the one that makes it: a W or
-	// b's own AddmmBackward0, a z's activation, an a's AddmmBackward0 above it, and x's, layer 1's, only if x
-	// requires grad. y is data, with no path
-	const pathOf = key => (key && (/^[Wbza]\d$/.test(key) || (key === 'x' && S.xGrad)) ? key : null);
-	function pathNodes(key) {
-		if (!pathOf(key)) return new Set();
-		const l = +key[1];
-		const last = key === 'x' ? 'M1' : key[0] === 'a' ? 'M' + (l + 1) : key[0] === 'z' ? (l === L ? 'loss' : 'F' + l) : 'M' + l;
-		return new Set(BANDS.slice(0, BANDS.indexOf(last) + 1));
-	}
-	// the path the step follows: from J to the key derivative its node makes
-	function pathAt(s) {
-		const id = plan.order[s - 1], o = ownerOf(id);
-		if (!o) return null;
-		if (id === 'Ax') return 'x';
-		return o === 'loss' ? 'z' + L : o[0] === 'F' ? 'z' + o[1] : /^Ab/.test(id) ? 'b' + o[1] : 'W' + o[1];
-	}
-	// the bands the three panes shade alike: what the step multiplies, boxed, from the highest key derivative
-	// still held down to the node running, so one hop, as a line of the chain rule reads, unless retain_grad()
-	// keeps what was handed down; the node running, grey. J's seed is never kept
-	function shadeBands(cx, W, H, s) {
-		const r = rowsOf(H), running = ownerOf(plan.order[s - 1]), on = pathNodes(pathAt(s));
-		if (on.size) {
-			let top = BANDS.indexOf(running);
-			for (let k = top - 1; k >= 1 && held(treeState(LEVELS[k], s)); k--) top = k;
-			const y0 = r.lv(top) - 13, y1 = r.lv(on.size) + 13;
-			cx.fillStyle = rgba(INK.gold, 0.05);
-			cx.fillRect(3, y0, W - 6, y1 - y0);
-			pen(cx, () => {
-				cx.setLineDash([4, 3]);
-				box(cx, 3.5, y0 + 0.5, W - 7, y1 - y0 - 1);
-			}, INK.gold, 0.9, 0.7);
-		}
-		BANDS.forEach((id, b) => {
-			if (running !== id) return;
-			const y0 = r.lv(b) + 5, y1 = r.lv(b + 1) - 5;
-			cx.fillStyle = rgba(INK.ink, 0.06);
-			cx.fillRect(6, y0, W - 12, y1 - y0);
+	function tape(cx, { F, G, at }, s, reach) {
+		const values = [], falls = [], signs = [], parts = [], q = ease(u('node'));
+		// what lies at a height, drawn from the lowest up, so that a floor covers what is under it
+		const lay = (Z, draw) => parts.push([Z, draw]);
+		// a value: solid while a node holds it, faded once none does; x and y are yours, and stay
+		const value = ({ data: M, rows, cols, role }, Z, alpha) => plate(cx, at, { X: -RIGHT - cols * CELL, Z, M, rows, cols, colour: role === 'data' ? INK.data : INK.act, alpha });
+		const alphaOf = t => (t.role === 'data' ? 1 : { freed: 1 - (1 - GONE.fill) * q, gone: GONE.fill }[savedState(t, s)] ?? 1);
+		const wire = (from, to) => lay(from + 0.1, () => {
+			const top = Math.min(to, reach * G);
+			line(cx, [at(0, 0, from), at(0, 0, to)], rgba(INK.ink, 0.25), 1);
+			if (top > from) line(cx, [at(0, 0, from), at(0, 0, top)], INK.ink, 1.1);
 		});
-	}
-
-	// ---- the derivative tree: J at the root, the stem z, a down to x, and at
-	// each z its wings W and b, the leaves. A node is lit with the role of ∂J/∂(it);
-	// an edge carries its local derivative, ∂(parent)/∂(it). The chain rule is the
-	// product of the edges along the path from J ----
-	const TREE = { J: { lv: 0, side: 0, parent: null }, y: { lv: 1, side: -1, parent: 'J' } };
-	for (let l = L; l >= 1; l--) {
-		const z = 'z' + l, lv = LEVELS.indexOf(z);
-		TREE[z] = { lv, side: 0, parent: l === L ? 'J' : 'a' + l };
-		TREE['W' + l] = { lv: lv + 1, side: -1, parent: z };
-		TREE[l > 1 ? 'a' + (l - 1) : 'x'] = { lv: lv + 1, side: 0, parent: z };
-		TREE['b' + l] = { lv: lv + 1, side: 1, parent: z };
-	}
-	const RX = 18, RY = 10.5, RING = 3.5; // a node's ellipse, and how far out the ring round one on the step's path is
-	// an edge's local derivative: ∂top/∂bottom, its value, the node that multiplies it in, and whether any does
-	function localOf(k) {
-		const l = +k[1];
-		if (k === 'y') return { top: 'J', bottom: 'y', val: 'not needed', node: 'loss', needed: false };
-		if (k === 'x') return { top: 'z₁', bottom: 'x', val: 'W₁', node: 'M1', needed: S.xGrad };
-		if (k === 'z' + L) return { top: 'J', bottom: `z${sub(L)}`, val: `2(z${sub(L)} − y)/${ENTRIES}`, node: 'loss', needed: true };
-		if (k[0] === 'W') return { top: `z${sub(l)}`, bottom: `W${sub(l)}`, val: prevName(l), node: 'M' + l, needed: true };
-		if (k[0] === 'b') return { top: `z${sub(l)}`, bottom: `b${sub(l)}`, val: '1', node: 'M' + l, needed: true };
-		if (k[0] === 'a') return { top: `z${sub(l + 1)}`, bottom: `a${sub(l)}`, val: `W${sub(l + 1)}`, node: 'M' + (l + 1), needed: true };
-		return { top: `a${sub(l)}`, bottom: `z${sub(l)}`, val: ACTS[S.act].local(l), node: 'F' + l, needed: true };
-	}
-	// where ∂J/∂(node) is after s nodes have run: stored, in flight, used, dropped, or never formed
-	function treeState(k, s) {
-		if (k === 'J') return 'root';
-		if (k === 'y' || (k === 'x' && !S.xGrad)) return 'none';
-		const l = +k[1];
-		if (k[0] === 'W' || k[0] === 'b') return ran((k[0] === 'W' ? 'AW' : 'Ab') + l, s) ? 'stored' : ran('M' + l, s) ? 'live' : 'ahead';
-		const e = k === 'x' ? edgeOf('M1', 'Ax')
-			: k[0] === 'z' ? (l === L ? edgeOf('loss', 'M' + L) : edgeOf('F' + l, 'M' + l))
-			: edgeOf('M' + (l + 1), 'F' + l);
-		const st = edgeState(e, s);
-		return st === 'grad' ? 'stored' : st;
-	}
-	function treePath(k) {
-		const p = [];
-		for (let n = k; n && n !== 'J'; n = TREE[n].parent) p.unshift(n);
-		return p;
-	}
-	// a node's colour: its key derivative's role, updates for a leaf, back-propagates for the stem, whatever its state
-	const roleColour = k => (k === 'J' ? INK.sign : k === 'y' || (k === 'x' && !S.xGrad) ? INK.data : /^[Wb]/.test(k) ? INK.weight : INK.grad);
-	const dropped = st => ['used', 'gone'].includes(st);
-	function drawTree(s) {
-		const { cx, W, H } = paper($('[data-pane="tree"]')), r = rowsOf(H), mid = W / 2, wing = W * 0.36;
-		heading(cx, 'The tree', [[INK.weight, 'updates'], [INK.grad, 'back-propagates'], [INK.act, 'multiplies']]);
-		shadeBands(cx, W, H, s);
-		const at = k => [mid + TREE[k].side * wing, r.lv(TREE[k].lv)], onPath = new Set(pathAt(s) ? treePath(pathAt(s)) : []);
-		treeAt = [];
-		// the edges, each with its local derivative in a box partway along, lit once its node has multiplied it in
-		for (const k of Object.keys(TREE)) {
-			if (k === 'J') continue;
-			const e = localOf(k), [x0, y0] = at(k), [x1, y1] = at(TREE[k].parent), gold = onPath.has(k), used = e.needed && ran(e.node, s);
-			const colour = gold ? INK.gold : e.needed ? INK.act : INK.mute, running = e.needed && ownerOf(plan.order[s - 1]) === e.node;
-			if (e.needed) penLine(cx, [[x0, y0 - RY], [x1, y1 + RY]], colour, gold ? 1.6 : 1.1, used || gold ? 1 : 0.6, used || gold ? [] : AHEAD);
-			else line(cx, [[x0, y0 - RY], [x1, y1 + RY]], rgba(INK.mute, GONE.line), 1);
-			const value = e.needed ? `= ${e.val}` : '';
-			// a stem's box hangs the same way in every band, just under the ring of the node above, or midway where the
-			// band is too short for that; a wing's sits near its wing, beside the stem's
-			const t = k === 'y' ? 0.75 : 0.62, stem = !TREE[k].side;
-			cx.font = 'italic ' + scaled(9) + SERIF;
-			const bx = stem ? x1 : x1 + (x0 - x1) * t, by = y1 + (stem ? Math.min(RY + RING + 14, (y0 - y1) / 2) : (y0 - y1) * t) + 1;
-			const fwid = maths(cx, 0, 0, [partial(e.top, e.bottom)], 9.5, INK.sign, true);
-			const w = fwid + (value ? cx.measureText(value).width + 3 : 0) + 6;
-			cx.fillStyle = INK.card;
-			cx.fillRect(bx - w / 2, by - 11, w, 21);
-			const lit = used || gold || running, frame = () => box(cx, bx - w / 2 + 0.5, by - 10.5, w - 1, 20);
-			if (e.needed) {
-				pen(cx, () => {
-					cx.setLineDash(lit ? [] : AHEAD);
-					frame();
-				}, running ? INK.ink : colour, running || gold ? 1.3 : 0.8, lit ? 1 : 0.6);
-			} else pen(cx, frame, INK.mute, 0.8, GONE.line);
-			cx.globalAlpha = used || gold || running || s === 0 ? 1 : faded(0.45);
-			maths(cx, bx - w / 2 + 3, by + 2.5, [partial(e.top, e.bottom, e.needed ? INK.act : INK.mute)], 9.5);
-			cx.font = 'italic ' + scaled(9) + SERIF;
-			cx.fillStyle = INK.act;
-			cx.textAlign = 'left';
-			cx.fillText(value, bx - w / 2 + 3 + fwid + 2, by + 2.5);
-			cx.globalAlpha = 1;
-			treeAt.push({ node: e.needed ? e.node : null, x0: bx - w / 2, x1: bx + w / 2, y0: by - 11, y1: by + 10 });
+		for (let l = 0; l <= L; l++) {
+			lay(l * G, () => {
+				slab(cx, at, -52, 52, 19, l * G);
+				if (reach >= l) values[l] = value(plan.A[l], l * G, alphaOf(plan.A[l]));
+			});
+			if (l === L) break;
+			wire(l * G, (l + 1) * G);
+			for (const [type, text, id] of gates(l + 1)) {
+				// z, between + and φ, is read by nothing after the forward pass, so nothing keeps it
+				const Z = below('z', l + 1, G);
+				if (type === 'phi' && reach >= l + 0.75) lay(Z, () => value({ ...plan.A[l + 1], data: fw.z[l + 1] }, Z, GONE.fill));
+				signs.push({ type, text, id, Z: below(type, l + 1, G), lit: reach >= l + 0.5 });
+			}
 		}
-		// the nodes, each in its role's colour, the leaves' updates and the stem's back-propagates, x and y in the
-		// data's: solid while its gradient is held, faded once it is dropped, dashed while still to come
-		for (const k of Object.keys(TREE)) {
-			const [x, y] = at(k), st = treeState(k, s), colour = st === 'stored' ? INK.weight : roleColour(k), gold = onPath.has(k) || (k === 'J' && onPath.size);
-			const ellipse = (rx, ry) => {
-				cx.beginPath();
-				cx.ellipse(x, y, rx, ry, 0, 0, 2 * Math.PI);
-			};
-			ellipse(RX, RY);
-			cx.fillStyle = INK.card;
+		const top = L * G + LOSS, lit = reach >= L + 0.5;
+		wire(L * G, top);
+		lay(top, () => { values.y = value(plan.Y, top, 1); });
+		signs.push({ type: 'loss', text: 'mse', id: 'loss', Z: top, lit });
+		// each gradient as a plate right of the wire. As its node runs it falls from where the one before lay, the first from
+		// the loss
+		stem(G).forEach((g, i, all) => {
+			const st = edgeState(g.e, s), { data: M, rows, cols } = g.e, before = i ? [all[i - 1].e.cols, all[i - 1].Z] : [WIDTHS[L], top];
+			const [across, Z] = st === 'new' && q < 1 ? mix(before, [cols, g.Z], q) : [cols, g.Z];
+			lay(Z + 0.2, () => {
+				const p = plate(cx, at, { X: RIGHT, Z, M, rows, cols, wide: across * CELL, colour: INK.grad, alpha: remains(st, q), ahead: st === 'ahead' });
+				marks.push({ ...p, node: g.e.from });
+				falls[i] = { ...p, e: g.e };
+			});
+			beside(cx, F, g.Z, g.e.name, nameInk(st, INK.grad), LABEL, 1);
+		});
+		for (const [, draw] of parts.sort((a, b) => a[0] - b[0])) draw();
+		plan.A.forEach((t, l) => beside(cx, F, l * G, t.name, INK.ink, NAME, -1));
+		put(cx, [['y', INK.data, NAME]], values.y.back[0], values.y.y0 - 4, 'center');
+		const [x, y] = at(0, 0, top);
+		line(cx, [[(values.y.x0 + values.y.x1) / 2, y], [x, y]], INK.ink, 1);
+		if (lit) put(cx, [['J ', INK.ink, NAME], [fmt(lossOf(fw.a)), INK.mute, SMALL]], Math.max(x + 13, values.y.x1 + 5), y + 1);
+		return { values, falls, signs };
+	}
+	// a gate: a disc with its sign, ringed while its node is at work
+	const SIGNS = { mul: '12px ' + MAIN, add: '12px ' + MAIN, phi: 'italic 11px KaTeX_Math, ' + MAIN, loss: '6.6px ' + SANS };
+	function gate(cx, at, { type, text, id, Z, lit }, run) {
+		const [x, y] = at(0, 0, Z), r = type === 'loss' ? 8.5 : 6.2;
+		cx.globalAlpha = lit ? 1 : 0.35;
+		ball(cx, x, y, r, INK.board, gateOn(type, id, run) ? 2 : 0.9);
+		cx.font = SIGNS[type];
+		cx.fillStyle = INK.ink;
+		cx.textAlign = 'center';
+		cx.fillText(text, x, y + (type === 'loss' ? 2 : 3.4));
+		cx.globalAlpha = 1;
+		marks.push({ x0: x - r, x1: x + r, y0: y - r, y1: y + r, node: id });
+	}
+	// a node's factors, tied to it at its own height: in teal what it saved, while it holds it, thicker as it is read,
+	// and in maroon, as it runs, the gradient it is handed. What lies over a node comes in above what lies under it
+	function ties(cx, { F, G }, s, reach, values, falls) {
+		const tie = ([x, y], to, colour, width, alpha = 1) => {
+			cx.globalAlpha = alpha;
+			line(cx, [[SPINE, to], [x, to], [x, y]], colour, width);
+			disc(cx, x, y, 1.9);
+			cx.fillStyle = colour;
 			cx.fill();
-			const tint = { new: 0.34, live: 0.2, kept: 0.2, used: 0.1, gone: 0.1, stored: 0.26 }[st];
-			if (tint) {
-				cx.fillStyle = rgba(colour, tint);
+			cx.globalAlpha = 1;
+		};
+		for (const { id, saved, ran: when } of Object.values(plan.nodes)) {
+			const y = F - level(ownerOf(id), G), p = values[plan.A.indexOf(saved[0])];
+			if (!p || !recorded(id, reach) || (!S.retainGraph && when < s)) continue;
+			const width = when === s ? 1.9 : 1, alpha = when === s && !S.retainGraph ? 1 - ease(u('node')) : 1;
+			if (id === 'loss') tie(values.y.left, y - 1, INK.act, width, alpha);
+			if (id[0] === 'F') tie(mix(...p.front, 0.5), y - 2.5, INK.act, width, alpha);
+			else tie(p.back, y + 2.5, INK.act, width, alpha);
+		}
+		const fall = falls.find(({ e }) => plan.nodes[e.to].ran === s && e.to !== 'Ax');
+		if (!fall) return;
+		const up = fall.e.to[0] === 'F' ? 2.5 : -2.5;
+		tie(mix(...fall.front, 0.15), F - level(fall.e.to, G) + up, INK.grad, 1.9);
+	}
+	// the graph: a node a circle, numbered as the engine runs it and filled in while it does, down the spine, and left of
+	// a layer's AddmmBackward0 its TBackward0 and the AccumulateGrads of its W and b. A layer's name is that of the one
+	// that is running
+	const NODE = 6.5, LEAF = 22;
+	function stand(id, { F, G }) {
+		if (id === 'Ax') return [SPINE, F + 20];
+		const y = F - level(ownerOf(id), G), [dx, dy] = { T: [1, 0], AW: [2, 0], Ab: [1, 15] }[id.slice(0, -1)] || [0, 0];
+		return [SPINE - dx * LEAF, y + dy];
+	}
+	function graph(cx, view, s, reach) {
+		const { nodes, edges, order } = plan, run = order[s - 1];
+		for (const e of edges) {
+			const pts = [stand(e.from, view), stand(e.to, view)], st = edgeState(e, s);
+			if (!recorded(e.from, reach)) continue;
+			if (st === 'ahead') penLine(cx, pts, INK.grad, 1, 0.6, AHEAD);
+			else penLine(cx, pts, INK.grad, 1.3, held(st) ? 1 : GONE.line);
+		}
+		for (const id of order) {
+			if (!recorded(id, reach)) continue;
+			const [x, y] = stand(id, view), { ran: k, name, of } = nodes[id], now = id === run, ink = k < s ? INK.mute : INK.ink;
+			disc(cx, x, y, NODE);
+			cx.fillStyle = now ? INK.ink : INK.board;
+			cx.fill();
+			pen(cx, () => {}, k < s ? INK.soft : INK.ink, 0.9);
+			put(cx, [[String(k), now ? '#ffffff' : ink, '7.4px ' + SANS]], x, y + 2.7, 'center');
+			marks.push({ x0: x - NODE, x1: x + NODE, y0: y - NODE, y1: y + NODE, node: id });
+			if (of) put(cx, [[of, ink, LABEL]], x - NODE - 3, y + 3.5, 'right');
+			else if (id[0] === 'M') put(cx, [[ownerOf(run) === id ? nodes[run].name : name, ownerOf(run) === id ? INK.ink : ink, CODE]], x - NODE - 3, y - 9, 'right');
+			else if (id[0] !== 'T') put(cx, [[name, ink, CODE]], x - NODE - 3, y + 3, 'right');
+		}
+	}
+	// a layer's W and b, yours throughout, and under them their .grads, empty until AccumulateGrad stores them. step() reads
+	// each .grad and moves what stands over it, by a change that goes up in olive while the .grad stays. Their names are W's
+	// at the left and b's at the right, clear of the boards at any turn
+	const SHELF = { half: 31, deep: 18, aside: 36 };
+	function parameters(cx, { F, G }, l, s) {
+		const at = eye(PARAMS, F), no = WIDTHS[l], ni = WIDTHS[l - 1], top = l * G - 0.27 * G, under = l * G - 0.76 * G, W = 17 - ni * CELL, b = 22.5, q = ease(u('node'));
+		slab(cx, at, -SHELF.half, SHELF.half, SHELF.deep, under);
+		for (const [id, X, M, cols] of [['AW' + l, W, bw.gW[l], ni], ['Ab' + l, b, bw.gb[l], 1]]) {
+			const p = plate(cx, at, { X, Z: under, M, rows: no, cols, colour: INK.weight, alpha: plan.nodes[id].ran === s ? q : 1, ahead: !ran(id, s) });
+			marks.push({ ...p, node: id });
+		}
+		const now = { W: net.W[l], b: net.b[l] };
+		if (stepped(s)) for (const [of, X, cols] of [['W', W, ni], ['b', b, 1]]) {
+			const from = now[of], to = after()[of][l], [x, foot] = at(X + cols * CELL / 2, 0, under), tip = at(X + cols * CELL / 2, -SHELF.deep, top)[1] + 6;
+			if (q < 1) plate(cx, at, { X, Z: under + (top - under) * q, M: to.map((v, i) => v - from[i]), rows: no, cols, colour: INK.weight });
+			else arrow(cx, [[x, foot - no * DEEP * tilt / 2 - 3], [x, tip]], INK.weight, 1.6);
+			now[of] = mix(from, to, q);
+		}
+		slab(cx, at, -SHELF.half, SHELF.half, SHELF.deep, top);
+		const { pts } = plate(cx, at, { X: W, Z: top, M: now.W, rows: no, cols: ni, colour: INK.param });
+		plate(cx, at, { X: b, Z: top, M: now.b, rows: no, cols: 1, colour: INK.param });
+		// × saves Wᵀ, a view of W, when its input needs a gradient: a line in teal under the side of W nearer the eye
+		const saved = plan.nodes['M' + l].saved[1];
+		if (saved && ['live', 'read'].includes(savedState(saved, s))) line(cx, (Math.cos(turn) > 0 ? pts.slice(2) : pts.slice(0, 2)).map(([x, y]) => [x, y + THICK + 1.2]), INK.act, 1.6);
+		const name = (text, colour, Z, way) => put(cx, [[text + sub(l), colour, LABEL]], PARAMS + way * SHELF.aside, F - Z + 4, way < 0 ? 'right' : 'left');
+		const grad = id => nameInk(ran(id + l, s) ? 'live' : 'ahead', INK.weight);
+		name('W', INK.param, top, -1);
+		name('b', INK.param, top, 1);
+		name('∂J/∂W', grad('AW'), under, -1);
+		name('∂J/∂b', grad('Ab'), under, 1);
+	}
+	// ---- the top floor as the loss has it: a place z stands ½‖z − y‖² high, one input's part of J, so J is how high the
+	// batch stands on average. Each target is the foot of a well, and the ridge where the two meet is as near to one as to
+	// the other ----
+	const WELL = { rim: 1.15, rings: 6, turns: 96 };
+	// a well, a spoke an angle: from its foot at 0 to its rim, or to the ridge, at 1
+	const wells = TARGETS.map(y => Array.from({ length: WELL.turns + 1 }, (_, k) => {
+		const a = 2 * Math.PI * k / WELL.turns, way = [Math.cos(a), Math.sin(a)], toward = -dot(way, y);
+		const far = Math.min(WELL.rim, toward > 0 ? dot(y, y) / toward : Infinity);
+		return { far, to: t => [y[0] + t * far * way[0], y[1] + t * far * way[1], (t * far) ** 2 / 2] };
+	}));
+	// both, as glass: the inside of a wall that faces the eye, and fainter the outside of one that does not. The rings are
+	// a step of J apart
+	function drawWells(cx, at) {
+		// what little light they keep from the board
+		for (const y of TARGETS) {
+			path(cx, Array.from({ length: 48 }, (_, k) => at([y[0] + 0.8 * Math.cos(k * Math.PI / 24), y[1] + 0.8 * Math.sin(k * Math.PI / 24), 0])));
+			cx.fillStyle = INK.under;
+			cx.fill();
+		}
+		const far = pts => total(pts.map(p => away(...p))) / pts.length;
+		for (const c of [0, 1].sort((a, b) => away(...TARGETS[b]) - away(...TARGETS[a]))) {
+			const spokes = wells[c], glass = [];
+			for (let j = 0; j < WELL.rings; j++) for (let k = 0; k < WELL.turns; k += 3) {
+				const [s, t] = [j, j + 1].map(v => v / WELL.rings);
+				glass.push([spokes[k].to(t), spokes[k + 3].to(t), spokes[k + 3].to(s), spokes[k].to(s)]);
+			}
+			for (const pts of glass.sort((a, b) => far(b) - far(a))) {
+				const seen = pts.map(at);
+				cx.globalAlpha = cross(...seen) < 0 ? 0.85 : 0.3;
+				path(cx, seen);
+				cx.fillStyle = lightened(c ? INK.other : INK.own, lit(pts));
 				cx.fill();
 			}
-			if (st === 'ahead') {
-				pen(cx, () => {
-					cx.setLineDash(AHEAD);
-					ellipse(RX, RY);
-				}, colour, 1, 0.6);
-			} else pen(cx, () => ellipse(RX, RY), colour, st === 'new' ? 1.8 : 1.1, dropped(st) || st === 'none' ? GONE.line : 1);
-			if (gold) pen(cx, () => ellipse(RX + RING, RY + RING), INK.gold, 1.2);
-			cx.font = NAME;
-			cx.fillStyle = st === 'ahead' ? INK.mute : st === 'none' ? INK.data : dropped(st) ? rgba(INK.sign, GONE.text) : INK.sign;
-			cx.textAlign = 'center';
-			cx.fillText(nameOf(k), x, y + 4);
-			// its key derivative, ∂J/∂(it): beside a node of the stem, under a wing, set off from where the ring would be,
-			// so it keeps its place whether the step's path runs through the node or not
-			const key = k === 'J' ? '∂J/∂J = 1' : k === 'y' || (k === 'x' && !S.xGrad) ? ''
-				: k[0] === 'z' ? `δ${sub(k[1])} = ∂J/∂z${sub(k[1])}` : `∂J/∂${nameOf(k)}`;
-			cx.font = 'italic ' + scaled(10) + SERIF;
-			cx.fillStyle = st === 'ahead' || st === 'none' ? INK.mute : dropped(st) ? rgba(colour, GONE.text) : colour;
-			if (TREE[k].side) {
-				cx.textAlign = 'center';
-				cx.fillText(key, x, y + RY + RING + 11);
-			} else {
-				cx.textAlign = 'left';
-				cx.fillText(key, x + RX + RING + 5, y + 4);
-			}
-		}
-	}
-
-	// ---- the graph torch records, on the tree's vertical: each node in the
-	// band of the map it undoes, the partial derivative it hands on crossing the
-	// level of the tensor it belongs to, and each AddmmBackward0's branches to
-	// AccumulateGrad and .grad on its right ----
-	function drawGraph(s) {
-		const { cx, W, H } = paper($('[data-pane="graph"]')), nodes = plan.nodes, r = rowsOf(H);
-		heading(cx, 'The graph', [[INK.grad, '→ ∂J/∂z, a'], [INK.weight, '▭ ∂J/∂W, b in .grad']]);
-		shadeBands(cx, W, H, s);
-		const xn = Math.round(W * 0.32), bw = 90, NODE = '8px ' + MONOFACE, LEAF = '7px ' + MONOFACE, on = pathNodes(pathAt(s));
-		const rowY = id => r.bd(BANDS.indexOf(id));
-		boxes = [];
-		// a node: framed in white while it runs, its number as the engine runs it, outlined gold on the step's path
-		const nodeBox = (id, x, y, w, face = NODE) => {
-			const nd = nodes[id], state = nd.ran === s ? 'run' : nd.ran < s ? 'done' : 'wait';
-			cx.fillStyle = state === 'run' ? rgba(INK.ink, 0.14) : INK.card;
-			cx.fillRect(x - w / 2, y - 8, w, 16);
-			if (state === 'run') pen(cx, () => box(cx, x - w / 2 + 0.5, y - 7.5, w - 1, 15), INK.ink, 1.3);
-			else {
-				cx.strokeStyle = state === 'done' ? INK.edge : INK.frame;
-				cx.lineWidth = 1;
-				cx.strokeRect(x - w / 2 + 0.5, y - 7.5, w - 1, 15);
-			}
-			if (on.has(id)) pen(cx, () => box(cx, x - w / 2 - 2, y - 10, w + 4, 20), INK.gold, 1.1);
-			cx.font = face;
-			cx.fillStyle = state === 'done' ? INK.mute : INK.sign;
-			cx.textAlign = 'center';
-			cx.fillText(nd.name, x + (face === LEAF ? 6 : 5), y + 3);
-			cx.font = scaled(8.5) + SERIF;
-			cx.fillStyle = state === 'run' ? INK.ink : INK.mute;
-			cx.textAlign = 'left';
-			cx.fillText(String(nd.ran), x - w / 2 + 3, y + 3);
-			boxes.push({ id, x: x - w / 2, y: y - 8, w, h: 16 });
-		};
-		// a leaf's .grad: None, dashed, until its AccumulateGrad has stored it
-		const slot = (x, y, name, full, lit) => {
-			cx.fillStyle = full ? rgba(INK.weight, 0.22) : INK.card;
-			cx.fillRect(x, y - 7, 34, 14);
-			if (full) pen(cx, () => box(cx, x + 0.5, y - 6.5, 33, 13), INK.weight, lit ? 1.4 : 0.8);
-			else {
-				const l = x + 0.5, r = x + 33.5;
-				line(cx, [[l, y - 6.5], [r, y - 6.5], [r, y + 6.5], [l, y + 6.5], [l, y - 6.5]], rgba(INK.weight, 0.5), 1, [2, 2]);
-			}
-			cx.font = '7.5px ' + MONOFACE;
-			cx.fillStyle = rgba(INK.weight, full ? 1 : 0.55);
-			cx.textAlign = 'center';
-			cx.fillText(full ? name : 'None', x + 17, y + 3);
-		};
-		// the partial derivative an edge carries, ending at x: faded once dropped, dashed while still to come
-		const chip = (x, y, text, state) => {
-			cx.font = scaled(9) + SERIF;
-			const w = cx.measureText(text).width + 8, ahead = state === 'ahead';
-			cx.fillStyle = state === 'kept' ? rgba(INK.grad, 0.2) : INK.card;
-			cx.fillRect(x - w, y - 6, w, 12);
-			pen(cx, () => {
-				cx.setLineDash(ahead ? AHEAD : []);
-				box(cx, x - w + 0.5, y - 5.5, w - 1, 11);
-			}, INK.grad, state === 'new' ? 1.4 : 0.8, ahead ? 0.6 : dropped(state) ? GONE.line : 1);
-			cx.fillStyle = ahead ? INK.mute : rgba(INK.grad, dropped(state) ? GONE.text : 1);
-			cx.textAlign = 'left';
-			cx.fillText(text, x - w + 4, y + 3);
-		};
-		const flow = (pts, st, width = 1.3) => (st === 'ahead' ? penLine(cx, pts, INK.grad, 1, 0.6, AHEAD)
-			: dropped(st) ? penLine(cx, pts, INK.grad, 1, GONE.line) : penLine(cx, pts, INK.grad, width));
-		// J at its level, and the chain down through the bands, each edge's chip on the level it crosses
-		cx.font = NAME;
-		cx.textAlign = 'center';
-		cx.fillStyle = INK.sign;
-		cx.fillText('J', xn, r.lv(0) + 4);
-		flow([[xn, r.lv(0) + 8], [xn, rowY('loss') - 9]], s >= 1 ? 'live' : 'ahead', 1.1);
-		for (let k = 0; k < BANDS.length - 1; k++) {
-			const e = edgeOf(BANDS[k], BANDS[k + 1]), st = edgeState(e, s);
-			flow([[xn, rowY(BANDS[k]) + 8], [xn, rowY(BANDS[k + 1]) - 9]], st, 1.4);
-			chip(xn - 6, r.lv(k + 1), st === 'kept' ? `${e.name} → ${e.kept}` : `${e.name}  ${e.shape}`, st);
-		}
-		const yx = r.lv(LEVELS.length - 1);
-		cx.font = NAME;
-		cx.fillStyle = INK.data;
-		cx.textAlign = 'center';
-		cx.fillText('x', xn, yx + 4);
-		if (S.xGrad) {
-			const e = edgeOf('M1', 'Ax'), st = edgeState(e, s);
-			flow([[xn, rowY('M1') + 8], [xn, yx - 9]], st);
-			chip(xn - 10, yx, `${e.full}  ${e.shape}`, st);
-			// x's leaf a little below its level, clear of W₁'s just above
-			nodeBox('Ax', xn + 60, yx + 11, 76, LEAF);
-			slot(xn + 101, yx + 11, '∂J/∂x', st === 'grad', nodes.Ax.ran === s);
-		} else line(cx, [[xn, rowY('M1') + 8], [xn, yx - 10]], INK.mute, 1, [2, 3]);
-		for (const id of BANDS) {
-			const nd = nodes[id], y = rowY(id);
-			nodeBox(id, xn, y, bw);
-			if (nd.name !== 'AddmmBackward0') continue;
-			const l = nd.l, xb = xn + bw / 2 + 6;
-			flow([[xn + bw / 2, y - 3], [xb + 2, y - 18]], edgeState(edgeOf(id, 'Ab' + l), s), 1);
-			nodeBox('Ab' + l, xb + 40, y - 18, 76, LEAF);
-			slot(xb + 81, y - 18, `∂J/∂b${sub(l)}`, ran('Ab' + l, s), nodes['Ab' + l].ran === s);
-			flow([[xn + bw / 2, y + 1], [xb + 2, y + 1]], edgeState(edgeOf(id, 'T' + l), s), 1);
-			nodeBox('T' + l, xb + 30, y + 1, 56, LEAF);
-			flow([[xb + 30, y + 9], [xb + 30, y + 12]], edgeState(edgeOf('T' + l, 'AW' + l), s), 1);
-			nodeBox('AW' + l, xb + 40, y + 20, 76, LEAF);
-			slot(xb + 81, y + 20, `∂J/∂W${sub(l)}`, ran('AW' + l, s), nodes['AW' + l].ran === s);
-		}
-	}
-
-	// ---- the tape, as cs231n draws a circuit, stood on end to share the tree's
-	// vertical: J at the top and x at the foot, one wire up the middle through the
-	// gates. A value left of its wire and ∂J/∂ of it right, the backward pass
-	// running down; each layer's × and + in its band, W coming in from the right
-	// and b from the left as leaves, each with its .grad beside it. Its states
-	// are the graph's: a gradient is made when the node that makes it runs, and a
-	// .grad is filled when its AccumulateGrad does ----
-	const TINY = 'italic ' + scaled(9.5) + SERIF, GLYPH = scaled(12) + SERIF;
-	const held = st => ['new', 'live', 'kept'].includes(st);
-	// the node a gate stands for, and the nodes at work for it: AddmmBackward0 does the work of both × and +
-	const gateNode = (type, l) => ({ mul: 'M' + l, add: 'M' + l, phi: 'F' + l, loss: 'loss' })[type];
-	const gateOn = (type, l, id) => !!id
-		&& { mul: ['M' + l, 'T' + l, 'AW' + l, l === 1 && 'Ax'], add: ['M' + l, 'Ab' + l], phi: ['F' + l], loss: ['loss'] }[type].includes(id);
-	// a leaf's .grad: empty until its AccumulateGrad runs, then stored
-	function leafState(k, l, s) {
-		const id = (k === 'W' ? 'AW' : 'Ab') + l;
-		return ran(id, s) ? (plan.nodes[id].ran === s ? 'new' : 'stored') : 'ahead';
-	}
-	// the way back along the wire: an arrow while its gradient is in flight, faded once it is dropped, dashed
-	// while still to come
-	function wayBack(cx, from, to, st) {
-		if (st === 'none') return;
-		if (st === 'ahead') penLine(cx, [from, to], INK.grad, 1, 0.6, AHEAD);
-		else if (held(st) || st === 'stored') arrow(cx, [from, to], INK.grad, st === 'new' ? 1.8 : 1.1);
-		else penLine(cx, [from, to], INK.grad, 1, GONE.line);
-	}
-	// a gate: a disc with its sign, ringed in white while its node is at work
-	function gate(cx, x, y, r, sign, on, font = GLYPH) {
-		disc(cx, x, y, r);
-		cx.fillStyle = INK.card;
-		cx.fill();
-		pen(cx, () => disc(cx, x, y, r), on ? INK.ink : INK.sign, on ? 2.2 : 1.1);
-		cx.font = font;
-		cx.fillStyle = on ? INK.ink : INK.sign;
-		cx.textAlign = 'center';
-		cx.fillText(sign, x, y + (font === GLYPH ? 4 : 3));
-	}
-	// what a level's wire carries: its values, and the gradient the pass makes for it
-	function carried(key) {
-		const l = +key[1];
-		if (key === 'x') return { name: 'x', vals: fw.a[0], n: WIDTHS[0], colour: INK.data, g: S.xGrad ? bw.da[0] : null, gname: '∂J/∂x' };
-		if (key[0] === 'z') return { name: `z${sub(l)}`, vals: fw.z[l], n: WIDTHS[l], colour: INK.act, g: bw.d[l], gname: `δ${sub(l)}` };
-		return { name: `a${sub(l)}`, vals: fw.a[l], n: WIDTHS[l], colour: INK.act, g: bw.da[l], gname: `∂J/∂a${sub(l)}` };
-	}
-	// the tape's stops from J down to x: a level a tensor, a gate a map; a layer's band holds its + over its ×
-	function stops(r) {
-		const list = [{ level: 'J', y: r.lv(0) }];
-		BANDS.forEach((id, b) => {
-			const y = r.bd(b), l = +id[1];
-			if (id === 'loss') list.push({ gate: 'loss', l: L, y });
-			else if (id[0] === 'F') list.push({ gate: 'phi', l, y });
-			else list.push({ gate: 'add', l, y: y - 11 }, { gate: 'mul', l, y: y + 11 });
-			list.push({ level: LEVELS[b + 1], y: r.lv(b + 1) });
-		});
-		return list;
-	}
-	// a saved tensor's mark, a line under what it saved: solid while a node holds it, faded once freed
-	function savedMark(cx, t, x, y, w, s) {
-		const kept = ['live', 'read'].includes(savedState(t, s));
-		line(cx, [[x, y], [x + w, y]], kept ? INK.act : rgba(INK.act, GONE.line), kept ? 1.6 : 1.2);
-	}
-	// the entry of a parameter the tape frames at a linear step: W's [1,1] at its layer, or b's [1] at b's own step;
-	// none at x's, whose entry is a whole row of δ times W
-	function workOf(s) {
-		const id = plan.order[s - 1] || '', o = ownerOf(id), l = !o || o === 'loss' ? L : +o[1];
-		if (id === 'Ax') return null;
-		return /^Ab/.test(id) ? { k: 'b', l } : { k: 'W', l };
-	}
-	// the tensor a level's value is, where a node saved it: the loss's input, a layer's input, an activation's output
-	const savedOf = key => (key === 'z' + L ? plan.OUT : /^(a\d|x)$/.test(key) ? plan.A[key === 'x' ? 0 : +key[1]] : null);
-	function drawTape(s) {
-		const { cx, W, H } = paper($('[data-pane="tape"]')), r = rowsOf(H), running = plan.order[s - 1], xw = Math.round(W * 0.43), cell = 7;
-		const list = stops(r), stripAt = {};
-		tapeAt = [];
-		heading(cx, 'The tape', [[INK.act, '▭ value'], [INK.grad, '▭ ∂J/∂z, a'], [INK.weight, '▭ ∂J/∂W, b']]);
-		shadeBands(cx, W, H, s);
-		// each node's gates in a light frame, numbered as the graph numbers it: a layer's AddmmBackward0 does its + and ×.
-		// The number at the frame's corner, or lower where the pane is short, clear of the gradient on the level above
-		for (const stop of list) {
-			if (!stop.gate || stop.gate === 'mul') continue;
-			const id = gateNode(stop.gate, stop.l), nd = plan.nodes[id], y0 = stop.y - 14, y1 = stop.gate === 'add' ? stop.y + 36 : stop.y + 14;
-			pen(cx, () => box(cx, xw - 13.5, y0 + 0.5, 27, y1 - y0), nd.ran === s ? INK.ink : INK.frame, 0.8, nd.ran === s ? 1 : 0.55);
-			put(cx, [[String(nd.ran), nd.ran === s ? INK.ink : INK.mute, MONO]], xw + 16, Math.max(y0 + 8, r.lv(BANDS.indexOf(id)) + 12));
-		}
-		line(cx, [[xw, r.lv(0) + 9], [xw, r.lv(LEVELS.length - 1) - 5]], INK.wire, 1);
-		// the way back, a stretch at a time: from a level, ∂J/∂ of it; into a level, the same; between a
-		// layer's + and ×, the δ the + copies
-		for (let k = 0; k < list.length - 1; k++) {
-			const a = list[k], b = list[k + 1], key = a.level || b.level;
-			const st = key === 'J' ? (s ? 'live' : 'ahead') : key ? (key === 'x' && !S.xGrad ? 'none' : treeState(key, s)) : treeState('z' + a.l, s);
-			wayBack(cx, [xw + 4, a.y + (a.gate ? 10 : 6)], [xw + 4, b.y - (b.gate ? 10 : 6)], st);
-		}
-		// the levels: the value left of the wire, the gradient right of it
-		for (const stop of list) {
-			if (!stop.level) continue;
-			const k = stop.level, y = stop.y;
-			if (k === 'J') {
-				put(cx, [['J ', INK.sign, NAME], [fmt(lossOf(net, fw.a)), INK.act, MONO]], xw - 8, y + 4, 'right');
-				if (s) put(cx, [['1', INK.grad, MONO]], xw + 8, y + 4);
-				continue;
-			}
-			const t = carried(k), w = t.n * cell, xv = xw - 7 - w, xg = xw + 9;
-			stripAt[k] = { xv, xg, y: y - cell / 2 };
-			put(cx, [[t.name, t.colour, NAME]], xv - 4, y + 4, 'right');
-			strip(cx, xv, y - cell / 2, t.vals, SHOWN, t.n, cell, t.colour);
-			if (savedOf(k)) savedMark(cx, savedOf(k), xv, y + cell / 2 + 2.5, w - 1, s);
-			if (!t.g) {
-				put(cx, [['no ∂J/∂x', INK.mute, TINY]], xg, y + 3);
-				continue;
-			}
-			const st = treeState(k, s), colour = st === 'ahead' ? INK.mute : dropped(st) ? rgba(INK.grad, GONE.text) : INK.grad;
-			if (st === 'ahead') {
-				pen(cx, () => {
-					cx.setLineDash(AHEAD);
-					box(cx, xg - 0.5, y - cell / 2 - 0.5, w, cell - 1);
-				}, INK.grad, 0.8, 0.6);
-			} else strip(cx, xg, y - cell / 2, t.g, SHOWN, t.n, cell, INK.grad, dropped(st) ? GONE.fill : 1);
-			if (st === 'new') pen(cx, () => box(cx, xg - 2.5, y - cell / 2 - 2.5, w + 4, cell + 3), INK.ink, 1.1);
-			put(cx, [[t.gname, colour, 'italic ' + scaled(10) + SERIF]], xg + w + 4, y + 4);
-		}
-		// a parameter comes in to its gate as a leaf, its values and then its .grad, lit as updates once
-		// AccumulateGrad has stored the sum over the batch there: W from the right into ×, b from the left into +.
-		// Its values are kept inside its layer's band and its names set under b's + and over W's ×, clear of the
-		// levels above and below however short the pane
-		const wk = workOf(s);
-		const feed = (y, Pm, Gr, rows, cols, k, l, side) => {
-			const c = 4, w = cols * c, h = rows * c, st = leafState(k, l, s), name = `${k}${sub(l)}`;
-			const band = BANDS.indexOf('M' + l), xp = side > 0 ? xw + 18 : xw - 18 - 2 * w - 3, xq = xp + w + 3;
-			const top = within(y - h / 2, r.lv(band) + 10, r.lv(band + 1) - 10 - h);
-			line(cx, [[xw + side * 9, y], [side > 0 ? xp : xq + w, y]], INK.wire, 1);
-			heat(cx, xp, top, Pm, rows, cols, c, INK.param);
-			// × saves Wᵀ, a view of W, when its input needs a gradient
-			const wt = k === 'W' && plan.nodes['M' + l].saved[1][1];
-			if (wt && wt.name !== 'None') savedMark(cx, wt, xp, top + h + 2.5, w - 1, s);
-			if (st === 'ahead') {
-				pen(cx, () => {
-					cx.setLineDash(AHEAD);
-					box(cx, xq - 0.5, top - 0.5, w, h);
-				}, INK.weight, 0.8, 0.6);
-			} else {
-				heat(cx, xq, top, Gr, rows, cols, c, INK.weight);
-				if (st === 'new') pen(cx, () => box(cx, xq - 2.5, top - 2.5, w + 4, h + 4), INK.ink, 1.1);
-			}
-			if (pathAt(s) === k + l) pen(cx, () => box(cx, xp - 3.5, top - 3.5, 2 * w + 10, h + 7), INK.gold, 1.4);
-			const xl = side > 0 ? xq + w + 5 : xp - 5, align = side > 0 ? 'left' : 'right', yl = side > 0 ? y - 12 : y + 7;
-			put(cx, [[name, INK.param, 'italic ' + scaled(11) + SERIF]], xl, yl, align);
-			put(cx, [[`∂J/∂${name}`, st === 'ahead' ? INK.mute : INK.weight, 'italic ' + scaled(10) + SERIF]], xl, yl + 11, align);
-			// the entry the step works, [1,1], framed in the .grad
-			if (wk && wk.k === k && wk.l === l && st !== 'ahead') pen(cx, () => box(cx, xq - 1.5, top - 1.5, c + 2, c + 2), INK.ink, 1.4);
-		};
-		for (const stop of list) {
-			if (!stop.gate) continue;
-			const { gate: type, l, y } = stop, node = gateNode(type, l);
-			tapeAt.push({ x0: xw - 10, x1: xw + 10, y0: y - 10, y1: y + 10, node });
-			if (type === 'mul') feed(y, net.W[l], bw.gW[l], WIDTHS[l], WIDTHS[l - 1], 'W', l, 1);
-			else if (type === 'add') feed(y, net.b[l], bw.gb[l], WIDTHS[l], 1, 'b', l, -1);
-			else if (type === 'loss') {
-				// the targets come in to the loss from the left, as a leaf does, but they are data
-				const w = WIDTHS[L] * cell;
-				line(cx, [[xw - 10, y], [xw - 18, y]], INK.wire, 1);
-				strip(cx, xw - 18 - w, y - cell / 2, net.Y, SHOWN, WIDTHS[L], cell, INK.data);
-				savedMark(cx, plan.nodes.loss.saved[1][1], xw - 18 - w, y + cell / 2 + 2.5, w - 1, s);
-				put(cx, [['y', INK.data, NAME]], xw - 22 - w, y + 4, 'right');
-			}
-			const font = type === 'loss' ? '7px ' + MONOFACE : type === 'phi' ? 'italic ' + scaled(12) + SERIF : GLYPH;
-			gate(cx, xw, y, 9, { mul: '×', add: '+', phi: 'φ', loss: 'mse' }[type], gateOn(type, l, running), font);
-		}
-		// at W's steps, the two numbers its entry [1,1] multiplies for input 1: the upstream δ[1] and the input [1],
-		// framed on their levels; at b's, δ[1] alone, as + copies it
-		const own = ownerOf(running);
-		if (wk && own && own[0] === 'M') {
-			const l = wk.l, zs = stripAt['z' + l], is = stripAt[l > 1 ? 'a' + (l - 1) : 'x'];
-			if (wk.k === 'W') pen(cx, () => box(cx, is.xv - 2, is.y - 2, cell + 3, cell + 3), l > 1 ? INK.act : INK.data, 2.2);
-			pen(cx, () => box(cx, zs.xg - 2, zs.y - 2, cell + 3, cell + 3), INK.grad, 2.2);
-		}
-	}
-
-	// ---- what the pass costs, across the foot. Each node of backward() is a
-	// vector–Jacobian product: it stands for a Jacobian, its output's local
-	// derivative by its input, but never forms it. It multiplies the gradient it
-	// is handed straight through, by the entries that are not 0 by structure
-	// alone, so it costs what its forward op cost. Counted as multiply-adds in
-	// matrix products, as torch.utils.flop_counter counts them (two FLOPs each);
-	// the elementwise work, the loss's, φ′'s and Σₙ δ's, a few dozen numbers a
-	// node, is left out ----
-	const PARAMS = WIDTHS.slice(1).reduce((t, n, i) => t + n * (WIDTHS[i] + 1), 0);
-	const times = r => String(+r.toFixed(2));
-	// a node's matrix products: δᵀa, the inputs summed, which makes ∂J/∂W, and δW, which makes ∂J/∂a and which
-	// layer 1 skips unless x requires grad
-	function macs(id) {
-		const nd = plan.nodes[id];
-		if (nd.name !== 'AddmmBackward0') return { w: 0, a: 0 };
-		const m = BATCH * WIDTHS[nd.l] * WIDTHS[nd.l - 1];
-		return { w: m, a: nd.l > 1 || S.xGrad ? m : 0 };
-	}
-	// the forward pass's products, a layer each, and backward()'s, in all or as far as step s
-	const forwardMacs = () => WIDTHS.slice(1).map((n, i) => BATCH * n * WIDTHS[i]);
-	const backwardMacs = (upto = plan.order.length) => plan.order.slice(0, upto).reduce((t, id) => t + macs(id).w + macs(id).a, 0);
-	// the node at step s as the Jacobian it stands for, and what it does instead
-	function vjp(s) {
-		const id = plan.order[s - 1], fwd = forwardMacs().reduce((t, m) => t + m, 0), all = backwardMacs();
-		if (!id) {
-			return 'backward() is a chain of vector–Jacobian products: each node is handed ∂J/∂(its output) and multiplies it '
-				+ 'by its local Jacobian without forming it, by the entries not 0 by structure alone, at its forward op’s cost. '
-				+ `All ${PARAMS} partial derivatives cost one backward pass, ${times(all / fwd)} times the forward; one at a time, `
-				+ 'a forward pass each.';
-		}
-		const nd = plan.nodes[id], l = nd.l, no = WIDTHS[l], ni = WIDTHS[l - 1], rows = BATCH * no;
-		if (nd.name === 'MseLossBackward0') {
-			return `MseLossBackward0 stands for ∂J/∂z${sub(L)}, a 1 × ${rows} Jacobian, a gradient already: it works out `
-				+ `2(z${sub(L)} − y)/${ENTRIES}, ${rows} numbers, with no matrix product.`;
-		}
-		if (nd.name === 'AddmmBackward0') {
-			const m = BATCH * no * ni, x = prevName(l), W = `W${sub(l)}`, z = `z${sub(l)}`, d = `δ${sub(l)}`;
-			if (l > 1 || S.xGrad) {
-				return `AddmmBackward0 stands for ∂${z}/∂${W}, ${rows} × ${no * ni}, and ∂${z}/∂${x}, ${rows} × ${BATCH * ni}, `
-					+ `${exeFmt(rows * no * ni)} and ${exeFmt(rows * BATCH * ni)} entries, of which only ${m} each are not 0 by structure: `
-					+ `${x}’s entries and ${W}’s, repeated. It forms neither: ${d}ᵀ${x} and ${d}${W} take ${m} multiply-adds each, `
-					+ `one a non-zero, as many as the forward product; Σₙ ${d} is ${rows} adds.`;
-			}
-			return `AddmmBackward0 stands for ∂${z}/∂${W}, ${rows} × ${no * ni} = ${exeFmt(rows * no * ni)} entries, of which only ${m} `
-				+ `are not 0 by structure, x’s entries repeated. It forms none: ${d}ᵀx takes ${m} multiply-adds, one a non-zero, `
-				+ `as many as the forward product. ∂${z}/∂x is never wanted, as x needs no grad, so ${d}${W} is skipped.`;
-		}
-		if (nd.name === 'TBackward0') {
-			return `TBackward0 stands for ∂W${sub(l)}ᵀ/∂W${sub(l)}, a ${no * ni} × ${no * ni} permutation: it hands ∂J/∂W${sub(l)}ᵀ `
-				+ 'back turned, with no arithmetic.';
-		}
-		if (nd.name === 'AccumulateGrad') {
-			return `AccumulateGrad stands for the identity: it keeps the very tensor it is handed as ${nd.of}.grad, while .grad `
-				+ 'is None, with no arithmetic. All of the pass’s multiply-adds are in the AddmmBackward0s.';
-		}
-		const n = BATCH * no;
-		return `${nd.name} stands for ∂a${sub(l)}/∂z${sub(l)}, ${n} × ${n} = ${exeFmt(n * n)} entries, of which only the ${n} on the `
-			+ `diagonal, ${ACTS[S.act].local(l)}, are not 0 by structure: it multiplies ∂J/∂a${sub(l)} by them entry by entry, `
-			+ `${n} products and no matrix product.`;
-	}
-	function drawCost(s) {
-		const { cx, W } = paper($('[data-pane="cost"]')), T = plan.order.length, fwd = forwardMacs();
-		const total = fwd.reduce((t, m) => t + m, 0), all = backwardMacs();
-		const dy = heading(cx, 'What the pass costs, in multiply-adds', [[INK.data, 'the forward pass'], [INK.weight, 'δᵀa, to ∂J/∂W'], [INK.grad, 'δW, to ∂J/∂a']]);
-		// the columns: the forward pass, a layer a block, the yardstick, then each node's products, δᵀa under δW;
-		// done solid, the node at work outlined, those to come dashed. The totals beside them, or under them where
-		// the pane is too narrow, as on a phone
-		const beside = W >= 600, lx = 10, rx = beside ? Math.round(W * 0.5) : W - 10, cw = (rx - lx) / (T + 1), yb = 100 + dy, per = 66 / total;
-		const X = k => lx + k * cw;
-		costAt = { lx, cw, T, y0: 24 + dy, y1: yb + 16 };
-		if (s) {
-			cx.fillStyle = rgba(INK.frame, 0.18);
-			cx.fillRect(X(s), 24 + dy, cw, yb - 24 - dy + 16);
-		}
-		line(cx, [[lx, yb + 0.5], [rx, yb + 0.5]], INK.edge);
-		let y = yb;
-		for (const m of fwd) {
-			cx.fillStyle = rgba(INK.data, 0.85);
-			cx.fillRect(X(0) + 3, y - m * per + 1, cw - 6, m * per - 1);
-			y -= m * per;
-		}
-		put(cx, [[exeFmt(total), INK.data, scaled(8.5) + SERIF]], X(0) + cw / 2, y - 3, 'center');
-		put(cx, [['fwd', INK.mute, SMALL]], X(0) + cw / 2, yb + 12, 'center');
-		for (let k = 1; k <= T; k++) {
-			const { w, a } = macs(plan.order[k - 1]), x0 = X(k) + 3, bw = cw - 6, state = k < s ? 'done' : k === s ? 'now' : 'ahead';
-			let top = yb;
-			for (const [m, colour] of [[w, INK.weight], [a, INK.grad]]) {
-				if (!m) continue;
-				const h = m * per;
-				if (state === 'ahead') {
-					pen(cx, () => {
-						cx.setLineDash(AHEAD);
-						box(cx, x0 + 0.5, top - h + 0.5, bw - 1, h - 1);
-					}, colour, 1, 0.6);
-				} else {
-					cx.fillStyle = rgba(colour, 0.85);
-					cx.fillRect(x0, top - h + 1, bw, h - 1);
+			cx.globalAlpha = 1;
+			for (let j = 1; j <= WELL.rings; j++) {
+				const r = WELL.rim * Math.sqrt(j / WELL.rings), arcs = [[]];
+				for (const spoke of spokes) {
+					if (spoke.far >= r) arcs.at(-1).push(at(spoke.to(r / spoke.far)));
+					else if (arcs.at(-1).length) arcs.push([]);
 				}
-				top -= h;
+				for (const arc of arcs) line(cx, arc, j < WELL.rings ? INK.thread : INK.hem, j < WELL.rings ? 0.8 : 0.9);
 			}
-			if (state === 'now' && top < yb) pen(cx, () => box(cx, x0 - 1.5, top - 0.5, bw + 3, yb - top + 1), INK.ink, 1.2);
-			if (w + a) put(cx, [[exeFmt(w + a), state === 'ahead' ? INK.mute : INK.text, scaled(8.5) + SERIF]], X(k) + cw / 2, top - 3, 'center');
-			put(cx, [[String(k), k === s ? INK.sign : INK.mute, k === s ? 'bold ' + scaled(9.5) + SERIF : SMALL]], X(k) + cw / 2, yb + 12, 'center');
+			for (let k = 0; k < WELL.turns; k += 8) line(cx, Array.from({ length: 9 }, (_, i) => at(spokes[k].to(i / 8))), INK.thread, 0.8);
 		}
-		// the totals on a log scale: the forward pass; backward() so far, against all of it; and the same partial
-		// derivatives one at a time, a forward pass each, as forward mode or finite differences take them, and
-		// twice that, as gradcheck's central differences do
-		const tx = beside ? rx + 14 : lx, ty = beside ? 40 : yb + 36, bx0 = tx + 182, bx1 = W - 12, LO = 2, HI = 6;
-		const at = v => bx0 + (Math.log10(Math.max(v, 10 ** LO)) - LO) / (HI - LO) * (bx1 - bx0);
-		const done = backwardMacs(s);
-		const totals = [
-			[`the forward pass: ${exeFmt(total)}`, total, INK.data, null],
-			[`backward(): ${exeFmt(done)} of ${exeFmt(all)}, ${times(all / total)} ×`, done, INK.wire, all],
-			[`a forward pass a parameter, ${PARAMS}: ${exeFmt(PARAMS * total)}`, PARAMS * total, INK.edge, null],
-			[`central differences, ${2 * PARAMS}: ${exeFmt(2 * PARAMS * total)}`, 2 * PARAMS * total, INK.edge, null],
-		];
-		totals.forEach(([label, v, colour, whole], i) => {
-			const yy = ty + i * 17;
-			put(cx, [[label, i === 1 ? INK.sign : INK.text, 'italic ' + scaled(9.5) + SERIF]], tx, yy + 3);
-			if (whole) {
-				pen(cx, () => {
-					cx.setLineDash(AHEAD);
-					box(cx, bx0 + 0.5, yy - 4.5, at(whole) - bx0 - 1, 8);
-				}, colour, 1, 0.6);
-			}
-			if (v >= 10 ** LO) {
-				cx.fillStyle = rgba(colour, 0.85);
-				cx.fillRect(bx0, yy - 4, at(v) - bx0, 8);
-			}
-		});
-		const ya = ty + 68;
-		line(cx, [[bx0, ya + 0.5], [bx1, ya + 0.5]], INK.edge);
-		for (let e = LO; e <= HI; e++) {
-			line(cx, [[at(10 ** e) + 0.5, ya - 2], [at(10 ** e) + 0.5, ya + 3]], INK.edge);
-			put(cx, [[exePower(e), INK.mute, scaled(8.5) + SERIF]], at(10 ** e), ya + 12, 'center');
-		}
-		// the node at work, as the Jacobian it stands for
-		wrap(cx, vjp(s), 10, ya + 24, W - 20, INK.text, 'italic ' + scaled(10) + SERIF, 12.5);
+		const [a, b] = TARGETS[1], half = Math.hypot(a, b), end = Math.sqrt(WELL.rim ** 2 - half ** 2);
+		line(cx, Array.from({ length: 21 }, (_, i) => {
+			const s = end * (i / 10 - 1);
+			return at([-s * b / half, s * a / half, (half ** 2 + s ** 2) / 2]);
+		}), INK.ink, 1.7);
 	}
 
-	// ---- the chain rule a line at a time: a line per key derivative, by the
-	// node that makes it, the product of the local derivatives from J down to it.
-	// The stem's first k factors were made on a line above and go by made[k], or,
-	// with none made yet, backward()'s seed ∂J/∂J = 1; the one local derivative
-	// in teal is multiplied in on the line, from what the node saved ----
-	const fr = (top, bottom) => `<span class="fr"><span>∂${top}</span><span>∂${bottom}</span></span>`;
-	function chainLines() {
-		const z = l => `z${sub(l)}`, a = l => `a${sub(l)}`, d = l => `δ${sub(l)}`, w = WIDTHS;
-		const stem = [['J', z(L)]], made = ['1', d(L)];
-		const lines = [{
-			node: 'loss', of: z(L), k: 0, own: ['J', z(L)], product: `2(${z(L)} − y)/${ENTRIES}`, shape: `${BATCH} × ${w[L]}`, saved: `${z(L)}, y`,
-		}];
-		for (let l = L; l >= 1; l--) {
-			const k = stem.length, x = prevName(l), W = `W${sub(l)}`, b = `b${sub(l)}`, off = l === 1 && !S.xGrad;
-			lines.push({ node: 'M' + l, of: W, k, own: [z(l), W], product: `${d(l)}ᵀ${x}`, shape: `${w[l]} × ${w[l - 1]}, as ${W}`, saved: x });
-			lines.push({
-				node: 'M' + l, of: b, k, own: [z(l), b], product: `Σₙ ${d(l)}[n]`, shape: `${w[l]}, as ${b}`, saved: `none: ${fr(z(l), b)} = 1`,
-			});
-			// ∂J/∂x is worked, and Wᵀ saved for it, only if x requires grad
-			lines.push({
-				node: 'M' + l, of: x, k, own: [z(l), x], off, product: off ? 'not computed' : `${d(l)}${W}`,
-				shape: off ? '' : `${BATCH} × ${w[l - 1]}, as ${x}`, saved: off ? 'nothing: x needs no grad' : `${W}ᵀ`,
-			});
-			if (l === 1) break;
-			stem.push([z(l), a(l - 1)]);
-			made.push(`∂J/∂${a(l - 1)}`);
-			const slope = ACTS[S.act].local(l - 1);
-			lines.push({
-				node: 'F' + (l - 1), of: z(l - 1), k: stem.length, own: [a(l - 1), z(l - 1)],
-				product: `${fr('J', a(l - 1))} ⊙ ${slope.includes(' − ') ? `(${slope})` : slope}`,
-				shape: `${BATCH} × ${w[l - 1]}`, saved: a(l - 1),
-			});
-			stem.push([a(l - 1), z(l - 1)]);
-			made.push(d(l - 1));
-		}
-		return { stem, made, lines };
-	}
-	// made once the pass has run its node, now while it runs, ahead of it; off if never made
-	const lineState = (node, s, off) => (off ? 'off' : plan.nodes[node].ran < s ? '' : plan.nodes[node].ran === s ? 'now' : 'ahead');
-	const ROLES = { W: 'updates', b: 'updates', z: 'propagates', a: 'propagates' };
-	const keyOf = ln => (ln.of[0] === 'z' ? `δ${ln.of.slice(1)} = ${fr('J', ln.of)}` : fr('J', ln.of));
-	// each line's chain, from its name handed down, a δ by name, a ∂J/∂a as a fraction, times its own factor;
-	// under the table, what writing every chain out in full from J would cost: a line's k factors made above
-	// and its own, against one multiplication a line
-	function drawFull(s) {
-		const rows = chain.lines.map(ln => {
-			const made = chain.made[ln.k], n = plan.nodes[ln.node];
-			const handed = ln.k ? [`<span class="propagates">${made.startsWith('∂J/∂') ? fr('J', made.slice(4)) : made}</span>`] : [];
-			const factors = [...handed, `<span class="multiplies">${fr(...ln.own)}</span>`].join('<span class="dot">·</span>');
-			return `<tr class="${lineState(ln.node, s, ln.off)}" data-node="${ln.node}"><th>${n.ran} ${n.name}</th>`
-				+ `<td><span class="${ROLES[ln.of[0]] || 'muted'}">${keyOf(ln)}</span> =</td><td class="chain">${factors}</td>`
-				+ `<td>= ${ln.product}<span class="sh">${ln.shape}</span></td><td><span class="muted">${ln.saved}</span></td></tr>`;
-		}).join('');
-		const live = chain.lines.filter(ln => !ln.off), full = live.reduce((t, ln) => t + ln.k + 1, 0), body = $('.grd-chain-body');
-		body.innerHTML = '<table><thead><tr><th>node</th><th>key derivative</th><th>handed down · multiplied in</th><th>in matrices</th>'
-			+ `<th>saved in the forward pass</th></tr></thead><tbody>${rows}</tbody></table><p class="grd-sum">Written out in full from J, `
-			+ `the ${live.length} chains would hold ${full} factors; a line at a time, each is one product handed down times one new `
-			+ `factor, ${live.length} multiplications in all.</p>`;
-		body.insertAdjacentHTML('beforeend', pointers(body, s));
-	}
-	// a rail for each product a line makes, from a dot at that line down to an arrow at each line that takes it,
-	// into the name it goes by there; the δs in one lane, the ∂J/∂as in the other. Lit while the product is held,
-	// made and not yet taken, or kept by retain_grad(); faded once it is dropped, as its track is; dashed before
-	// it is made
-	function pointers(body, s) {
-		const { lines, stem, made } = chain, at = body.getBoundingClientRect(), rows = [...body.querySelectorAll('tbody tr')];
-		const mid = i => {
-			const r = rows[i].getBoundingClientRect();
-			return r.top + r.height / 2 - at.top;
-		};
-		const left = rows[0].querySelector('td.chain').getBoundingClientRect().left - at.left, tip = left + 23;
-		const same = (f, g) => f.join() === g.join();
-		let marks = '';
-		made.forEach((name, k) => {
-			if (!k) return;
-			const from = lines.findIndex(ln => ln.k === k - 1 && same(ln.own, stem[k - 1]));
-			const takers = lines.flatMap((ln, i) => (ln.k === k ? [i] : []));
-			const x = left + (name.startsWith('δ') ? 6 : 13), y0 = mid(from), y1 = mid(takers.at(-1));
-			const st = edgeState(edgeOf(lines[from].node, lines[takers[0]].node), s), ahead = st === 'ahead';
-			const alpha = held(st) ? 0.9 : ahead ? 0.6 : GONE.line;
-			const style = `stroke="${INK.grad}" stroke-width="1.1" opacity="${alpha}"${ahead ? ` stroke-dasharray="${AHEAD.join(' ')}"` : ''}`;
-			marks += `<circle cx="${x}" cy="${y0}" r="2.4" fill="${INK.grad}" opacity="${alpha}"/>`
-				+ `<line x1="${x}" y1="${y0}" x2="${x}" y2="${y1}" ${style}/>`;
-			for (const i of takers) {
-				const y = mid(i);
-				marks += `<line x1="${x}" y1="${y}" x2="${tip - 4}" y2="${y}" ${style}/>`
-					+ `<path d="M${tip - 5} ${y - 3}L${tip} ${y}L${tip - 5} ${y + 3}z" fill="${INK.grad}" opacity="${alpha}"/>`;
-			}
-		});
-		return `<svg class="grd-ptr" width="${at.width}" height="${at.height}">${marks}</svg>`;
-	}
-
-	// ---- what is held, step by step, across the foot of the Chain Rule view.
-	// What a node saved lives from the forward pass until the last node to read it
-	// has run, unless retain_graph=True; a gradient in flight, δ or ∂J/∂a, from the
-	// node that makes it to the one that takes it, unless retain_grad() keeps it;
-	// a .grad from its AccumulateGrad on, for the optimiser ----
-	function lives() {
-		const { nodes } = plan;
-		return {
-			saved: plan.saved.map(t => ({
-				name: t.name, colour: t.role === 'data' ? INK.data : INK.act,
-				from: 0, to: S.retainGraph ? Infinity : Math.max(...holders(t).map(n => n.ran)),
-			})),
-			flight: plan.edges.filter(e => e.kept).map(e => ({
-				name: e.name, colour: INK.grad, from: nodes[e.from].ran, to: S.retainGrad ? Infinity : nodes[e.to].ran,
-			})),
-			grads: plan.edges.filter(e => nodes[e.to].name === 'AccumulateGrad').map(e => ({
-				name: `${nodes[e.to].of}.grad`, colour: INK.weight, from: nodes[e.from].ran, held: nodes[e.to].ran, to: Infinity,
-			})),
-		};
-	}
-	// gone from memory after s nodes have run, as memory() counts it: freed or dropped once the node that last
-	// reads it has run. x and y never go: the graph lets go of them, but the caller still holds them
-	const gone = (r, s) => r.to !== Infinity && s >= r.to && r.colour !== INK.data;
-	// the steps along the top from lx to rx, the forward pass first, the step reached banded; where a click lands
-	function steps(cx, s, lx, rx, y, H) {
-		const T = plan.order.length, cw = (rx - lx) / (T + 1), X = k => lx + (k + 0.5) * cw;
-		lifeAt = { lx, cw, T, y0: y - 10, y1: H };
-		if (s) {
-			cx.fillStyle = rgba(INK.frame, 0.18);
-			cx.fillRect(X(s) - cw / 2, y - 10, cw, H - y + 8);
-		}
-		put(cx, [['fwd', INK.mute, SMALL]], X(0), y, 'center');
-		for (let k = 1; k <= T; k++) {
-			put(cx, [[String(k), k === s ? INK.sign : INK.mute, k === s ? 'bold ' + scaled(9.5) + SERIF : SMALL]], X(k), y, 'center');
-		}
-		return { X, cw };
-	}
-	// a life as a bar from the node that makes it to the last to read it, column middle to column middle, so a
-	// gradient handed on ends where the next begins: solid in its colour as far as the pass has come, past the
-	// step reached dashed, still to come, and once it is gone from memory faded, as the chain's dropped pointers
-	// fade; a .grad thin while in flight to its AccumulateGrad and thick once held
-	function lifeBar(cx, r, y, X, cw, s, h, rx) {
-		const a = X(r.from) + 1, b = r.to === Infinity ? rx : X(r.to) - 1, cut = within(X(s) + cw / 2, a, b), start = r.held ? X(r.held) + 1 : a;
-		const thin = Math.max(2, h / 3), alpha = gone(r, s) ? GONE.fill : 0.9;
-		const bar = (p, q, t) => {
-			if (q <= p) return;
-			cx.fillStyle = rgba(r.colour, alpha);
-			cx.fillRect(p, y - t / 2, q - p, t);
-		};
-		// still to come: a dashed outline round a bar, or a dashed line along one too thin to outline
-		const ahead = (p, q, t) => {
-			if (q <= p) return;
-			cx.save();
-			cx.setLineDash(AHEAD);
-			cx.strokeStyle = rgba(r.colour, 0.6);
-			cx.lineWidth = 1;
+	// ---- Target: what the gradients are for. Every storey is one layer: at the left its units, with the weights rising
+	// to the next, and at the right the space they span. A hidden layer's is ℝ⁸, which cannot be drawn, so π stands
+	// between them and keeps the three directions the batch spreads along most. The cloth is a part of x's plane, which
+	// every layer folds, and training folds it until each input lies on its own target's side ----
+	const UNITS = { at: 118, w: 38, deep: 15, pitch: 19.5, row: 15.5, r: 4.3 };    // where the network stands, a layer's own floor, and how its units stand on it
+	const HOUSE = { at: 345, size: 32, names: 84, rule: 86 };    // where the floors stand, how large, and how far left ℝ stands and right J's rule
+	const MAPS = { from: 180, to: 224 };               // and π between the two
+	const lightened = (colour, light = 1) => `rgb(${colour.map(v => Math.round(v * light)).join()})`;
+	const hidden = l => l > 0 && l < L;
+	function drawTarget(cv) {
+		// the wells stand on the top floor, so the stacks are a little below the middle
+		const { cx, H } = paper(cv, 468), F = H - 62, G = (H - 178) / L, reach = L * u('climb'), { cells, at: place } = fold();
+		const spot = eye(HOUSE.at, F), at = ([a, b, c = 0], h) => spot(a * HOUSE.size, b * HOUSE.size, h * G + c * HOUSE.size), corner = (a, b, h) => at([a * FLOOR[0], b * FLOOR[1]], h);
+		// how much of layer l's gradient has come: the backward pass starts at the top once the forward one is there, and
+		// stops at layer 1, x needing none
+		const come = l => (reach < L || !l ? 0 : within(L * u('fall') - (L - l), 0, 1));
+		heading(cx, 18, 'The network', [come(L) ? ['line', INK.weight, '∂J/∂W', LABEL, ` of input ${S.one + 1}`] : ['line', INK.ink, 'weight']]);
+		heading(cx, 240, 'The floors', [['dots', null, 'inputs'], ['line', INK.ink, 'equidistant']]);
+		gutter(cx, { F, G }, reach, come);
+		const strokes = (kind, h, colour, width) => pen(cx, () => {
 			cx.beginPath();
-			if (t > 4) cx.rect(p + 0.5, y - t / 2 + 0.5, q - p - 1, t - 1);
-			else {
-				cx.moveTo(p, y);
-				cx.lineTo(q, y);
-				cx.lineWidth = Math.min(t, 2);
+			for (const cell of cells) for (const [p, q] of cell[kind]) {
+				cx.moveTo(...at(place(p, h), h));
+				cx.lineTo(...at(place(q, h), h));
 			}
+		}, colour, width);
+		// a piece of the cloth, stroked in its own colour too so that no seam shows
+		const facet = (pts, l, colour) => {
+			path(cx, pts.map(p => at(p, l)));
+			cx.fillStyle = cx.strokeStyle = colour;
+			cx.lineWidth = 0.7;
+			cx.fill();
 			cx.stroke();
-			cx.restore();
 		};
-		bar(a, Math.min(start, cut), thin);
-		bar(start, cut, h);
-		ahead(Math.max(a, cut), start, thin);
-		ahead(Math.max(start, cut), b, h);
-		return { a, b };
-	}
-	// three tracks: what is saved, a thin bar each; the gradients in flight on one track, each handing on to the
-	// next as the one before is taken; the .grads a stair. The lanes fill the pane: what room is left over goes
-	// to the gaps between them, and where retain_grad() and x.requires_grad add more rows than it holds, the rows
-	// are drawn closer
-	const PITCH = { saved: 8, flight: 15, kept: 6.5, grad: 6.5 }, GAPS = 8 + 4;
-	function drawLife(s) {
-		const { cx, W, H } = paper($('[data-pane="life"]')), L3 = lives();
-		const dy = heading(cx, 'What is held, step by step', [[INK.act, 'saved: freed once read'], [INK.grad, 'in flight: one hop, then dropped'],
-			[INK.weight, '.grad: kept for step()'], [INK.mute, 'faded: gone from memory'], [INK.mute, 'dashed: still to come']]);
-		const lx = 78, rx = W - 56, { X, cw } = steps(cx, s, lx, rx, 30 + dy, H);
-		// the gradients in flight, each on the first track free from where it starts. Where retain_grad() keeps
-		// them none is ever free, so each has a thin track of its own and is named at its start, as a .grad is
-		const kept = S.retainGrad, ends = [];
-		const track = L3.flight.map(r => {
-			let k = ends.findIndex(end => end <= r.from);
-			if (k < 0) k = ends.push(0) - 1;
-			ends[k] = r.to;
-			return k;
-		});
-		// each lane's rows at its pitch, times f where they need more room than the pane has
-		const pitch = [PITCH.saved, kept ? PITCH.kept : PITCH.flight, PITCH.grad];
-		const need = L3.saved.length * pitch[0] + Math.max(1, ends.length) * pitch[1] + L3.grads.length * pitch[2];
-		const room = H - 46 - dy - GAPS, f = Math.min(1, room / need), spare = Math.max(0, room - need) / 2;
-		const [ps, pf, pg] = pitch.map(p => p * f);
-		const lane = (name, colour, top, n, p) => put(cx, [[name, colour, 'bold ' + scaled(9.5) + SERIF]], lx - 8, top + (n - 1) * p / 2 + 3, 'right');
-		let y = 40 + dy;
-		lane('saved', INK.act, y, L3.saved.length, ps);
-		for (const r of L3.saved) {
-			const { b } = lifeBar(cx, r, y, X, cw, s, 5, rx), yours = r.colour === INK.data && s >= r.to;
-			const name = r.to === Infinity ? `${r.name}, kept` : yours ? `${r.name}, still yours` : r.name;
-			put(cx, [[name, rgba(r.colour, gone(r, s) ? GONE.text : 0.85), 'italic ' + scaled(8.5) + SERIF]], Math.min(b + 3, rx), y + 3);
-			y += ps;
-		}
-		// the segments, then the names and the drops over all of them, so none is covered
-		y += 8 + spare;
-		lane('in flight', INK.grad, y, Math.max(1, ends.length), pf);
-		const segs = L3.flight.map((r, i) => ({ r, yy: y + track[i] * pf, ...lifeBar(cx, r, y + track[i] * pf, X, cw, s, kept ? 4 : 12, rx) }));
-		for (const { r, yy, a, b } of segs) {
-			if (kept) {
-				put(cx, [[r.name, rgba(r.colour, 0.85), 'italic ' + scaled(8.5) + SERIF]], a - 3, yy + 3, 'right');
-				continue;
+		// the cloth lying flat, or on its way up between two floors, where only its threads are drawn
+		function flat(h) {
+			if (Number.isInteger(h) && h < L) for (const { ring, own } of cells) {
+				facet(ring.map(k => place(k, h)), h, lightened(INK.other));
+				if (own.length) facet(own.map(k => place(k, h)), h, lightened(INK.own));
 			}
-			// the name on the bar in navy as far as it is filled, and past that, over the dashes, muted
-			const cut = gone(r, s) ? W : within(X(s) + cw / 2, a, b);
-			for (const [p, q, ink] of [[a, cut, gone(r, s) ? rgba(INK.sign, GONE.text) : INK.onfill], [cut, W, INK.mute]]) {
-				if (q <= p) continue;
+			strokes('sides', h, INK.thread, 0.8);
+			strokes('rim', h, INK.hem, 0.9);
+			if (h < L) strokes('line', h, INK.ink, 1.7);
+		}
+		// the cloth in 3D, from the back: a cell at a time, lit from above, its underside darker, and ahead of the cells
+		// beside it the threads that cross each and the batch. Its shadow is what is left of it without its height
+		function relief(l) {
+			const draw = [];
+			cx.beginPath();
+			for (const { ring, own, sides, rim, line: cut } of cells) {
+				const pts = ring.map(k => place(k, l)), under = cross(...pts) < 0;
+				// each cell turned the same way round, so that where the cloth is folded its shadow does not cancel
+				(under ? [...pts].reverse() : pts).forEach(([a, b], k) => (k ? cx.lineTo(...at([a, b], l)) : cx.moveTo(...at([a, b], l))));
+				const deep = pts.map(p => away(...p)), far = total(deep) / deep.length, light = lit(pts);
+				draw.push([far, () => {
+					facet(pts, l, lightened(INK.other, light));
+					if (own.length) facet(own.map(k => place(k, l)), l, lightened(INK.own, light));
+				}]);
+				if (sides.length || rim.length || cut.length) draw.push([far - 2.2 * (far - Math.min(...deep)) - 0.05, () => {
+					for (const [list, colour, width] of [[sides, INK.thread, 0.8], [rim, INK.hem, 0.9], [cut, INK.ink, 1.7]]) for (const pair of list) line(cx, pair.map(k => at(place(k, l), l)), colour, width);
+				}]);
+			}
+			cx.fillStyle = INK.under;
+			cx.fill();
+			batch(l).forEach((p, i) => draw.push([away(...p) - 0.12, () => bead(p, i, l)]));
+			// the one input's plumb line to its shadow
+			const [a, b, c] = batch(l)[S.one];
+			line(cx, [at([a, b, c], l), at([a, b], l)], INK.mute, 0.9);
+			disc(cx, ...at([a, b], l), 1.6);
+			cx.fillStyle = INK.mute;
+			cx.fill();
+			for (const [, paint] of draw.sort((p, q) => q[0] - p[0])) paint();
+		}
+		// the batch, h floors up; the input the network's nodes hold is the larger dot
+		function batch(h) {
+			const l = Math.min(L, Math.floor(h)), on = k => rowsOf(fw.a[k], WIDTHS[k]).map((p, i) => land(k, p, ARC[i])), here = on(l);
+			if (h === l) return here;
+			const next = on(l + 1);
+			return here.map((p, i) => mix(p, next[i], h - l));
+		}
+		function bead(p, i, h) {
+			const [x, y] = at(p, h);
+			ball(cx, x, y, i === S.one ? 2.9 : 1.9, ARC[i] ? INK.board : INK.ink, 0.9);
+			if (Number.isInteger(h)) marks.unshift({ x0: x - 4, x1: x + 4, y0: y - 4, y1: y + 4, input: i });
+		}
+		const thread = [];
+		for (let l = 0; l <= L; l++) {
+			const pts = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([a, b]) => corner(a, b, l));
+			board(cx, pts);
+			if (!l) {
 				cx.save();
-				cx.beginPath();
-				cx.rect(p, yy - 8, q - p, 16);
+				path(cx, pts);
 				cx.clip();
-				put(cx, [[r.name, ink, 'italic ' + scaled(9) + SERIF]], a + 3, yy + 3.5);
+				flat(l);
 				cx.restore();
 			}
-			if (b < rx) put(cx, [['×', gone(r, s) ? rgba(INK.sign, GONE.text) : rgba(INK.grad, 0.8), scaled(9) + SERIF]], b - 3, yy + 3, 'right');
+			if (l === L) drawWells(cx, p => at(p, l));
+			if (reach >= l) {
+				if (hidden(l)) relief(l);
+				else batch(l).forEach((p, i) => bead(p, i, l));
+			}
+			if (hidden(l)) axes(cx, corner, at([0, 0], l), l, reach >= l);
+			if (reach < l) continue;
+			thread.push(at(batch(l)[S.one], l));
 		}
-		y += Math.max(1, ends.length) * pf + 4 + spare;
-		lane('.grad', INK.weight, y, L3.grads.length, pg);
-		put(cx, [['→ step()', rgba(INK.weight, 0.9), 'italic ' + scaled(8.5) + SERIF]], rx + 4, y + (L3.grads.length - 1) * pg / 2 + 3);
-		for (const r of L3.grads) {
-			const { a } = lifeBar(cx, r, y, X, cw, s, 4, rx);
-			put(cx, [[r.name, rgba(r.colour, 0.85), 'italic ' + scaled(8.5) + SERIF]], a - 3, y + 3, 'right');
-			y += pg;
+		if (reach < L) {
+			flat(reach);
+			batch(reach).forEach((p, i) => bead(p, i, reach));
+			thread.push(at(batch(reach)[S.one], reach));
+		}
+		cx.lineCap = 'round';
+		line(cx, thread, INK.ink, 1.5, [0, 4]);
+		cx.lineCap = 'butt';
+		TARGETS.forEach((y, c) => {
+			const [a, b] = at(y, L);
+			for (const d of [1, -1]) line(cx, [[a - 4, b - 3 * d], [a + 4, b + 3 * d]], INK.data, 2);
+			put(cx, [[`y ${c ? '○' : '●'}`, INK.data, LABEL]], a - 4, b - 9);
+		});
+		network(cx, { F, G }, reach, come);
+		for (let l = 0; l <= L; l++) mapper(cx, F - l * G, l, reach >= l);
+		// how high the batch stands on average, which is J, on a rule beside the top floor, clear of it at any turn
+		const x = HOUSE.at + HOUSE.rule, y = F - L * G, tall = HOUSE.size * 1.2, J = lossOf(fw.a);
+		arrow(cx, [[x, y], [x, y - tall]], INK.soft, 1);
+		if (reach >= L) line(cx, [[x - 4, y - HOUSE.size * J], [x + 4, y - HOUSE.size * J]], INK.ink, 2);
+		put(cx, [['J', INK.ink, LABEL], [reach >= L ? ' ' + fmt(J, 2) : '', INK.mute, SMALL]], x, y - tall - 5, 'center');
+		// the space each board is in, before it at the left
+		for (let l = 0; l <= L; l++) for (const [X, d] of [[UNITS.at - UNITS.w - 12, WIDTHS[l]], [HOUSE.at - HOUSE.names, Math.min(WIDTHS[l], KEPT)]]) {
+			put(cx, [['ℝ' + exeSup(d), INK.mute, LABEL]], X, F - l * G + 25);
 		}
 	}
-
-	// ---- the views, each its panes' drawings, and what both read out ----
-	const VIEWS = { pass: [drawTree, drawTape, drawGraph, drawCost], chain: [drawFull, drawLife] };
-	// J; what the graph holds, the gradients in flight and the .grads written, in bytes as float32 would hold
-	// them; and every ∂J/∂W and ∂J/∂b against central differences
-	function readings(s) {
-		const m = memory(s), accs = Object.values(plan.nodes).filter(n => n.name === 'AccumulateGrad');
+	// down the left, each layer's name with its δ, once the backward pass has come to it, and f up to the next
+	function gutter(cx, { F, G }, reach, come) {
+		for (let l = 0; l <= L; l++) {
+			const y = F - l * G;
+			put(cx, [[plan.A[l].name, INK.ink, NAME]], 24, y + 4);
+			cx.globalAlpha = come(l);
+			put(cx, [[`δ${sub(l)}`, INK.grad, NAME]], 41, y + 4);
+			cx.globalAlpha = 1;
+			if (l === L) return;
+			cx.globalAlpha = reach > l ? 1 : 0.3;
+			arrow(cx, [[28, y - 12], [28, y - G + 14]], INK.soft, 1);
+			put(cx, [[`f${sub(l + 1)}`, INK.mute, LABEL]], 35, y - G / 2 + 4);
+			cx.globalAlpha = 1;
+		}
+	}
+	// how much light a piece of the cloth takes, from above and to the left, and less if its underside shows
+	function lit([p, q, r]) {
+		const a = q.map((v, i) => v - p[i]), b = r.map((v, i) => v - p[i]), n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+		const face = n[2] * Math.cos(Math.atan(tilt)) - tilt * (n[0] * Math.sin(turn) + n[1] * Math.cos(turn)) > 0 ? 1 : 0.88;
+		return face * (0.9 + 0.1 * Math.abs(-0.45 * n[0] - 0.35 * n[1] + 0.82 * n[2]) / (Math.hypot(...n) || 1));
+	}
+	// the network in the same house: a layer's units stand on its floor, the hidden ones four and four, and a weight is an
+	// edge from a unit up to one of the next layer's, stronger the larger
+	const stands = (l, i) => (WIDTHS[l] === 2 ? [(i - 0.5) * 2 * UNITS.pitch, 0] : [(i % 4 - 1.5) * UNITS.pitch, (i < 4 ? 0.5 : -0.5) * UNITS.row]);
+	const deltas = l => bw.d[l].subarray(S.one * WIDTHS[l], (S.one + 1) * WIDTHS[l]);    // the one input's δ at layer l
+	function network(cx, { F, G }, reach, come) {
+		const spot = eye(UNITS.at, F), on = (l, i, X = 0, Y = 0, Z = 0) => spot(stands(l, i)[0] + X, stands(l, i)[1] + Y, l * G + Z), centre = (l, i) => on(l, i, 0, 0, UNITS.r);
+		for (let l = 0; l <= L; l++) slab(cx, spot, -UNITS.w, UNITS.w, UNITS.deep, l * G);
+		for (let l = 0; l <= L; l++) {
+			const n = WIDTHS[l], next = net.W[l + 1], top = next && most(next), values = fw.a[l].subarray(S.one * n, (S.one + 1) * n);
+			if (next) next.forEach((w, k) => {
+				const v = Math.abs(w) / top, ends = [centre(l, k % n), centre(l + 1, Math.floor(k / n))], back = come(l + 1);
+				line(cx, ends, rgba(INK.ink, reach > l ? 0.05 + 0.63 * v * v * (1 - back) : 0.06), 0.5 + 0.9 * v);
+				// and once the backward pass has come, its gradient from the one input in its place: the δ of the unit above times
+				// the value of the unit below, darker the larger
+				if (!back) return;
+				const over = deltas(l + 1), g = Math.abs(over[Math.floor(k / n)] * values[k % n]) / most(over) / most(values);
+				line(cx, ends, rgba(INK.weight, back * 0.85 * g), 0.5 + 1.3 * g);
+			});
+			// a unit: a circle over its shadow, the farther first
+			for (const i of [...values.keys()].sort((a, b) => centre(l, a)[1] - centre(l, b)[1])) {
+				path(cx, Array.from({ length: 24 }, (_, k) => on(l, i, UNITS.r * Math.cos(k * Math.PI / 12), UNITS.r * Math.sin(k * Math.PI / 12))));
+				cx.fillStyle = INK.under;
+				cx.fill();
+				ball(cx, ...centre(l, i), UNITS.r, INK.board, 1);
+			}
+		}
+	}
+	// π, on the way from a layer's units to its floor: every direction of ℝ⁸ is a column, as tall as the batch spreads
+	// along it. Those it keeps are filled, and are the floor's axes; the rest are dropped. Where the space is ℝ² itself,
+	// an =
+	function mapper(cx, y, l, lit) {
+		const { from, to } = MAPS;
+		cx.globalAlpha = lit ? 1 : 0.3;
+		if (hidden(l)) {
+			const each = spreads(l), pitch = (to - from - 8) / each.length, high = 24 / Math.max(...each), squares = each.map(v => v * v);
+			arrow(cx, [[from, y], [to, y]], INK.soft, 1);
+			each.forEach((v, k) => {
+				const tall = Math.max(0.8, v * high);
+				box(cx, from + 1 + k * pitch, y - 2 - tall, pitch - 1.4, tall);
+				cx.fillStyle = k < KEPT ? INK.ink : INK.board;
+				cx.fill();
+				pen(cx, () => {}, INK.ink, 0.7);
+			});
+			put(cx, [[`π${sub(l)} `, INK.ink, LABEL], [`${Math.round(100 * total(squares.slice(0, KEPT)) / total(squares))}%`, INK.mute, SMALL]], (from + to) / 2, y + 14, 'center');
+		} else for (const d of [-1.5, 1.5]) line(cx, [[from + 8, y + d], [to - 8, y + d]], INK.soft, 1);
+		cx.globalAlpha = 1;
+	}
+	// a hidden floor's axes, the directions π keeps, from the same corner of it at every turn: across, back and up, each
+	// named past its tip
+	function axes(cx, corner, middle, l, lit) {
+		const o = corner(-1, -1, l), tips = [corner(1, -1, l), corner(-1, 1, l), [o[0], o[1] - 0.8 * HOUSE.size]];
+		cx.globalAlpha = lit ? 1 : 0.3;
+		tips.forEach((tip, k) => {
+			arrow(cx, [o, tip], INK.soft, 1);
+			const out = k === 2 ? [0, -1] : tip.map((v, i) => v - middle[i]), far = Math.hypot(...out);
+			over(cx, `p${sub(k + 1)}`, INK.ink, tip[0] + 9 * out[0] / far, tip[1] + 9 * out[1] / far + (k === 2 ? 4 : 3));
+		});
+		cx.globalAlpha = 1;
+	}
+	// ---- the foot of Pass: what is held after each step, as a hill, a column a step and a layer a tensor, as thick as its
+	// bytes in float32. The forward pass climbs it, and the backward pass comes down it: what a node saved goes once the
+	// last node to read it has run, unless retain_graph=True, and a gradient in flight, δ or ∂J/∂a, once the node that
+	// takes it has, unless retain_grad() keeps it. A .grad stays, for step() and past it, until zero_grad() ----
+	const KIB = 1024, HILL = 92;         // where the hill starts, past what is said of it
+	// the tensors from the foot of the hill up, each held from one column to before another: the forward pass has the first
+	// L + 1, x and y and then a tensor a layer, node k the one k after them, and step() the last
+	function lives() {
+		const { nodes, edges, A, Y: target } = plan, column = id => L + nodes[id].ran;
+		const life = (t, colour, from, to = Infinity) => ({ name: t.name, bytes: t.bytes, colour, from, to });
 		return [
-			['J', fmt(lossOf(net, fw.a))],
-			['saved', `${size(m.loc)} <span>+ ${size(m.data)} of x, y</span>`],
-			['in flight', size(m.mid)],
-			['.grad', `${accs.filter(n => n.ran <= s).length} <span>of ${accs.length}, ${size(m.upd)}</span>`],
-			['gradcheck', fmt(check, 2)],
+			...edges.filter(e => nodes[e.to].name === 'AccumulateGrad').map(e => life(e, INK.weight, column(e.to))),
+			life(target, INK.data, 0),
+			life(A[0], INK.data, 0),
+			...A.slice(1).map((t, i) => life(t, INK.act, i + 1, S.retainGraph ? Infinity : Math.max(...holders(t).map(n => column(n.id))))),
+			...edges.filter(e => e.kept).map(e => life(e, INK.grad, column(e.from), S.retainGrad ? Infinity : column(e.to))),
 		];
 	}
+	function drawHeld(cv, s) {
+		const { cx, W, H } = paper(cv, 56, false), list = lives(), now = s ? L + s : within(Math.floor((L + 1) * u('climb')), 0, L);
+		const columns = Array.from({ length: L + 1 + last() }, (_, c) => c), held = c => total(list.filter(t => t.from <= c && c < t.to).map(t => t.bytes));
+		const heights = columns.map(held), end = W - 18, cw = (end - HILL) / columns.length, X = c => HILL + c * cw, foot = H - 15, px = (foot - 6) / Math.max(...heights);
+		columnsAt = { x0: X(L), cw };
+		put(cx, [['Held', INK.ink, BOLD]], 18, 20);
+		put(cx, [[`${(heights[now] / KIB).toFixed(1)} KiB`, INK.ink, FONT]], 18, 35);
+		put(cx, [[`of ${(Math.max(...heights) / KIB).toFixed(1)} at most`, INK.mute, SMALL]], 18, 48);
+		box(cx, X(now), 0, cw, H);
+		cx.fillStyle = INK.band;
+		cx.fill();
+		// each tensor a run of columns on whatever lies under it there, solid as far as the pass has come and faint past it
+		const under = columns.map(() => 0);
+		for (const { name, bytes, colour, from, to } of list) {
+			const h = bytes * px, last = Math.min(to, columns.length), gap = h > 3 ? 0.7 : 0, start = foot - under[from];
+			for (let c = from; c < last; c++) {
+				const y = foot - under[c], left = c === from ? gap : 0;
+				under[c] += h;
+				cx.fillStyle = rgba(colour, c <= now ? 0.88 : 0.14);
+				cx.fillRect(X(c) + left, y - h, cw - left + (c < last - 1 ? 0.3 : 0), h - gap);
+			}
+			// its name on it, where there is the room, white once the pass is there
+			const many = Math.min(last - from, 5), middle = from + many / 2;
+			if (h > 8 && many * cw > (name.length > 3 ? 34 : 13)) put(cx, [[name, middle <= now + 0.5 ? '#ffffff' : colour, LABEL - 1.5]], X(middle), start - h / 2 + 2.5, 'center');
+		}
+		const sky = columns.flatMap(c => [[X(c), foot - under[c]], [X(c + 1), foot - under[c]]]);
+		penLine(cx, sky.slice(0, 2 * now + 2), INK.ink, 0.9, 0.75);
+		penLine(cx, sky.slice(2 * now + 1), INK.ink, 0.8, 0.4, AHEAD);
+		for (const c of columns) {
+			const on = c === now, name = stepped(c - L) ? 'step' : c > L ? String(c - L) : c ? plan.A[c].name : 'x, y';
+			put(cx, [[name, on ? INK.ink : INK.mute, c <= L ? LABEL - 1.5 : on ? '600 9.5px ' + SANS : SMALL]], X(c + 0.5), H - 4, 'center');
+		}
+	}
+	// ---- the views: a building, the hill along Pass's foot, and the part of the maths page that is theirs ----
+	const scene = $('[data-pane="scene"]'), foot = $('[data-pane="foot"]'), page = $('.grd-page');
+	// what the transport runs: the nodes of the pass and then step(), or in Target the steps of the training
+	const training = () => S.view === 'target', last = () => (training() ? STEPS : plan.order.length + 1), reached = () => (training() ? S.at : S.step);
 	const atField = $('[data-out="at"]'), runBtn = $('[data-act="run"]'), ends = exeEnds(root);
-	let running = 0;
+	let running = false, frame = 0, lastStep = 0, speed = 1;
 	function render() {
-		const last = plan.order.length, s = (S.step = within(S.step, 0, last));
+		const T = last(), s = reached();
 		root.dataset.view = S.view;
-		for (const draw of VIEWS[S.view]) draw(s);
+		marks = [];
+		if (training()) drawTarget(scene);
+		else {
+			drawPass(scene, S.step);
+			drawHeld(foot, S.step);
+		}
 		$$('[data-act-f]').forEach(b => exePress(b, b.dataset.actF === S.act));
 		$$('[data-opt]').forEach(b => exePress(b, S[b.dataset.opt]));
 		$$('[data-view]').forEach(b => exePress(b, b.dataset.view === S.view));
-		// how far the pass has run, and the field filled as far
-		atField.textContent = s ? `node ${s} of ${last}` : 'graph built';
-		atField.style.setProperty('--at', Math.round(s / last * atField.clientWidth) + 'px');
-		ends(s <= 0, s >= last);
-		exeRunning(runBtn, !!running);
-		const at = s ? `node ${s} of ${last}, ${plan.nodes[plan.order[s - 1]].name}` : 'the forward pass has built the graph';
-		say(`${exeState(running, s >= last)} · ${at} · J = ${fmt(lossOf(net, fw.a))} · batch ${BATCH}, ${ACTS[S.act].label}`);
-		$('[data-out="read"]').innerHTML = readings(s).map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
+		// the call that is running, and in Pass at which step of the training
+		$('[data-out="call"]').textContent = training() ? 'optimizer.step()' : `${stepped(s) ? 'optimizer.step()' : 'loss.backward()'}  # step ${S.at}`;
+		$('[data-in="one"]').value = S.one + 1;
+		$('[data-out="one"]').textContent = S.one + 1;
+		// how far it has run, and the field filled as far
+		atField.textContent = training() ? `step ${s} of ${T}` : stepped(s) ? 'step()' : s ? `node ${s} of ${T - 1}` : 'graph built';
+		atField.style.setProperty('--at', Math.round(s / T * atField.clientWidth) + 'px');
+		ends(s <= 0, s >= T);
+		exeRunning(runBtn, running);
+		const done = !training() && stepped(s), node = plan.nodes[plan.order[s - 1]];
+		const at = training() ? `step ${s} of ${T}, Adam` : done ? 'step() has moved W and b, by Adam' : s ? `node ${s} of ${T - 1}, ${node.name}` : 'the forward pass has built the graph';
+		const own = training() ? ` · ${history().right[S.at]} of ${BATCH} on their own side` : '';
+		say(`${exeState(running, s >= T)} · ${at} · J = ${fmt(lossOf(fw.a))}${done ? `, now ${fmt(lossOf(forward(after()).a))}` : ''}${own} · batch ${BATCH}, ${ACTS[S.act].label}`);
 	}
 
-	// ---- the toolbar ----
-	// another activation is another graph, but its nodes run in the same order, so the pass stays at its node, as
-	// it does when a torch option is pressed
-	$$('[data-act-f]').forEach(b => b.addEventListener('click', () => {
-		S.act = b.dataset.actF;
-		build();
-		render();
-	}));
-	$$('[data-opt]').forEach(b => b.addEventListener('click', () => {
-		S[b.dataset.opt] = !S[b.dataset.opt];
-		build();
-		render();
-	}));
-	// another view keeps the node the pass is at; the window's View menu lists the views and presses these
-	$$('[data-view]').forEach(b => b.addEventListener('click', () => {
-		S.view = b.dataset.view;
-		render();
-	}));
-
-	// ---- the transport: back to the graph as the forward pass left it, back n
-	// nodes, on n or to the end, greyed at the two ends; and Run, a node a step at
-	// the speed chosen ----
-	function show(step) {
-		S.step = step;
-		render();
-	}
-	function stop() {
-		cancelAnimationFrame(running);
-		running = 0;
-	}
-	let lastStep = 0, speed = 1;
-	exeSpeed($('[data-in="speed"]'), speed, v => { speed = v; });
-	function tick(now) {
-		if (!running || !root.isConnected) return;
-		if (now - lastStep >= STEP_MS / speed) {
-			lastStep = now;
-			show(S.step + 1);
-		}
-		if (S.step >= plan.order.length) {
-			stop();
+	// ---- the transport and the frames: a run and a move both redraw until they are done ----
+	function play() {
+		cancelAnimationFrame(frame);
+		let then = performance.now();
+		const tick = now => {
+			if (!root.isConnected) return;
+			// in Target the gradients come down once the batch is up
+			if (move && u(move.kind) >= 1) move = training() && move.kind === 'climb' ? { kind: 'fall', t0: now } : null;
+			if (running && !move) {
+				if (training()) to(S.at + (now - then) * speed / 16);
+				else if (now - lastStep >= STEP_MS / speed) to(S.step + 1);
+				if (reached() >= last()) running = false;
+			}
+			then = now;
 			render();
-		} else running = requestAnimationFrame(tick);
+			frame = running || move ? requestAnimationFrame(tick) : 0;
+		};
+		frame = requestAnimationFrame(tick);
 	}
-	function run() {
-		if (running) {
-			stop();
-			render();
+	// on to step k of the pass or of the training; a node run after the one before it is seen to run
+	let part = 0;                        // the fraction of a training step a frame leaves over
+	function to(k) {
+		const from = S.step;
+		if (training()) {
+			part = running ? k : Math.round(k);
+			const at = within(Math.floor(part), 0, STEPS);
+			part -= at;
+			if (at !== S.at) {
+				S.at = at;
+				build();
+			}
 			return;
 		}
-		if (S.step >= plan.order.length) S.step = 0;
+		S.step = within(k, 0, last());
 		lastStep = performance.now();
-		running = requestAnimationFrame(tick);
-		show(S.step + 1);
+		if (S.step === from + 1) move = { kind: 'node', t0: performance.now() };
+		else move = null;
 	}
-	const STEP = { start: () => 0, back: (s, n) => s - n, next: (s, n) => s + n, end: () => plan.order.length };
-	$$('.exe-buttons [data-act]').forEach(b => b.addEventListener('click', () => {
-		stop();
-		show(STEP[b.dataset.act](S.step, 1));
-	}));
+	const climb = () => { move = { kind: 'climb', t0: performance.now() }; };
+	function show(k) {
+		running = false;
+		to(k);
+		play();
+	}
+	// from its end Run goes again: Target from the start, and Pass on, with the parameters its step() has left
+	function run() {
+		running = !running;
+		if (running && reached() >= last()) {
+			if (!training() && S.at < STEPS) {
+				S.at++;
+				build();
+			}
+			to(0);
+		}
+		if (running && !training() && !S.step) {
+			climb();
+			lastStep = -Infinity;
+		}
+		play();
+	}
+	exeSpeed($('[data-in="speed"]'), speed, v => { speed = v; });
+	const STEP = { start: () => 0, back: (s, n) => s - n, next: (s, n) => s + n, end: () => last() };
+	const go = (act, n) => {
+		show(STEP[act](reached(), n));
+		if (act === 'start' && !training()) climb();
+	};
+	$$('.exe-buttons [data-act]').forEach(b => b.addEventListener('click', () => go(b.dataset.act, 1)));
 	runBtn.addEventListener('click', run);
-	exeSeekBar(atField, share => {
-		stop();
-		show(Math.round(share * plan.order.length));
-	});
-	// the keys wherever the focus is in the window but on a control, whose keys are its own, as optimiser.exe's:
-	// Space runs, the arrows step, Shift ten, Home and End go to the ends; presses keep them with the window
+	exeSeekBar(atField, share => show(Math.round(share * last())));
+	// the keys wherever the focus is in the window but on a control, whose keys are its own: Space runs, the arrows step,
+	// Shift ten, Home and End go to the ends; presses keep them with the window
 	const KEYS = { ' ': 'run', ArrowLeft: 'back', ArrowRight: 'next', Home: 'start', End: 'end' };
 	root.addEventListener('keydown', e => {
 		if (e.target.closest('button, select, input') || !KEYS[e.key]) return;
 		e.preventDefault();
 		if (KEYS[e.key] === 'run') run();
-		else {
-			stop();
-			show(STEP[KEYS[e.key]](S.step, e.shiftKey ? 10 : 1));
-		}
+		else go(KEYS[e.key], e.shiftKey ? 10 : 1);
 	});
 	root.addEventListener('pointerdown', e => {
 		if (!e.target.closest('input, select')) setTimeout(() => root.focus({ preventScroll: true }));
 	});
 
-	// ---- clicking: a box on the tree, a gate on the tape, a node of the graph,
-	// a column of the costs, a line of the chain rule or a column of what is held
-	// runs the pass there. Nothing waits on the pointer: what a node does is
-	// written out under the costs ----
+	// ---- the toolbar: another activation is another training and another graph, but its nodes run in the same order, so
+	// the pass stays at its node, as it does when a torch option is pressed ----
+	const set = change => {
+		const done = stepped(S.step);
+		change();
+		build();
+		S.step = done ? plan.order.length + 1 : Math.min(S.step, plan.order.length);    // without ∂J/∂x there is a node fewer
+		render();
+	};
+	$$('[data-act-f]').forEach(b => b.addEventListener('click', () => set(() => { S.act = b.dataset.actF; })));
+	$$('[data-opt]').forEach(b => b.addEventListener('click', () => set(() => { S[b.dataset.opt] = !S[b.dataset.opt]; })));
+	$('[data-in="one"]').addEventListener('input', e => {
+		S.one = e.target.value - 1;
+		render();
+	});
+	// another view keeps the node and the step reached and stands at the same turn, the ? cards tell of it alone, and
+	// the page opens at the part that is its own. The window's View menu lists the views and presses these
+	function enter(view) {
+		running = false;
+		S.view = view;
+		move = null;
+		if (training() || !S.step) climb();
+		$$('.exe-notes [data-of]').forEach(note => { note.hidden = note.dataset.of !== view; });
+		page.scrollTop = page.querySelector(`[data-for="${view}"]`).offsetTop - page.offsetTop - 6;
+		play();
+	}
+	$$('.exe-views [data-view]').forEach(b => b.addEventListener('click', () => enter(b.dataset.view)));
+
+	// ---- the pointer: a drag turns the building, a double click turns it back, and a click runs the pass to the node a
+	// part belongs to or picks the input a point is ----
 	const pointAt = (cv, e) => {
-		const r = cv.getBoundingClientRect();
-		return [e.clientX - r.left, e.clientY - r.top];
+		const r = cv.getBoundingClientRect(), [k, left] = taken.get(cv);
+		return [(e.clientX - r.left - left) / k, (e.clientY - r.top) / k];
 	};
-	const inside = (x, y) => b => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1;
-	function runTo(node) {
-		if (!node) return;
-		stop();
-		show(plan.nodes[node].ran);
-	}
-	// a column, of the costs or of what is held, a step: the pass run to it. Off the columns, on a label or a
-	// total, nothing
-	function toColumn(at, x, y) {
-		const k = Math.floor((x - at.lx) / at.cw);
-		if (k < 0 || k > at.T || y < at.y0 || y > at.y1) return;
-		stop();
-		show(k);
-	}
-	const clicks = {
-		tree: (x, y) => runTo(treeAt.find(inside(x, y))?.node),
-		tape: (x, y) => runTo(tapeAt.find(inside(x, y))?.node),
-		graph: (x, y) => runTo(boxes.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)?.id),
-		cost: (x, y) => toColumn(costAt, x, y),
-		life: (x, y) => toColumn(lifeAt, x, y),
-	};
-	for (const [pane, click] of Object.entries(clicks)) {
-		const cv = $(`[data-pane="${pane}"]`);
-		cv.addEventListener('click', e => click(...pointAt(cv, e)));
-	}
-	$('.grd-chain').addEventListener('click', e => runTo(e.target.closest('[data-node]')?.dataset.node));
+	let moved = 0, before = null;        // how far the last press was dragged, and the node and input its click left
+	scene.addEventListener('pointerdown', e => {
+		const from = pointAt(scene, e), was = [turn, tilt];
+		moved = 0;
+		scene.setPointerCapture(e.pointerId);
+		function drag(m) {
+			const [x, y] = pointAt(scene, m);
+			moved = Math.max(moved, Math.hypot(x - from[0], y - from[1]));
+			if (moved < 4) return;
+			// all the way round, and from nearly level to looking down on it
+			turn = was[0] + (x - from[0]) * 0.011;
+			tilt = within(was[1] + (y - from[1]) * 0.004, 0.12, 0.7);
+			render();
+		}
+		scene.addEventListener('pointermove', drag);
+		scene.addEventListener('pointerup', () => scene.removeEventListener('pointermove', drag), { once: true });
+	});
+	scene.addEventListener('click', e => {
+		if (moved >= 4 || e.detail > 1) return;
+		const [x, y] = pointAt(scene, e), hit = marks.find(m => x >= m.x0 && x <= m.x1 && y >= m.y0 && y <= m.y1);
+		before = [S.step, S.one];
+		if (!hit) return;
+		if (hit.input === undefined) show(plan.nodes[hit.node].ran);
+		else {
+			S.one = hit.input;
+			render();
+		}
+	});
+	// a double click only turns it back, so what its first click did is put back too
+	scene.addEventListener('dblclick', () => {
+		[turn, tilt] = HOME;
+		[S.step, S.one] = before;
+		move = null;
+		render();
+	});
+	foot.addEventListener('click', e => {
+		const k = Math.floor((pointAt(foot, e)[0] - columnsAt.x0) / columnsAt.cw);
+		if (k >= -L && k <= last()) show(Math.max(0, k));
+	});
 
 	exeResized(root, render, $('.exe-body'));
 	build();
-	render();
-	plex().then(render);
+	enter(S.view);
+	faces().then(render);
 })();

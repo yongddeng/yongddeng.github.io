@@ -1460,205 +1460,53 @@ $exe-mute: #4d4852;
 	}
 }
 
-// ---- autograd.exe: one backward pass in two views. Pass: the tree, the tape and
-// the graph across the top, on one vertical, what the pass costs across the foot.
-// Chain Rule: the chain rule a line at a time across the top, what is held,
-// step by step, across the foot. Drawn in PyTorch's red, indigo and teal on
-// white, a colour a role (autograd.js's INK), the words and code in IBM Plex,
-// every size a tenth up (its SCALE), and the window with them ----
-$grd-updates: #3f3ac6;
-$grd-propagates: #e0301e;
-$grd-multiplies: #08866d;
-$grd-text: #111111;
-$grd-sign: #141414;
-$grd-mute: #4a4a52;
-$grd-rule: #dcdde2;
-$grd-rule-head: #111111;
-$grd-frame: #8f929b;
-$grd-sans: "IBM Plex Sans", main.$ui;
-$grd-mono: "IBM Plex Mono", main.$mono;
-$grd-scale: 1.1;
+// ---- autograd.exe: the building in 3D down the left, in Pass over what is held step by step, and one page of
+// the maths down the right, for both views. A colour a role, autograd.js's INK ----
+$grd-updates: #7d7100;
+$grd-propagates: #9a1f33;
+$grd-multiplies: #008484;
 .grd-win {
-	width: 830px * $grd-scale;
+	width: 870px;
 
 	.post_content {
-		height: 640px * $grd-scale;
+		height: min(550px, calc(100vh - 150px));
 	}
 }
 .grd {
 	.exe-body {
-		grid-auto-flow: row;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-		grid-template-rows: minmax(0, 1fr) 156px;
+		grid-template: minmax(0, 1fr) 62px / minmax(0, 1fr) 356px;
 	}
-	.grd-wide {
-		grid-column: 1 / 4;
+	.grd-page {
+		grid-area: 1 / 2 / 3 / 3;
+
+		.updates { color: $grd-updates; }
+		.propagates { color: $grd-propagates; }
+		.multiplies { color: $grd-multiplies; }
+		.exe-symbols td:first-child { width: 46px; }
 	}
-	&[data-view="pass"] :is(.grd-chain, .grd-life), &[data-view="chain"] .grd-pass {
-		display: none;
+	// Target has no chart along its foot, and each view its own part of the toolbar
+	&[data-view="target"] {
+		.grd-scene { grid-row: 1 / 3; }
+		.grd-foot, .grd-back { display: none; }
 	}
-	// a click on a pane's part runs the pass there
-	canvas {
-		cursor: pointer;
+	&[data-view="pass"] .grd-fwd { display: none; }
+	// a drag turns the building, which on a touch screen is not a scroll, and a click goes to a part
+	.grd-scene canvas {
+		cursor: grab;
+		touch-action: none;
 	}
-	// as wide as “node 16 of 16”
-	.exe-at {
-		min-width: 15ch;
-	}
+	.grd-foot canvas { cursor: pointer; }
+	.exe-lbl input[type="range"] { width: 96px; }
+	// as wide as “step 600 of 600”
+	.exe-at { min-width: 15ch; }
 }
-// the call the pass is, at the torch row's end
+// the call that is running, at its row's end
 .grd-code {
 	margin-left: auto;
 	padding-right: 4px;
-	font: 11px $grd-mono;
+	white-space: pre;
+	font: 11px "IBM Plex Mono", main.$mono;
 	color: $exe-mute;
-}
-// the chain rule's table, an HTML pane drawn as the canvases are: a serif on
-// the paper autograd.js's paper() draws, a colour a role. Each line's chain is the
-// name handed down, red, times the one local derivative multiplied in, teal;
-// left of the chains, the pointers from the line that made a name to the lines
-// that take it (autograd.js's pointers())
-.grd-chain {
-	display: flex;
-	flex-direction: column;
-	padding: 0 8px;
-	background:
-		linear-gradient(to right, rgba(195, 198, 208, 0.32) 1px, transparent 1px) 0 0 / 60px 60px,
-		linear-gradient(to bottom, rgba(195, 198, 208, 0.32) 1px, transparent 1px) 0 0 / 60px 60px,
-		linear-gradient(to right, rgba(195, 198, 208, 0.16) 1px, transparent 1px) 0 0 / 12px 12px,
-		linear-gradient(to bottom, rgba(195, 198, 208, 0.16) 1px, transparent 1px) 0 0 / 12px 12px,
-		radial-gradient(circle, #ffffff, #f6f6f8 75%);
-	color: $grd-text;
-	font: 12px/1.5 main.$serif;
-
-	.updates {
-		color: $grd-updates;
-	}
-	.propagates {
-		color: $grd-propagates;
-	}
-	.multiplies {
-		color: $grd-multiplies;
-	}
-	.muted {
-		color: $grd-mute;
-	}
-	.post_content & .grd-head {
-		margin: 0;
-		padding: 4px 0;
-		font: 600 (12px * $grd-scale) $grd-sans;
-		color: $grd-sign;
-
-		// the title underlined in red, as the canvases' titles are
-		b {
-			font-weight: 600;
-			padding-bottom: 1px;
-			border-bottom: 2px solid $grd-propagates;
-		}
-		span {
-			margin-left: 9px;
-			font: (10.5px * $grd-scale) $grd-sans;
-		}
-	}
-	// the post's own table rules undone: no box, a rule under each line
-	.post_content & table {
-		display: table;
-		width: 100%;
-		color: inherit;
-		border: 0;
-	}
-	th, td {
-		padding: 1px 6px;
-		text-align: left;
-		vertical-align: middle;
-		white-space: nowrap;
-		color: inherit;
-		border: 0;
-		border-bottom: 1px solid $grd-rule;
-		background: transparent;
-	}
-	thead th {
-		padding: 1px 6px 2px;
-		font: (10px * $grd-scale) $grd-sans;
-		color: $grd-mute;
-		border-bottom-color: $grd-rule-head;
-	}
-	tbody th {
-		font: (9px * $grd-scale) $grd-mono;
-		color: $grd-mute;
-	}
-	td {
-		font: italic (12px * $grd-scale) main.$serif;
-	}
-	td:last-child {
-		font-size: 11px * $grd-scale;
-	}
-	td.chain {
-		padding-left: 26px;
-	}
-	tbody tr {
-		cursor: pointer;
-	}
-	// the line the pass is running, banded grey as its step's column is under it (autograd.js's steps()), so its
-	// red reads; those it has not reached, or never will, faded, lightly so they still read
-	tr.now {
-		background: rgba($grd-frame, 0.18);
-	}
-	tr.ahead, tr.off {
-		opacity: 0.85;
-	}
-	// ∂top/∂bottom set as a fraction
-	.fr {
-		display: inline-flex;
-		flex-direction: column;
-		vertical-align: middle;
-		text-align: center;
-		font-size: 10.5px * $grd-scale;
-		line-height: 1.02;
-
-		> span {
-			padding: 0 2px;
-		}
-		> span:first-child {
-			border-bottom: 1px solid currentColor;
-		}
-	}
-	.dot {
-		display: inline-block;
-		width: 9px;
-		text-align: center;
-	}
-	// a product's shape, after it
-	.sh {
-		margin-left: 8px;
-		font-size: 9.5px * $grd-scale;
-		color: $grd-mute;
-	}
-	.grd-sum {
-		margin: 4px 4px 0;
-		font-style: italic;
-		font-size: 10.5px * $grd-scale;
-		color: $grd-mute;
-	}
-}
-// the table stretched down the pane, its lines spaced to fill it, the sum under it
-.grd-chain-body {
-	position: relative;
-	flex: 1;
-	min-height: 0;
-	display: flex;
-	flex-direction: column;
-
-	table {
-		flex: 1;
-	}
-}
-.grd-ptr {
-	position: absolute;
-	left: 0;
-	top: 0;
-	overflow: visible;
-	pointer-events: none;
 }
 
 // ---- device.exe: the code and what is where on the left, the machine in 3D
@@ -2922,27 +2770,12 @@ $trn-scale: 0.95;
 	.lil .exe-body .lit-pane {
 		aspect-ratio: 5 / 4;
 	}
-	.opt .exe-body, .ini .exe-body, .grd .exe-body, .grd[data-view] .exe-body, .pos .exe-body {
+	.opt .exe-body, .ini .exe-body, .grd .exe-body, .pos .exe-body {
 		grid-template-columns: minmax(0, 1fr);
 		grid-template-rows: none;
 
 		> :first-child {
 			grid-row: auto;
-		}
-	}
-	// autograd.exe's panes one under another, its chain rule's table as long as its lines, scrolled across
-	.grd .exe-body {
-		.grd-wide {
-			grid-column: auto;
-		}
-		// the costs' totals under its columns, and the node's words under them
-		[data-wt="cost"] {
-			aspect-ratio: auto;
-			height: 310px;
-		}
-		.grd-chain {
-			aspect-ratio: auto;
-			overflow-x: auto;
 		}
 	}
 	// the readings beside the name, and the sliders under them
@@ -2961,6 +2794,20 @@ $trn-scale: 0.95;
 	.pos .pos-page {
 		aspect-ratio: auto;
 	}
+	// the building as wide as it is drawn for, scrolled across, and the page under it
+	.grd .grd-page {
+		grid-area: auto;
+		aspect-ratio: auto;
+	}
+	.grd .exe-body :is(.grd-scene, .grd-foot) {
+		grid-row: auto;
+		aspect-ratio: auto;
+		overflow-x: auto;
+
+		canvas { min-width: 480px; }
+	}
+	.grd .exe-body .grd-scene { height: 420px; }
+	.grd .exe-body .grd-foot { height: 62px; }
 	.exe :is(.exe-for, .exe-ref) {
 		padding: 4px 6px 0;
 		color: main.$navy;
