@@ -74,7 +74,7 @@
 	// monitor's picture white, as the programs' panes are
 	const C = { ink: '#000000', mute: '#4d4852', faint: '#9a949a', soft: '#6b6570', grid: '#e3dfe6', line: '#bdb6c0',
 		navy: '#000080', purple: '#800080', gold: '#b8860b', red: '#b00000' };
-	// the figures in the face of 301's and 306's, and the blocks' numbers in
+	// the figures in the face of 302's and 304's, and the blocks' numbers in
 	// the window's own --mono (_programs.scss)
 	const SERIF = 'Georgia, "Times New Roman", serif', CODE = getComputedStyle(root).getPropertyValue('--mono').trim();
 	const SMALL = '10.5px ' + SERIF, FONT = '11px ' + SERIF, TITLE = 'bold 12px ' + SERIF, MONO = '10px ' + CODE;

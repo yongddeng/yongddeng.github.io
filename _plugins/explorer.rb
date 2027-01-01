@@ -65,13 +65,13 @@ module Explorer
   # The programs open on controls rather than prose, so say in a sentence what they hold
   def about(site, post)
     case post.data["title"][0, 3]
-    when "307"
+    when "305"
       toy = site.data["toy"]
       "One decoder layer worked through in #{toy["steps"].size} steps, from the embedding to the LM head."
-    when "308"
+    when "306"
       d = site.data["decoder_block"]
       "#{d["models"].size} decoder models compared in #{d["parts"].size} parts, with a diff between any two."
-    when "309"
+    when "307"
       d = site.data["ml_literature"]
       "#{d["papers"].size} papers from #{d["venues"].size} venues, laid out by year and by what each builds on."
     when "699"

@@ -1,4 +1,4 @@
-// 308. blocks: a workbench inside the post window. The tree on the left
+// 306. decoders: a workbench inside the post window. The tree on the left
 // picks a model; the pane on the right draws its block with the parts that
 // changed from the parent lit, or the diff, the model against its parent (or
 // any other) part by part. The menus above find models by their parts: tick
@@ -587,7 +587,7 @@
 	}
 	document.addEventListener('keydown', onKey);
 	document.addEventListener('pointerdown', onPress);
-	// The window's View menu normally lists headings (menubar.js); filled here, it lists the two views, as 309's does
+	// The window's View menu normally lists headings (menubar.js); filled here, it lists the two views, as 307's does
 	$('.tb-outline', win).innerHTML = '<button type="button" class="tb-item cur" data-view="block">Block</button><button type="button" class="tb-item" data-view="diff">Diff</button>';
 	// The references take the status bar's first cell, where a post that is read says Ready, which leaves the toolbar
 	// to the menus and the views. The layout draws the bar after the post, so the post defers this script

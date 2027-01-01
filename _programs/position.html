@@ -1,15 +1,15 @@
 ---
-title: "306. toy-pe.exe"
-date: 2023-01-06
+title: "304. position.exe"
+date: 2023-01-04
 tags: cs300
-note: "307"
+note: "305"
 icon: executable-gear.png
 winclass: exe-win pos-win
 use_math: true
 description: Positional encoding is how a Transformer is told where a token stands, in seven methods, compared by the score of the same two words at every position.
 ---
 
-<div class="exe pos" data-view="shapes" tabindex="0" role="region" aria-label="toy-pe.exe: Space moves the words along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, Escape goes back to the shapes, and ? lights the parts with a What's This? card">
+<div class="exe pos" data-view="shapes" tabindex="0" role="region" aria-label="position.exe: Space moves the words along the text and pauses them, the left and right arrows step one position, Shift ten, Home and End go to the first position and the last, Escape goes back to the shapes, and ? lights the parts with a What's This? card">
 <div class="lit-tool">
 <button type="button" class="lit-btn exe-run" data-act="run" title="Move the words along the text, the distance between them kept (Space); again to pause">&#9654; Run</button>
 <span class="exe-buttons">
@@ -34,7 +34,7 @@ description: Positional encoding is how a Transformer is told where a token stan
 <div class="lit-pane pos-open faced" data-wt="shapes">
 <canvas class="pos-gl" aria-label="The seven methods as shapes in 3D, each as high as its score of two words at every pair of positions, with a ball that keeps the two as far apart as they are"></canvas>
 <canvas class="pos-text" aria-label="The text, a cell a position, and the two tokens in it"></canvas>
-<div class="pos-tags">{% for m in site.data.toy_pe %}<b class="pos-{{ m.ink }}" data-method="{{ m.id }}">{{ m.name }}</b>{% endfor %}<span>added to tokens</span><span>added to scores</span><span>rotates <i>q</i> and <i>k</i></span></div>
+<div class="pos-tags">{% for m in site.data.position %}<b class="pos-{{ m.ink }}" data-method="{{ m.id }}">{{ m.name }}</b>{% endfor %}<span>added to tokens</span><span>added to scores</span><span>rotates <i>q</i> and <i>k</i></span></div>
 <p class="pos-head"><b></b><span>at every <i>m</i>, down, and every <i>n</i>, across</span></p>
 <p class="pos-how"><b>How to read a shape</b>It is as high as the score. The ball keeps the two tokens <i>Δ</i> apart as Run moves them along. Where only the distance matters it rolls level. Press a shape for its numbers.</p>
 <p class="pos-key"><span class="pos-kept"><b>the same at every <i>m</i></b></span><span class="pos-broken"><b>not the same</b></span><span class="pos-none"><b>no position at all</b></span></p>
@@ -61,17 +61,17 @@ description: Positional encoding is how a Transformer is told where a token stan
 <div class="exe-eq">$$\begin{aligned}\mathrm{PE}(m)_{2i}&amp;=\sin\!\big(m/10000^{2i/d}\big)=\sin\omega_im,\\\mathrm{PE}(m)_{2i+1}&amp;=\cos\!\big(m/10000^{2i/d}\big)=\cos\omega_im.\end{aligned}$$<span>(2)</span></div>
 <p><b>RoPE</b> (Su et al., 2021).</p>
 <div class="exe-eq">$$R_m=\operatorname{diag}\!\big(R(\omega_0m),\dots,R(\omega_{d/2-1}m)\big).$$<span>(3)</span></div>
-<p>307 has its vectors as rows, and writes the same rotation $q_tR_t$, with $t$ for $m$, $\theta_i$ for $\omega_i$ and $R_t=R_m^{\top}$.</p>
+<p>305 has its vectors as rows, and writes the same rotation $q_tR_t$, with $t$ for $m$, $\theta_i$ for $\omega_i$ and $R_t=R_m^{\top}$.</p>
 <h4>Properties</h4>
 <p>For all $x,y$ and all $m,n,r\ge0$, an encoding should be</p>
 <div class="exe-items"><span>(i)</span><span>ordered</span><span>$s(m,n)$ is not constant in $m,n$</span><span>(ii)</span><span>relative</span><span>$s(m+r,\,n+r)=s(m,n)$</span><span>(iii)</span><span>unbounded</span><span>$s(m,n)$ is defined</span><span>(iv)</span><span>isometric</span><span>$\lVert q_m\rVert=\lVert q\rVert,\ \lVert k_n\rVert=\lVert k\rVert$</span></div>
 <h4>Methods</h4>
 <table class="pos-kin"><tr><th>encoding</th><th>position enters by</th><th>used in</th></tr>
-{% for m in site.data.toy_pe %}<tr><td class="pos-{{ m.ink }}">{% if m.fold %}<button type="button" data-opens="{{ m.fold }}" title="Open its proof, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>{% if m.enters %}${{ m.enters }}${% else %}–{% endif %}</td><td>{{ m.used }}</td></tr>
+{% for m in site.data.position %}<tr><td class="pos-{{ m.ink }}">{% if m.fold %}<button type="button" data-opens="{{ m.fold }}" title="Open its proof, at the foot of the page">{{ m.name }}</button>{% else %}{{ m.name }}{% endif %}</td><td>{% if m.enters %}${{ m.enters }}${% else %}–{% endif %}</td><td>{{ m.used }}</td></tr>
 {% endfor %}</table>
 <p>$k_n$ is as $q_m$. Where not given, $q_m=q$ and $b=0$. $P$ is a learnt table, $s_h$ a slope for head $h$, and $\beta$ the bucket of a distance.</p>
 <table class="pos-kin pos-spread"><tr><th>encoding</th><th>(i)</th><th>(ii)</th><th>(iii)</th><th>(iv)</th><th>$s(m,\,m+\Delta)$</th><th>at $m$</th><th>at <span data-n="first"></span></th></tr>
-{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% for m in site.data.toy_pe %}<tr data-method="{{ m.id }}" data-ink="{{ m.ink }}"><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
+{% assign props = "ordered,relative,unbounded,isometric" | split: "," %}{% for m in site.data.position %}<tr data-method="{{ m.id }}" data-ink="{{ m.ink }}"><td class="pos-{{ m.ink }}">{{ m.name }}</td>{% for p in props %}<td>{% if m.has contains p %}&check;{% else %}<span class="pos-broken">&times;</span>{% endif %}</td>{% endfor %}<td><canvas></canvas></td><td></td><td></td></tr>
 {% endfor %}<tr><td colspan="5"></td><td><canvas></canvas></td><td></td><td></td></tr></table>
 <p>One mark per $m$. They coincide if and only if $s$ is the same at every $m$.</p>
 <h4>Relative linear encodings</h4>
@@ -134,4 +134,4 @@ description: Positional encoding is how a Transformer is told where a token stan
 <a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>
 </div>
 <script src="/assets/js/exe.js" defer></script>
-<script src="/assets/js/toy-pe.js" defer></script>
+<script src="/assets/js/position.js" defer></script>

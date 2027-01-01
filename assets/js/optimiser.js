@@ -1,4 +1,4 @@
-// optimiser.exe, for 307: SGD, Momentum, RMSProp, AdamW and Muon set off together
+// optimiser.exe, for 305: SGD, Momentum, RMSProp, AdamW and Muon set off together
 // down a loss surface over two parameters. The scene, drawn in 3D, is Local, a
 // lane an optimiser, the ground round its θ stretched by what its step is
 // divided by, with what it remembers of its gradients running back behind it;

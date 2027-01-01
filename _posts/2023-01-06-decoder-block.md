@@ -1,6 +1,6 @@
 ---
 layout: default
-title: "308. blocks"
+title: "306. decoders"
 permalink: /20230102/decoder-block
 tags: cs300
 icon: cardfile.png

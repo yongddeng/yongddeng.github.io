@@ -1,4 +1,4 @@
-// toy-pe.exe, for 307, the toy: how a Transformer is told where a token stands. Six words
+// position.exe, for 305, the layer: how a Transformer is told where a token stands. Six words
 // in made-up numbers, eight entries each, taken in pairs, a pair a frequency, slide
 // along a text; x is one of them, at m, and y another, at n = m + Δ, and the score
 // is x·y, each its own query and key, with a bias where the method has one. Seven

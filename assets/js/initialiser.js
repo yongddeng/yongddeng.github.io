@@ -1,4 +1,4 @@
-// init.exe, for 308: a plain stack at initialisation, z = W a + b and a = φ(z)
+// initialiser.exe, for 306: a plain stack at initialisation, z = W a + b and a = φ(z)
 // from the input x up, in two views of the one stack. Units is the network unit
 // by unit: three of its layers laid on a ground that turns, each unit a dot at
 // its value on its layer's line, the ground coloured by how densely the values
@@ -295,7 +295,7 @@
 		dense: (draw, entry, gauss) => (draw === 'orth' ? Float32Array.from(orthogonal(N, gauss), x => x * Math.sqrt(N)) : Float32Array.from({ length: N * N }, entry)),
 		conv: (draw, entry, gauss) => (draw === 'orth' ? delta(gauss) : convolution(entry)),
 	};
-	// each pair's seed, init.exe's first for Gaussian and orthogonal dense layers
+	// each pair's seed, initialiser.exe's first for Gaussian and orthogonal dense layers
 	const SEEDS = { 'gauss dense': 1064, 'orth dense': 1071, 'uniform dense': 1069, 'gauss conv': 1077, 'uniform conv': 1083, 'orth conv': 1089 };
 	const weightsLabel = () => (S.wiring === 'conv' ? `${S.draw === 'orth' ? 'delta-orthogonal' : DRAWN[S.draw].label} conv weights, ${CONV.channels} channels, kernel ${CONV.size}` : `${DRAWN[S.draw].label} dense weights`);
 	// every layer's weights and biases, the ring's two orthogonal directions, the

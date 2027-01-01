@@ -1,7 +1,7 @@
-// The programs (_programs), in their dates' order: lil.exe, on (D:), and
-// cs300's init.exe, backward.exe, optimiser.exe, scheduler.exe, device.exe and
-// toy-pe.exe, each in a window of its own (assets/js/lil.js, init.js,
-// backward.js, optimiser.js, scheduler.js, device.js, toy-pe.js). A toolbar,
+// The programs (_programs): lil.exe, scheduler.exe and device.exe, on (D:), and
+// cs300's initialiser.exe, autograd.exe, optimiser.exe and position.exe, each in a
+// window of its own (assets/js/lil.js, scheduler.js, device.js, initialiser.js,
+// autograd.js, optimiser.js, position.js). A toolbar,
 // the panes their canvases fill, a row of readings and a note on what is drawn;
 // the link to the note each draws for moves into the status bar
 // (assets/js/exe.js). Toolbar, buttons and panes reuse the WinHelp chrome from
@@ -325,7 +325,7 @@ $exe-mute: #4d4852;
 // press looks closer at a lane or starts the runs on the surface. Over it its
 // heading, the labels in it, the lines' names along its foot and the way back
 .opt-scene {
-	font: 11px/15px main.$serif; // the figures' face, as 301's and 306's
+	font: 11px/15px main.$serif; // the figures' face, as 302's and 304's
 	position: relative;
 	background: var(--air);
 
@@ -1310,8 +1310,8 @@ $exe-mute: #4d4852;
 	margin-top: 3px;
 }
 
-// ---- a page of maths beside the panes, init.exe's, optimiser.exe's and
-// toy-pe.exe's: the toy's (_toy.scss), with its equations numbered at the
+// ---- a page of maths beside the panes, initialiser.exe's, autograd.exe's, optimiser.exe's
+// and position.exe's: the toy's (_toy.scss), with its equations numbered at the
 // right and its tables ruled ----
 .exe .exe-page {
 	overflow: hidden auto;
@@ -1386,7 +1386,7 @@ $exe-mute: #4d4852;
 	.katex-display > .katex { text-align: left; }
 }
 
-// ---- init.exe: Units' ground or Shape's tube down the left, two panes
+// ---- initialiser.exe: Units' ground or Shape's tube down the left, two panes
 // stacked on the right, the readings under them; what to look at is in the
 // readings' What's This? card. Three rows of toolbar at this width ----
 .ini-win {
@@ -1460,11 +1460,11 @@ $exe-mute: #4d4852;
 	}
 }
 
-// ---- backward.exe: one backward pass in two views. Pass: the tree, the tape and
+// ---- autograd.exe: one backward pass in two views. Pass: the tree, the tape and
 // the graph across the top, on one vertical, what the pass costs across the foot.
 // Chain Rule: the chain rule a line at a time across the top, what is held,
 // step by step, across the foot. Drawn in PyTorch's red, indigo and teal on
-// white, a colour a role (backward.js's INK), the words and code in IBM Plex,
+// white, a colour a role (autograd.js's INK), the words and code in IBM Plex,
 // every size a tenth up (its SCALE), and the window with them ----
 $grd-updates: #3f3ac6;
 $grd-propagates: #e0301e;
@@ -1514,10 +1514,10 @@ $grd-scale: 1.1;
 	color: $exe-mute;
 }
 // the chain rule's table, an HTML pane drawn as the canvases are: a serif on
-// the paper backward.js's paper() draws, a colour a role. Each line's chain is the
+// the paper autograd.js's paper() draws, a colour a role. Each line's chain is the
 // name handed down, red, times the one local derivative multiplied in, teal;
 // left of the chains, the pointers from the line that made a name to the lines
-// that take it (backward.js's pointers())
+// that take it (autograd.js's pointers())
 .grd-chain {
 	display: flex;
 	flex-direction: column;
@@ -1599,7 +1599,7 @@ $grd-scale: 1.1;
 	tbody tr {
 		cursor: pointer;
 	}
-	// the line the pass is running, banded grey as its step's column is under it (backward.js's steps()), so its
+	// the line the pass is running, banded grey as its step's column is under it (autograd.js's steps()), so its
 	// red reads; those it has not reached, or never will, faded, lightly so they still read
 	tr.now {
 		background: rgba($grd-frame, 0.18);
@@ -2300,7 +2300,7 @@ $trn-scale: 0.95;
 	}
 	// a part the line works: numbered in the order the bytes pass, and what it is
 	&.lit {
-		// 309's own .lit is a column
+		// 307's own .lit is a column
 		display: block;
 		padding-left: 29px;
 		background: rgba(15, 18, 22, 0.72);
@@ -2652,7 +2652,7 @@ $trn-scale: 0.95;
 	}
 }
 
-// ---- toy-pe.exe: seven shapes in 3D, or a sheet of figures in their place,
+// ---- position.exe: seven shapes in 3D, or a sheet of figures in their place,
 // down the left; a page of the maths down the right, in the toy's face (_toy.scss) ----
 .pos-win {
 	width: 988px;
@@ -2674,7 +2674,7 @@ $trn-scale: 0.95;
 
 		input { width: 80px; }
 	}
-	// the page of maths as wide as 307's
+	// the page of maths as wide as 305's
 	.exe-body {
 		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 403px;
 	}
@@ -2851,7 +2851,7 @@ $trn-scale: 0.95;
 			grid-row: auto;
 		}
 	}
-	// backward.exe's panes one under another, its chain rule's table as long as its lines, scrolled across
+	// autograd.exe's panes one under another, its chain rule's table as long as its lines, scrolled across
 	.grd .exe-body {
 		.grd-wide {
 			grid-column: auto;

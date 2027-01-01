@@ -48,7 +48,7 @@
 	const TYPE = { drive: 'Local Disk', folder: 'File Folder' };
 	// Windows 98's own icons: 16px drawings, and for the large icons its 48px
 	// ones shown at 24 (_explorer.scss); a leaf keeps its own, and a program
-	// with a large one of its own (lil) shows it there
+	// with a large one of its own, as (D:)'s have, shows it there
 	const SMALL = { root: 'mycomputer-16.png', drive: 'disk-16.png', folder: 'folder-16.png' };
 	const LARGE = { drive: 'disk-48.png', folder: 'folder-48.png' };
 	const icon = (n, large) => '/assets/img/' + (isBox(n) ? (large ? LARGE : SMALL)[n.kind] : (large && n.large) || n.icon);
@@ -120,11 +120,11 @@
 			+ '<ul class="tv">' + treeLi('mc', [], true, 0) + '</ul>';
 	}
 
-	// ---- a drive's General tab: on (C:) what each folder holds, and the pie; on (D:) the programs ----
-	// Windows 98's pie, here the drive's files by folder, posts and programs,
-	// its depth drawn as the same slices stacked in a darker shade; the
-	// selected folder's slice pulls out. Files, not bytes: 699's clip alone
-	// would fill the pie
+	// ---- a drive's General tab: what each folder on (C:) holds, or each program on (D:) is for, and the pie ----
+	// Windows 98's pie, its depth drawn as the same slices stacked in a darker
+	// shade; the selected item's slice pulls out. (C:) is cut by its folders'
+	// files, not their bytes, as 699's clip alone would fill the pie, and (D:)
+	// by its programs' sizes
 	const PIE = [['#000080', '#00004a'], ['#008080', '#004a4a'], ['#800080', '#4a004a'], ['#808000', '#4a4a00'],
 		['#800000', '#4a0000'], ['#008000', '#004a00'], ['#0000ff', '#000094'], ['#808080', '#4a4a4a']];
 	const shade = (i, dark) => PIE[i % PIE.length][dark ? 1 : 0];
@@ -148,14 +148,12 @@
 	function props(id) {
 		const n = N[id], kids = n.kids.map(k => N[k]), hl = n.kids.indexOf(S.sel);
 		const head = '<div class="dp-head"><img src="' + icon(n, true) + '" alt="" /><div><b>' + esc(n.name) + '</b><span>' + TYPE.drive + '</span></div></div>';
-		// a row: the item's mark and name, what it holds or is for, and its size
-		const row = (m, i, mark, what) => '<tr' + (i === hl ? ' class="on"' : '') + '><td>' + mark + '<span>' + esc(m.name) + '</span></td><td>' + what + '</td><td>' + fmtKB(kbOf(m)) + '</td></tr>';
-		const table = (rows, total, cls) => '<table class="dp-table' + (cls ? ' ' + cls : '') + '"><tbody>' + rows.join('')
-			+ '<tr class="dp-total"><td>Total</td><td>' + total + '</td><td>' + fmtKB(kbOf(n)) + '</td></tr></tbody></table>';
-		const body = kids.length && isBox(kids[0])
-			? table(kids.map((f, i) => row(f, i, '<i style="background:' + shade(i) + '"></i>', many(leaves(f).length, 'file'))), many(leaves(n).length, 'file'))
-				+ '<figure>' + pie(kids.map(f => leaves(f).length), hl) + '<figcaption>Drive ' + n.name[1] + '</figcaption></figure>'
-			: table(kids.map((x, i) => row(x, i, '<img src="' + icon(x) + '" alt="" />', 'for ' + esc(x.exe.note))), many(kids.length, 'program'), 'dp-progs');
+		// a row: the item's colour and name, what it holds or the post it is for, and its size
+		const what = m => (isBox(m) ? many(leaves(m).length, 'file') : 'for ' + esc(m.exe.note.split('.')[0]));
+		const rows = kids.map((m, i) => '<tr' + (i === hl ? ' class="on"' : '') + '><td><i style="background:' + shade(i) + '"></i><span>' + esc(m.name) + '</span></td><td>'
+			+ what(m) + '</td><td>' + fmtKB(kbOf(m)) + '</td></tr>').join('');
+		const body = '<table class="dp-table"><tbody>' + rows + '<tr class="dp-total"><td>Total</td><td>' + many(leaves(n).length, 'file') + '</td><td>' + fmtKB(kbOf(n)) + '</td></tr></tbody></table>'
+			+ '<figure>' + pie(kids.map(m => (isBox(m) ? leaves(m).length : kbOf(m))), hl) + '<figcaption>Drive ' + n.name[1] + '</figcaption></figure>';
 		return '<section class="dp">' + head + '<div class="dp-body">' + body + '</div></section>';
 	}
 	// the drive the tab describes: the window's own, or at My Computer the selected one

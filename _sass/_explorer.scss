@@ -479,7 +479,7 @@ $dots-across: repeating-linear-gradient(90deg, main.$shade 0 1px, transparent 1p
 .dp-body {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
+	align-items: flex-start;
 	gap: 10px 24px;
 	margin-top: 10px;
 
@@ -500,10 +500,13 @@ $dots-across: repeating-linear-gradient(90deg, main.$shade 0 1px, transparent 1p
 		padding: 0 0 0 14px;
 		white-space: nowrap;
 	}
+	// wide enough for either drive's, so that the two line up
 	td:first-child {
+		min-width: 92px;
 		padding: 0 2px;
 	}
 	td + td {
+		min-width: 42px;
 		text-align: right;
 	}
 	i {
@@ -522,16 +525,6 @@ $dots-across: repeating-linear-gradient(90deg, main.$shade 0 1px, transparent 1p
 	}
 	.dp-total td {
 		border-top: 1px solid main.$shade;
-	}
-	// on (D:) a program's icon, and the note it is for read as text
-	img {
-		width: 16px;
-		height: 16px;
-		margin-right: 4px;
-		vertical-align: -4px;
-	}
-	&.dp-progs td:nth-child(2) {
-		text-align: left;
 	}
 }
 .dp-pie {
