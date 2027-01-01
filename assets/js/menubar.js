@@ -138,7 +138,7 @@
 			buildOutline(li.closest('.content'));
 			// the view showing, as its toolbar button is pressed
 			drop.querySelectorAll('.tb-item').forEach(function (item) {
-				if (item._view) item.classList.toggle('cur', item._view.classList.contains('on'));
+				if (item._view) item.classList.toggle('cur', item._view.classList.contains('on') && !item._view.closest('[hidden]'));
 			});
 		}
 		li.classList.add('open');

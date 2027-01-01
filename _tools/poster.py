@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Photograph device.exe's render as it opens, for the still that stands in
+"""Photograph device.exe's render as it opens, the H100 server shut, for the still that stands in
 behind its canvas while the shaders compile (assets/img/device-poster.webp).
 Taken at the window's own size and at the render's pixel ratio, 1.5, its
 labels, readings and timeline hidden, as they are drawn over it live. Run it
@@ -25,10 +25,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page = ctx.new_page()
     page.goto("http://localhost:4000/d/device")
     page.wait_for_function("getComputedStyle(document.querySelector('.trn-gl')).visibility === 'visible'")
-    # the camera settled and the light eased
-    page.wait_for_timeout(3000)
+    # the case back on, as it opens, the camera settled and the light eased
+    page.click('.trn:not(.mac) [data-level="machine"]')
+    page.wait_for_timeout(6000)
     page.add_style_tag(content=OVER)
-    shot = page.locator(".trn-gl").screenshot()
+    shot = page.locator(".trn:not(.mac) .trn-gl").screenshot()
     ctx.close()
 
 # without its outermost pixels, which the window's scale blends with the frame around it

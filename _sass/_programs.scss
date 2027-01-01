@@ -1716,6 +1716,28 @@ $trn-scale: 0.95;
 .trn-view {
 	@include exe-sunken;
 }
+// the switch between the two machines, at the toolbar's right end, each by its maker's mark
+.trn-machines {
+	display: flex;
+	gap: 3px;
+	margin-left: auto;
+
+	.lit-btn {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+	}
+	svg {
+		width: 13px;
+		height: 13px;
+		margin-top: -2px;
+	}
+	// the eye is wider than it is high
+	[data-machine="h100"] svg {
+		width: 16px;
+		margin-top: 0;
+	}
+}
 // where the run is, as wide as the longest, train.py's “forward line 12 · step
 // 1 · 30 of 32”; serve.py's, “step 15,889 of 15,889 · 349.9 s”, is shorter
 .trn .exe-at {
@@ -1866,9 +1888,10 @@ $trn-scale: 0.95;
 	.b1 { color: #da70d6; }
 	.b2 { color: #179fff; }
 }
-// what the script lets you change: the batch size a handle to drag, the
-// checkpointing line a comment to click; beside the handle the run's peak as the
-// debugger writes an inline value, in Dark+'s colours for one
+// what the scripts let you change: a value to pick from a list, serve.py's
+// numbers handles to drag, the checkpointing line a comment to click; beside the
+// batch size the run's peak as the debugger writes an inline value, in Dark+'s
+// colours for one, or in its error's where the run fails
 .trn ol.trn-code {
 	.trn-knob {
 		margin: 0 -2px;
@@ -1884,7 +1907,7 @@ $trn-scale: 0.95;
 		background: rgba(181, 206, 168, 0.2);
 	}
 	.trn-pick {
-		border-bottom: 1px dashed #ce9178;
+		border-bottom: 1px dashed currentColor;
 		cursor: pointer;
 		outline: none;
 	}
@@ -1897,6 +1920,15 @@ $trn-scale: 0.95;
 		background: rgba(255, 200, 0, 0.2);
 		color: rgba(255, 255, 255, 0.5);
 		font-style: normal;
+
+		&.err {
+			background: rgba(244, 76, 76, 0.24);
+			color: #ff9b94;
+		}
+	}
+	u {
+		text-decoration: underline wavy #f14c4c 1px;
+		text-underline-offset: 3px;
 	}
 	// the CodeLens, as Dark+ draws one: grey in the UI's face a size down, no
 	// number of its own, a link lit as the pointer comes to it
@@ -2002,6 +2034,10 @@ $trn-scale: 0.95;
 	small {
 		color: #9d9d9d;
 		font: 11px var(--ui);
+
+		&.err {
+			color: #ff9b94;
+		}
 	}
 }
 
@@ -2285,6 +2321,22 @@ $trn-scale: 0.95;
 	em:empty {
 		display: none;
 	}
+	// who carries the bytes: the part by itself, or the CPU
+	i {
+		margin-left: 7px;
+		padding: 0 4px;
+		border: 1px solid;
+		border-radius: 2px;
+		color: #ffd58a;
+		font: 600 9.5px/13px var(--mono);
+		white-space: nowrap;
+	}
+	i.not {
+		color: #9aa19d;
+	}
+	i:empty {
+		display: none;
+	}
 	// with the boards square to the page, the amount goes under the name
 	.square &:not(.under) em:not(:empty) {
 		display: block;
@@ -2382,12 +2434,12 @@ $trn-scale: 0.95;
 .trn-crumbs {
 	flex: none;
 	display: flex;
-	gap: 2px;
+	gap: 1px;
 	margin-left: auto;
 
 	button {
 		height: 20px;
-		padding: 0 5px;
+		padding: 0 4px;
 		background: rgba(9, 11, 13, 0.72);
 		border: 1px solid rgba(232, 235, 231, 0.18);
 		border-radius: 2px;
@@ -2568,6 +2620,33 @@ $trn-scale: 0.95;
 	font: 11px/1.35 main.$ui;
 	color: #e8ebe7;
 	pointer-events: none;
+}
+
+// ---- the Mac, the program's other machine: no still of it stands in as it opens, its words on a line are short, and up
+// close the chip fills the pane, so that the key stands on a plate of its own ----
+.trn.mac {
+	.trn-view {
+		background: #08090b;
+	}
+	.trn-hud.open {
+		height: auto;
+	}
+	.trn-why {
+		columns: auto;
+	}
+	.close .trn-legend {
+		left: 6px;
+		top: 5px;
+		right: auto;
+		padding: 2px 6px;
+		background: rgba(13, 15, 18, 0.78);
+	}
+	.close .trn-hint {
+		visibility: hidden;
+	}
+}
+.trn[hidden] {
+	display: none;
 }
 
 // ---- serve.py, device.exe's third tab: what it adds to device.exe's own

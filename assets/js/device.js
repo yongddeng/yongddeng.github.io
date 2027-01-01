@@ -1,6 +1,8 @@
 // device.exe (_programs/device.html): a training script run a line at a time
 // in a debugger, VS Code's Dark+ on the left, and on the right the H100
-// server it runs on, drawn in 3D, with a timeline floating over its foot.
+// server it runs on, drawn in 3D, with a timeline floating over its foot; its
+// other machine, a Mac Studio, is device-mac.js's, and what the two share
+// device-stage.js's, both loaded before this.
 // Three parts: the machine's links and how long a copy takes on them,
 // after copy.exe's engine; the render, which lights the copies a line makes;
 // and the program, which runs the scripts and steps through them. A third
@@ -11,10 +13,7 @@
 // window opened again runs it again; three.js 0.160 comes from jsDelivr, its
 // add-ons built to share its one copy.
 (async function () {
-	const [THREE, { RoomEnvironment }, { EffectComposer }, { RenderPass }, { GTAOPass },
-		{ UnrealBloomPass }, { OutputPass }, { RoundedBoxGeometry }] = await exeThree('environments/RoomEnvironment.js',
-		'postprocessing/EffectComposer.js', 'postprocessing/RenderPass.js', 'postprocessing/GTAOPass.js',
-		'postprocessing/UnrealBloomPass.js', 'postprocessing/OutputPass.js', 'geometries/RoundedBoxGeometry.js');
+	const modules = await deviceModules(), { THREE, RoundedBoxGeometry } = modules;
 
 	const SE = ServeEngine;
 
@@ -52,7 +51,8 @@
 		const HOPS = {
 			nvme: { from: 'ssd', to: 'dram', over: 'PCIe 4.0 ×4', lane: 'SSD', bw: 6.8e9, lat: 80e-6 },
 			net: { from: 'net', to: 'dram', over: 'the network', lane: 'Network', bw: 1.25e9, lat: 2e-2 },
-			save: { from: 'dram', to: 'ssd', over: 'PCIe 4.0 ×4', lane: 'SSD', bw: 5e9, lat: 1e-5 },
+			// one SSD, however many GPUs write to it
+			save: { from: 'dram', to: 'ssd', over: 'PCIe 4.0 ×4', lane: 'SSD', bw: 5e9, lat: 1e-5, shared: true },
 			gds: { from: 'ssd', to: 'hbm', over: 'PCIe, SSD to GPU', lane: 'SSD', bw: 6.8e9, lat: 80e-6 },
 			stage: { from: 'dram', to: 'pinned', over: 'CPU copy', lane: 'CPU', bw: 281.6e9 / 2, lat: 107e-9 },
 			pcie: { from: 'pinned', to: 'hbm', over: 'PCIe 5.0 ×16', lane: 'PCIe', bw: 63e9, lat: 2e-6 },
@@ -70,7 +70,8 @@
 		// by the slowest hop, or by its latencies where they take longer
 		function lay(c) {
 			const ways = c.ways || 1;
-			const hops = c.route.map(key => ({ key, ways, bw: HOPS[key].bw * ways, lat: HOPS[key].lat }));
+			const hops = c.route.map(key =>
+				({ key, ways, bw: HOPS[key].bw * (HOPS[key].shared ? 1 : ways), lat: HOPS[key].lat }));
 			if (c.flops) {
 				const on = c.on || 'tc';
 				hops.push({ key: on, ways, bw: (HOPS[on].peak || PEAK) * ways * c.n / c.flops, lat: 0 });
@@ -96,7 +97,7 @@
 	const repo = name => 'meta-llama/' + name.replace('llama', 'Llama').replace(/b$/, 'B');
 	// claimed only now: through the imports above the window may have closed, or
 	// opened again with another run of this waiting on them too
-	const root = document.querySelector('.trn:not([data-ready])');
+	const root = document.querySelector('.trn:not(.mac):not([data-ready])');
 	if (!root) return;
 	// the canvases' type, the editor's own (--mono in _programs.scss)
 	const MONO = getComputedStyle(root).getPropertyValue('--mono').trim();
@@ -105,40 +106,15 @@
 	const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
 	const view = $('.trn-view'), canvas = $('.trn-gl'), hudPanel = $('.trn-hud');
 
-	// ---- the stage ----
-	let renderer;
-	try {
-		renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-	} catch (e) {
-		view.textContent = 'The render needs WebGL 2, which this browser did not give.';
-		throw e;
-	}
-	renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-	renderer.toneMapping = THREE.ACESFilmicToneMapping;
-	renderer.shadowMap.enabled = true;
-	renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-	// drawn again only as the camera or the line changes, the frame says when:
-	// nothing else moves what casts a shadow
-	renderer.shadowMap.autoUpdate = false;
-	const scene = new THREE.Scene();
-	scene.background = new THREE.Color('#14171b');
-	// the far end of the floor and what stands on it sink into the dark
-	scene.fog = new THREE.Fog('#14171b', 1, 3);
-	const pmrem = new THREE.PMREMGenerator(renderer);
-	scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
-	const camera = new THREE.PerspectiveCamera(30, 1, 0.001, 10);
+	const { renderer, scene, camera, key, rim, ROLE: SHARED, FLOOR_Y, smooth, texture, rand, grain, std, phys,
+		box, many, lettering, markOn, balls, hubLink, machineCase, dmaView, post } = deviceStage(modules, view, canvas);
 	// a low key light, so that the parts a line works stand out of the board
 	const KEY = 2.1;
-	const key = new THREE.DirectionalLight('#fff3e4', KEY);
-	key.castShadow = true;
-	key.shadow.mapSize.set(2048, 2048);
+	key.intensity = KEY;
 	key.shadow.bias = -0.0004;
-	const rim = new THREE.DirectionalLight('#9db2ff', 0.45);
-	scene.add(key, key.target, rim, rim.target);
 
 	// the colours of the parts, lit, as take 3 lights them on its dark stage
-	const ROLE = { Network: '#ff9a4a', CPU: '#e8e8e8', SSD: '#c8b838', PCIe: '#22b8b8',
-		NVLink: '#f05a5a', HBM: '#5a7cff', 'Tensor cores': '#e060c8' };
+	const ROLE = { ...SHARED, PCIe: '#22b8b8', NVLink: '#f05a5a', HBM: '#5a7cff', 'Tensor cores': '#e060c8' };
 	const roleOf = key => H[key].lane;
 	// the HUD's meters in the same colours
 	root.style.setProperty('--lit-tc', ROLE['Tensor cores']);
@@ -204,31 +180,6 @@
 	};
 
 	// ---- the textures, drawn on canvases ----
-	const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
-	function texture(w, h, draw, repeat) {
-		const cv = document.createElement('canvas');
-		cv.width = w;
-		cv.height = h;
-		draw(cv.getContext('2d'), w, h);
-		const t = new THREE.CanvasTexture(cv);
-		t.colorSpace = THREE.SRGBColorSpace;
-		t.anisotropy = MAX_ANISO;
-		if (repeat) {
-			t.wrapS = t.wrapT = THREE.RepeatWrapping;
-			t.repeat.set(...repeat);
-		}
-		return t;
-	}
-	const rand = (() => {
-		let s = 7;
-		return () => ((s = (s * 16807) % 2147483647) / 2147483647);
-	})();
-	function grain(cx, w, h, n, light, dark) {
-		for (let i = 0; i < n; i++) {
-			cx.fillStyle = rand() < 0.5 ? light : dark;
-			cx.fillRect(rand() * w, rand() * h, 1 + rand() * 2, 1 + rand() * 2);
-		}
-	}
 	// a board under its solder mask: buses in 45° runs, vias, the planes, and the silkscreen
 	const pcb = B => texture(1500, Math.round(1500 * B.d / B.w), (cx, W, Hh) => {
 		const X = x => ((x - B.x) / B.w + 0.5) * W, Z = z => ((z - B.z) / B.d + 0.5) * Hh, S = m => m / B.w * W;
@@ -402,7 +353,6 @@
 	});
 
 	// ---- materials ----
-	const std = o => new THREE.MeshStandardMaterial(o), phys = o => new THREE.MeshPhysicalMaterial(o);
 	const MAT = {
 		edge: std({ color: '#0a1f15', roughness: 0.8 }),
 		module: phys({ color: '#0d0e10', roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.35 }),
@@ -442,16 +392,6 @@
 	// GPU 1's stacks, lit only when it works too
 	MAT.hbmTop1 = MAT.hbmTop.clone();
 
-	// ---- building blocks: a box sits on y; many of one shape are instanced ----
-	function box(w, h, d, mat, x, y, z, o = {}) {
-		const geo = o.round ? new RoundedBoxGeometry(w, h, d, 2, o.round) : new THREE.BoxGeometry(w, h, d);
-		const m = new THREE.Mesh(geo, mat);
-		m.position.set(x, y + h / 2, z);
-		m.castShadow = o.cast !== false;
-		m.receiveShadow = true;
-		(o.to || scene).add(m);
-		return m;
-	}
 	// silicon: one material on top, another round its sides, in three draws rather than a box's six
 	function chip(w, h, d, side, top, x, y, z) {
 		const { geometry } = box(w, h, d, [side, top], x, y, z);
@@ -459,16 +399,6 @@
 		geometry.addGroup(0, 12, 0);
 		geometry.addGroup(12, 6, 1);
 		geometry.addGroup(18, 18, 0);
-	}
-	function many(geo, mat, places, o = {}) {
-		const m = new THREE.InstancedMesh(geo, mat, places.length), q = new THREE.Matrix4(),
-			r = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
-		places.forEach(([x, y, z, ry = 0], i) => m.setMatrixAt(i,
-			q.compose(new THREE.Vector3(x, y, z), r.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ry), s)));
-		m.castShadow = o.cast !== false;
-		m.receiveShadow = true;
-		(o.to || scene).add(m);
-		return m;
 	}
 
 	// ---- the two boards, their mounting holes plated, and a PCIe ribbon over the gap to each GPU ----
@@ -535,15 +465,6 @@
 	box(0.034, 0.002, 0.034, MAT.copper, SWITCH.x, 0.0024, SWITCH.z);
 	many(new THREE.BoxGeometry(0.0006, 0.018, 0.034), MAT.alu,
 		[...Array(14)].map((_, i) => [SWITCH.x - 0.0156 + i * 0.0024, 0.0134, SWITCH.z]));
-	// a dark floor under the boards, to cast onto
-	{
-		const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8),
-			std({ color: '#060708', roughness: 0.95, envMapIntensity: 0.1 }));
-		floor.rotation.x = -Math.PI / 2;
-		floor.position.y = -0.03;
-		floor.receiveShadow = true;
-		scene.add(floor);
-	}
 	// small parts strewn over the host's board, where nothing else stands
 	{
 		const caps = [];
@@ -840,11 +761,12 @@
 	const DIMM = [CPU.x + 0.0725, 0.03, CPU.z - 0.02], CPU_TOP = [CPU.x + 0.01, 0.0095, CPU.z + 0.01],
 		SW_TOP = [PSW.x, 0.0045, PSW.z], SSD_CTL = [SSD.x - 0.03, 0.0068, SSD.z],
 		SSD_PIN = [SSD.x - 0.054, 0.005, SSD.z];
-	const HOST = [DIMM, CPU_TOP, ...lift(BUS.cpuSw), SW_TOP, ...lift(BUS.swGpu0)];
+	const [HOST, HOST1] = [BUS.swGpu0, BUS.swGpu1].map(bus =>
+		[DIMM, CPU_TOP, ...lift(BUS.cpuSw), SW_TOP, ...lift(bus)]);
 	path('pcie', HOST, 0.0024, { straight: true });
-	path('pcie', [DIMM, CPU_TOP, ...lift(BUS.cpuSw), SW_TOP, ...lift(BUS.swGpu1)],
-		0.0024, { straight: true, second: true });
+	path('pcie', HOST1, 0.0024, { straight: true, second: true });
 	path('back', HOST.slice().reverse(), 0.0024, { straight: true });
+	path('back', HOST1.slice().reverse(), 0.0024, { straight: true, second: true });
 	path('nvme',
 		[SSD_CTL, SSD_PIN, ...lift(BUS.swSsd.slice().reverse()), SW_TOP,
 			...lift(BUS.cpuSw.slice().reverse()), CPU_TOP, DIMM], 0.0024, { straight: true });
@@ -864,24 +786,7 @@
 				0.0022);
 		}
 	}
-	// ---- names in white print, lying flat, turned a quarter along an edge or across ----
-	function lettering(text, [x, y, z], size, { turned, ink = 'rgba(232, 236, 228, 0.86)', to = scene } = {}) {
-		const font = '700 64px Arial, sans-serif';
-		const measure = document.createElement('canvas').getContext('2d');
-		measure.font = font;
-		const w = Math.ceil(measure.measureText(text).width) + 8, h = 80;
-		const map = texture(w, h, cx => {
-			cx.font = font;
-			cx.fillStyle = ink;
-			cx.textBaseline = 'middle';
-			cx.fillText(text, 4, 42);
-		});
-		const name = new THREE.Mesh(new THREE.PlaneGeometry(size * w / h, size),
-			new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
-		name.rotation.set(-Math.PI / 2, 0, turned ? -Math.PI / 2 : 0);
-		name.position.set(x, y, z);
-		to.add(name);
-	}
+	// ---- the parts' names on the boards ----
 	const PRINT = 0.0006;
 	lettering('HOST', [-0.261, PRINT, 0.189], 0.02);
 	lettering('GPU BOARD', [0.137, PRINT, 0.189], 0.02);
@@ -893,51 +798,20 @@
 	MODS.forEach((m, g) => lettering('GPU ' + g, [m.x, 0.0665, m.z + 0.05], 0.024,
 		{ ink: 'rgba(70, 58, 34, 0.9)', to: sinks[g] }));
 
-	// ---- the network: a card at the back of the host's board and its jack, a cable lying loose on the floor, and the
-	// Hub's server, two rows of drives across its front with a light on each ----
-	const FLOOR_Y = -0.03;
-	const cableMat = std({ color: '#454b55', roughness: 0.6, emissive: ROLE.Network, emissiveIntensity: 0 });
-	const driveMat = std({ color: '#3b414b', roughness: 0.5, metalness: 0.4,
-		emissive: ROLE.Network, emissiveIntensity: 0 });
+	// ---- the network: a card at the back of the host's board and its jack, and the cable from it to the Hub's server ----
 	box(0.05, 0.0016, 0.034, MAT.module, NIC.x, 0.0004, NIC.z);
 	box(0.015, 0.0024, 0.015, MAT.epoxy, NIC.x - 0.008, 0.002, NIC.z + 0.006);
 	box(0.014, 0.009, 0.02, std({ color: '#8b9199', roughness: 0.8, envMapIntensity: 0.4 }),
 		NIC.x + 0.01, 0.002, NIC.z - 0.011);
-	// the cable swings twice to either side of the straight line between the two, less towards our machine
-	const PLUG = new THREE.Vector3(NIC.x + 0.01, 0.0065, NIC.z - 0.02),
-		PORT = new THREE.Vector3(HUB.x - 0.075, -0.0155, HUB.z + HUB.d / 2);
-	const slack = Array.from({ length: 9 }, (_, i) => {
-		const from = [HUB.x - 0.078, HUB.z + 0.1], dx = PLUG.x - from[0], dz = -0.192 - from[1], t = i / 8,
-			off = 0.05 * Math.sin(4 * Math.PI * t) * (1 - 0.45 * t) / Math.hypot(dx, dz);
-		return new THREE.Vector3(from[0] + dx * t - dz * off, FLOOR_Y + 0.0032, from[1] + dz * t + dx * off);
-	});
-	const CABLE = new THREE.CatmullRomCurve3([PLUG, PLUG.clone().add(new THREE.Vector3(0, -0.001, -0.014)),
-		...slack.reverse(), PORT.clone().add(new THREE.Vector3(0, -0.002, 0.01)), PORT]);
-	const cable = new THREE.Mesh(new THREE.TubeGeometry(CABLE, 420, 0.0027, 8), cableMat);
-	cable.castShadow = cable.receiveShadow = true;
-	scene.add(cable);
-	box(HUB.w, HUB.h, HUB.d, std({ color: '#23272e', roughness: 0.55, metalness: 0.3 }), HUB.x, FLOOR_Y, HUB.z,
-		{ round: 0.003 });
-	// the first bay holds the cable's port in place of a drive
-	const drives = Array.from({ length: 11 }, (_, i) =>
-		[HUB.x - 0.075 + (i + 1) % 6 * 0.03, FLOOR_Y + 0.0045 + (i > 4 ? 0.0235 : 0), HUB.z + HUB.d / 2]);
-	many(new THREE.BoxGeometry(0.0262, 0.0205, 0.003), driveMat, drives);
-	many(new THREE.BoxGeometry(0.0035, 0.0025, 0.001), new THREE.MeshBasicMaterial({ color: '#6fae8d' }),
-		drives.map(([x, y, z]) => [x + 0.0085, y + 0.0145, z + 0.002]), { cast: false });
-	const LID_Y = FLOOR_Y + HUB.h + PRINT;
-	lettering('SERVER', [HUB.x - 0.036, LID_Y, HUB.z + 0.022], 0.024);
-	lettering('🤗', [HUB.x + 0.042, LID_Y, HUB.z + 0.014], 0.062); // for whoever makes the trip
-	// in by the cable, riding on top of it, to DRAM by way of the switch and the CPU, and out to the SSD to be kept
-	path('net', [...CABLE.getSpacedPoints(260).reverse().map(p => [p.x, p.y + 0.0032, p.z]), [NIC.x, 0.004, NIC.z],
+	const link = hubLink({ hub: HUB, plug: new THREE.Vector3(NIC.x + 0.01, 0.0065, NIC.z - 0.02),
+		ask: [CPU_TOP, ...lift(BUS.cpuSw), SW_TOP, ...lift(BUS.nicSw).reverse(), [NIC.x, 0.004, NIC.z]],
+		r: 0.0027, sway: 0.05,
+		arrived: () => show([cur().shows[0]]), home: () => show(cur().shows) });
+	// in by the cable to DRAM by way of the switch and the CPU, and out to the SSD to be kept
+	path('net', [...link.inward, [NIC.x, 0.004, NIC.z],
 		...lift(BUS.nicSw), SW_TOP, ...lift(BUS.cpuSw.slice().reverse()), CPU_TOP, DIMM], 0.0024, { straight: true });
 	path('save', [DIMM, CPU_TOP, ...lift(BUS.cpuSw), SW_TOP, ...lift(BUS.swSsd), SSD_PIN, SSD_CTL],
 		0.0024, { straight: true });
-	// the request for the model, on its way out
-	const request = new THREE.Mesh(new THREE.SphereGeometry(0.004, 14, 10),
-		new THREE.MeshBasicMaterial({ color: new THREE.Color(ROLE.Network).multiplyScalar(5) }));
-	request.visible = false;
-	scene.add(request);
-
 	// on each module, PCIe in from the edge to the die's I/O
 	{
 		const p = PKG[0],
@@ -975,16 +849,58 @@
 				[x, Y.die + 0.00007, SM.z + (-PICK.d / 2 + 1.0) / 1000]], 0.000022);
 	}
 
+	// ---- our server's case, four rack units high and as wide as its two boards laid side by side, its front after the
+	// DGX's: a metal mesh between two handles ----
+	const CASE = { x: 0.0245, z: 0.02, w: 0.71, h: 0.178, d: 0.45 };
+	function drawCase(to) {
+		const steel = std({ color: '#34373c', metalness: 0.6, roughness: 0.5, envMapIntensity: 0.6 }),
+			edge = std({ color: '#1d1f23', metalness: 0.6, roughness: 0.5 }),
+			gold = std({ color: '#a3967c', metalness: 0.8, roughness: 0.4, envMapIntensity: 0.9 });
+		const front = CASE.z + CASE.d / 2, mid = FLOOR_Y + CASE.h / 2 + 0.001, w = CASE.w - 0.05, h = CASE.h - 0.016;
+		box(CASE.w, CASE.h, CASE.d, steel, CASE.x, FLOOR_Y + 0.001, CASE.z, { round: 0.003, to });
+		// where its lid parts
+		box(CASE.w - 0.02, 0.0004, 0.0016, edge, CASE.x, FLOOR_Y + CASE.h + 0.001, CASE.z + 0.1, { to });
+		// the mesh: holes in rows, every other row half a hole along
+		const MESH = texture(1680, 400, (cx, W, Hh) => {
+			cx.fillStyle = '#ffffff';
+			cx.fillRect(0, 0, W, Hh);
+			cx.fillStyle = '#15130f';
+			for (let r = 0; r * 17 < Hh + 17; r++) for (let c = 0; c * 20 < W + 20; c++) {
+				cx.beginPath();
+				cx.arc(c * 20 + (r % 2) * 10, r * 17, 7.4, 0, 7);
+				cx.fill();
+			}
+		});
+		box(w + 0.006, h + 0.006, 0.012, gold, CASE.x, mid - h / 2 - 0.003, front + 0.003, { round: 0.002, to });
+		const grille = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+			std({ map: MESH, color: '#aea084', metalness: 0.55, roughness: 0.5, envMapIntensity: 0.8 }));
+		grille.position.set(CASE.x, mid, front + 0.0092);
+		box(0.11, 0.052, 0.006, edge, CASE.x, mid - 0.026, front + 0.0075, { round: 0.002, to });
+		const mark = markOn($('[data-machine="h100"] path').getAttribute('d'), 0.062, '#e6e9e4');
+		mark.position.set(CASE.x, mid, front + 0.0107);
+		to.add(grille, mark);
+		for (const s of [-1, 1]) {
+			const x = CASE.x + s * (CASE.w / 2 - 0.011);
+			box(0.008, h * 0.7, 0.008, gold, x, mid - h * 0.35, front + 0.022, { round: 0.003, to });
+			for (const q of [-1, 1]) {
+				box(0.008, 0.008, 0.026, gold, x, mid + q * (h * 0.35 - 0.004) - 0.004, front + 0.012, { round: 0.002, to });
+			}
+		}
+	}
+	const shell = machineCase({ build: drawCase, at: new THREE.Vector3(0.026, 0.03, -0.062), far: 2.35,
+		az: -0.5, el: 0.56, lift: 0.3, away: 1.05 });
+
 	// ---- the camera: five places, and the distance between them on a log;
 	// where it looks, from where, follow from how far it is ----
 	// straight down, so that the boards stand square to the page; a hair off, as lookAt needs a way up
 	const DOWN = Math.PI / 2 - 0.001;
+	// the module and all inside it from the side of the empty sixth site, where no stack stands before the die
 	const PLACES = [
-		{ level: 'server', at: new THREE.Vector3(0.0245, 0, 0.036), d: 1.14, az: 0, el: DOWN },
-		{ level: 'module', at: new THREE.Vector3(PKG[0].x, 0.0135, PKG[0].z + 0.004), d: 0.185, az: -1.15, el: 0.66 },
-		{ level: 'package', at: new THREE.Vector3(PKG[0].x, 0.0084, PKG[0].z), d: 0.1, az: -1.1, el: 0.92 },
-		{ level: 'die', at: new THREE.Vector3(PKG[0].x, Y.die, PKG[0].z), d: 0.043, az: -1, el: 1.04 },
-		{ level: 'sm', at: new THREE.Vector3(SM.x, Y.die, SM.z + 0.0001), d: 0.0042, az: -1.15, el: 0.8 },
+		{ level: 'board', at: new THREE.Vector3(0.0245, 0, 0.036), d: 1.14, az: 0, el: DOWN },
+		{ level: 'module', at: new THREE.Vector3(PKG[0].x, 0.0135, PKG[0].z - 0.001), d: 0.19, az: 0.38, el: 0.74 },
+		{ level: 'package', at: new THREE.Vector3(PKG[0].x, 0.0084, PKG[0].z), d: 0.1, az: 0.4, el: 0.96 },
+		{ level: 'die', at: new THREE.Vector3(PKG[0].x, Y.die, PKG[0].z), d: 0.043, az: 0.4, el: 1.04 },
+		{ level: 'sm', at: new THREE.Vector3(SM.x, Y.die, SM.z + 0.0001), d: 0.0042, az: 0.4, el: 0.98 },
 	];
 	const NEAR = PLACES[PLACES.length - 1].d * 0.55;
 	let d = PLACES[0].d, turn = { az: 0, el: 0 }, flight = null;
@@ -1007,10 +923,6 @@
 		camera.setViewOffset(w, tall, 0, -HEAD, w, h);
 		frameServer(camera.aspect);
 	}
-	const smooth = (a, b, v) => {
-		const u = Math.min(1, Math.max(0, (v - a) / (b - a)));
-		return u * u * (3 - 2 * u);
-	};
 	function pose(dist) {
 		let i = 0;
 		while (i < PLACES.length - 2 && dist < PLACES[i + 1].d) i++;
@@ -1044,7 +956,9 @@
 			d = Math.exp(Math.log(flight.from) + (Math.log(flight.to) - Math.log(flight.from)) * s);
 			if (u >= 1) flight = null;
 		}
-		const v = pose(d), far = alongCable(v), el = Math.min(DOWN, Math.max(0.15, v.el + turn.el)), az = v.az + turn.az;
+		// at the machine while it is shut, and along the cable on a trip
+		const v = link.aim(shell.aim({ ...pose(d), far: d })), far = v.far, az = v.az + turn.az,
+			el = Math.min(DOWN, Math.max(0.15, v.el + turn.el));
 		scene.fog.near = far * 1.35;
 		scene.fog.far = far * 3.6;
 		camera.position.set(v.at.x + far * Math.cos(el) * Math.sin(az),
@@ -1078,7 +992,7 @@
 		const rise = smooth(Math.log(0.02), Math.log(0.008), Math.log(d));
 		smGroup.visible = rise > 0.01;
 		smGroup.traverse(o => o.material && (o.material.opacity = rise));
-		gtao.updateGtaoMaterial({ radius: d * 0.035 });
+		picture.reach(d * 0.035);
 	}
 
 	// ---- the labels, each at its place for a span of distances ----
@@ -1098,7 +1012,7 @@
 		for (const t of tags) {
 			const [text, sub] = (serve ? t.serve : t.train) || [];
 			t.off = !text;
-			if (text) t.el.innerHTML = text + '<em></em>' + (sub ? '<span>' + sub + '</span>' : '');
+			if (text) t.el.innerHTML = text + '<i></i><em></em>' + (sub ? '<span>' + sub + '</span>' : '');
 		}
 	}
 	const P0 = PKG[0];
@@ -1107,25 +1021,25 @@
 	tag('DDR5 RDIMMs', E.rate(H.ddr.bw) + ' a socket', [CPU.x - 0.09, 0.04, CPU.z - 0.07],
 		0.4, 2, ['stage', 'ddr'], null);
 	tag('NVMe SSD', 'code, model and tokens, ' + E.rate(H.nvme.bw) + ' read', [SSD.x + 0.035, 0.012, SSD.z + 0.022],
-		0.4, 2, 'nvme', null);
+		0.4, 2, ['nvme', 'save'], null);
 	tag('PCIe switch', 'the CPU, the SSD and the GPUs on it',
 		[PSW.x - 0.01, 0.024, PSW.z + 0.012], 0.4, 2, 'gds', null);
 	tag('H100 · GPU 0', 'SXM5', [MODS[0].x, 0.065, MODS[0].z], 0.4, 2, null, ['H100 · GPU 0', 'half of every layer']);
 	tag('H100 · GPU 1', 'SXM5', [MODS[1].x, 0.065, MODS[1].z], 0.4, 2, null, ['H100 · GPU 1', 'the other half']);
 	tag('NVSwitch', 'NVLink 4, ' + E.rate(H.nvlink.bw) + ' a GPU each way', [SWITCH.x, 0.024, SWITCH.z],
 		0.4, 2, 'nvlink', ['NVSwitch', 'the halves summed, ' + E.rate(H.nvlink.bw) + ' a GPU']);
-	tag('PCIe 5.0 ×16', E.rate(H.pcie.bw) + ' each way', [-0.005, 0.002, -0.06], 0.4, 2, 'pcie', null);
-	tag('Power stages', 'at both ends of the module', [MODS[0].x + 0.022, 0.012, MODS[0].z + 0.049], 0.1, 0.3);
-	tag('GH100 die', '814 mm², 80 billion transistors', [P0.x + 0.005, Y.die + 0.0004, P0.z + 0.011], 0.055, 0.19);
-	tag('HBM3 stack', '8 dies of 2\u00a0GB on a base', [P0.x - HBM.x, Y.die + 0.026, P0.z + HBM.z[0]], 0.055, 0.19, 'hbm',
-		['HBM3 stack', '16 GB: weights, then the KV cache']);
+	tag('PCIe 5.0 ×16', E.rate(H.pcie.bw) + ' each way', [-0.005, 0.002, -0.06], 0.4, 2, ['pcie', 'back'], null);
+	tag('Power stages', 'at both ends of the module', [MODS[0].x + 0.022, 0.012, MODS[0].z - 0.049], 0.16, 0.3);
+	tag('GH100 die', '814 mm², 80 billion transistors', [P0.x + 0.005, Y.die + 0.0004, P0.z + 0.011], 0.068, 0.19);
+	const stackTag = tag('HBM3 stack', '8 dies of 2\u00a0GB on a base', [P0.x - HBM.x, Y.die, P0.z + HBM.z[0]],
+		0.068, 0.19, 'hbm', ['HBM3 stack', '16 GB: weights, then the KV cache']);
 	tag('Sixth site', 'not used on the SXM5', [P0.x + HBM.x, Y.die + 0.0004, P0.z + HBM.z[2]], 0.055, 0.19);
-	tag('Silicon interposer', 'CoWoS', [P0.x + 0.021, Y.int, P0.z - 0.017], 0.055, 0.1);
-	tag('Decoupling capacitors', '', [P0.x - 0.022, Y.sub + 0.0006, P0.z + 0.0245], 0.055, 0.1);
-	tag('L2 cache', '50 MB in two halves', [P0.x - 0.007, Y.die + 0.0001, P0.z], 0.013, 0.06, 'l2');
+	tag('Silicon interposer', 'CoWoS', [P0.x - 0.021, Y.int, P0.z + 0.017], 0.055, 0.1);
+	tag('Decoupling capacitors', '', [P0.x - 0.012, Y.sub + 0.0006, P0.z + 0.0245], 0.055, 0.1);
+	tag('L2 cache', '50 MB in two halves', [P0.x + 0.007, Y.die + 0.0001, P0.z], 0.013, 0.06, 'l2');
 	tag('GPC', '18 SMs, 9 TPCs',
 		[P0.x + (smRect(2, 1, 0).x + 0.85) / 1000, Y.die + 0.0001, P0.z + smRect(2, 1, 0).z / 1000], 0.013, 0.06);
-	tag('HBM PHYs', 'the memory interface', [P0.x - 0.0122, Y.die + 0.0001, P0.z - 0.012], 0.013, 0.06, 'hbm');
+	tag('HBM PHYs', 'the memory interface', [P0.x - 0.0122, Y.die + 0.0001, P0.z - 0.005], 0.013, 0.06, 'hbm');
 	tag('One SM', 'of 132 on, 144 on the full die', [SM.x, Y.die + 0.0001, SM.z - PICK.d / 2000], 0.013, 0.06);
 	tag('Tensor core', 'one a partition, four an SM',
 		[SM.x + (PICK.w / 2 - 0.08 - (PICK.w - 0.16) / 8) / 1000, Y.die + 0.00007, SM.z + (-PICK.d / 2 + 1.0) / 1000],
@@ -1144,6 +1058,19 @@
 	};
 	const hubTags = new Set(Object.values(AT_HUB));
 	relabel(false);
+	// who carries a line's bytes, in a badge on its label: a part that reads and writes memory by itself (DMA), or the CPU,
+	// a load and a store at a time
+	const CARRY = [['NVMe SSD', ['nvme', 'save', 'gds']], ['Network card', ['net']], ['H100 · GPU 0', ['pcie', 'back']],
+		['H100 · GPU 1', ['pcie', 'back']], ['CPU', ['stage']]].map(([name, hops]) =>
+		({ name, hops, t: tags.find(t => t.train[0] === name) }));
+	function badges() {
+		for (const { name, hops, t } of CARRY) {
+			const badge = t.el.querySelector('i'), does = hops.some(h => on.has(h)) && (two || name !== 'H100 · GPU 1');
+			badge.textContent = !does ? '' : name === 'CPU' ? 'no DMA' : dma.says;
+			badge.classList.toggle('not', name === 'CPU');
+		}
+		dirty = true;
+	}
 	// the parts named down the pane's right side from the server and over the open package; the rest go down the left,
 	// and closer in each goes down the side it is on
 	const RIGHT = new Set(['H100 · GPU 0', 'H100 · GPU 1', 'NVSwitch', 'NVMe SSD', 'PCIe switch', 'Sixth site',
@@ -1189,21 +1116,23 @@
 	// what of a label shows, 0 to 1: the server's once the camera is there, and our machine's at home, where from above
 	// the parts are named on the boards and a label stands only over one the line has something to say of
 	function said(t) {
-		if (hubTags.has(t)) return smooth(0.9, 1, trip);
-		const idle = levelOf(d) === 'server' && !t.el.querySelector('em').textContent
+		if (hubTags.has(t)) return smooth(0.9, 1, link.at);
+		const idle = levelOf(d) === 'board' && !t.el.querySelector('em').textContent && !t.el.querySelector('i').textContent
 			&& ![].concat(t.part || []).some(p => on.has(p));
-		return idle ? 0 : 1 - smooth(0, 0.1, trip);
+		return idle ? 0 : (1 - smooth(0, 0.1, link.at)) * shell.shown;
 	}
 	const GAP = 9, wires = $('.trn-wires'), over = $('.trn-over');
 	const V = new THREE.Vector3();
 	function place() {
 		const W = view.clientWidth, Hh = view.clientHeight, ld = Math.log(d), shown = [],
-			level = levelOf(d), server = level === 'server';
+			board = levelOf(d) === 'board';
 		// in rows while the boards stand square to the page, and down its sides once they are turned, or as Explain, open,
 		// leaves no room over them and some beside
-		const square = server && !trip && Math.abs(turn.az) < 0.35 && turn.el > -0.6;
+		const square = board && !link.at && Math.abs(turn.az) < 0.35 && turn.el > -0.6;
 		const rows = square && !hudPanel.classList.contains('open');
 		tagBox.classList.toggle('square', square);
+		// on the stack's top, which rises as its dies part
+		stackTag.pos.y = Y.die + 0.001 + 0.025 * spread;
 		for (const t of tags) {
 			// fully shown inside its span, fading over a fifth of a power of ten past it
 			const fade = said(t) * Math.min(smooth(Math.log(t.near) - 0.45, Math.log(t.near), ld),
@@ -1227,9 +1156,9 @@
 		// the labels down the pane's two sides, each joined to its part by a line; all measured before any moves, so that
 		// the page is laid out once
 		for (const t of shown) [t.w, t.h] = [t.el.offsetWidth, t.el.offsetHeight];
-		const apart = server || spread > 0.5;
-		legend.style.visibility = apart && trip < 0.1 ? 'visible' : 'hidden';
-		const top = legend.offsetHeight + 20, bottom = over.offsetTop - 8;
+		const apart = board || spread > 0.5;
+		legend.style.visibility = apart && link.at < 0.1 && shell.shown ? 'visible' : 'hidden';
+		const top = apart ? legend.offsetHeight + 20 : 34, bottom = over.offsetTop - 8;
 		const mid = shown.map(t => t.x).sort((a, b) => a - b)[shown.length >> 1];
 		const right = t => RIGHT.has(t.train[0]) || (!apart && t.x >= mid);
 		let lines = '';
@@ -1243,7 +1172,7 @@
 			list.sort((a, b) => (above ? b.x - a.x : a.y - b.y));
 			let y = top, rest = list.reduce((a, t) => a + t.h + GAP, 0);
 			for (const t of list) {
-				const off = !server || hubTags.has(t) ? 0 : { NVSwitch: -8, 'H100 · GPU 0': -46 }[t.train[0]] || 54;
+				const off = !board || hubTags.has(t) ? 0 : { NVSwitch: -8, 'H100 · GPU 0': -46 }[t.train[0]] || 54;
 				if (!above) y = Math.max(y, Math.min(bottom - rest + GAP, t.y - t.h / 2 + off));
 				const x = side === 'left' ? 10 : W - 10 - t.w, edge = side === 'left' ? x + t.w : x, my = y + t.h / 2;
 				// across and straight down, or straight down where the part is under the label; at the sides, slantwise
@@ -1258,8 +1187,15 @@
 		}
 		wires.innerHTML = lines;
 		// the scale nearest, pressed
-		for (const b of crumbs.children) exePress(b, b.dataset.level === (trip > 0.5 ? 'hub' : level));
+		const near = link.at > 0.5 ? 'hub' : shell.shut ? 'machine' : levelOf(d);
+		for (const b of crumbs.children) exePress(b, b.dataset.level === near);
 	}
+
+	// ---- the parts that copy by themselves, a block named DMA on each while it does ----
+	const ON_SSD = [{ at: [SSD.x - 0.03, 0.0066, SSD.z] }],
+		ON_GPUS = MODS.map((m, g) => ({ at: [m.x, 0.0665, m.z + 0.0265], second: g === 1 }));
+	const dma = dmaView({ unit: 0.002, hue: hop => ROLE[roleOf(hop)], engines: { nvme: ON_SSD, save: ON_SSD, gds: ON_SSD,
+		net: [{ at: [NIC.x - 0.008, 0.005, NIC.z + 0.004] }], pcie: ON_GPUS, back: ON_GPUS } });
 
 	// ---- what is shown: the line's copies, each hop lit with the places at
 	// either end of it, and how busy it keeps the tensor cores and HBM; a new
@@ -1267,6 +1203,8 @@
 	let busy = { tc: 0, hbm: 0 }, on = new Map(), ends = new Set(), two = false, slowest = null, dirty = true;
 	function show(copies) {
 		dirty = true;
+		// whatever is shown is inside, so the case comes off
+		shell.lift();
 		store();
 		on = new Map();
 		ends = new Set();
@@ -1280,6 +1218,8 @@
 		}
 		// GPU 1 works too when a copy goes to both GPUs
 		two = copies.some(c => c.ways > 1);
+		dma.set(on.keys(), two);
+		badges();
 		const main = copies[0];
 		slowest = main ? E.lay(main).held : null;
 		if (!main) return;
@@ -1290,31 +1230,28 @@
 	const crumbs = $('.trn-crumbs');
 	// each scale named, and what is in view there on its title
 	const SCALE = { hub: ['hub', 'the server the model is downloaded from'],
-		server: ['server', 'two GPUs, a CPU, a switch'],
+		machine: ['machine', 'the server with its case on'], board: ['board', 'two GPUs, a CPU, a switch'],
 		module: ['module', 'an SXM5 board'], package: ['package', 'the die, six HBM sites'],
 		die: ['die', 'GH100, 814 mm²'], sm: ['SM', 'one of 132'] };
 	crumbs.innerHTML = Object.entries(SCALE).map(([level, [name, title]]) =>
 		'<button type="button" data-level="' + level + '" title="' + title + '">' + name + '</button>').join('');
 	for (const b of crumbs.children) b.addEventListener('click', () => {
-		const hub = b.dataset.level === 'hub';
-		if (stage) show(cur().shows);
-		stage = null;
-		tripTo = hub ? 1 : 0;
-		fly(hub ? 'server' : b.dataset.level);
+		const to = b.dataset.level;
+		if (link.stage) show(cur().shows);
+		link.go(to === 'hub');
+		if (to === 'machine') shell.close();
+		else shell.lift();
+		fly(PLACES.some(p => p.level === to) ? to : 'board');
 	});
 
 	// ---- the bytes: glowing pellets on the chosen action's paths, as many as
 	// each link is busy, bright enough to bloom ----
-	const MAXP = 2400;
-	const pellets = new THREE.InstancedMesh(new THREE.SphereGeometry(0.5, 10, 8),
-		new THREE.MeshBasicMaterial({ color: '#ffffff' }), MAXP);
-	pellets.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-	pellets.frustumCulled = false;
-	for (let i = 0; i < MAXP; i++) pellets.setColorAt(i, new THREE.Color(0, 0, 0));
-	scene.add(pellets);
+	const MAXP = 2400, pellets = balls(MAXP);
 	const Q = new THREE.Matrix4(), PT = new THREE.Vector3(), HOT = new THREE.Color(),
 		GLOW = new THREE.Color(), TC = new THREE.Color(ROLE['Tensor cores']);
 	function flow(t) {
+		// the blocks only where the boards are in view
+		if (dma.tick(t, d < 0.8)) badges();
 		let n = 0;
 		for (const [hop, list] of Object.entries(lines)) {
 			const h = on.get(hop);
@@ -1322,7 +1259,7 @@
 			const util = Math.max(0.08, Math.min(1, h.util ?? h.pace / h.bw));
 			HOT.set(ROLE[roleOf(hop)]).multiplyScalar(5);
 			for (const l of list) {
-				if (l.second && h.ways < 2) continue;
+				if (l.second && h.ways < 2 || dma.carry(hop, l.curve, l.size, t)) continue;
 				// a pellet shrinks as the camera comes in, to a quarter of its own size
 				const size = Math.min(l.size, Math.max(l.size * 0.25, d * 0.004)), count = Math.round(6 + 26 * util);
 				for (let j = 0; j < count && n < MAXP; j++, n++) {
@@ -1337,14 +1274,17 @@
 		}
 		// the board's buses lit in the colour of the hop that crosses them
 		const light = (bus, hop) => {
-			const util = on.get(hop).util;
+			const { util } = on.get(hop) || {};
 			strips[bus].emissive.set(ROLE[roleOf(hop)]);
 			strips[bus].emissiveIntensity = (1.6 + 0.5 * Math.sin(t * 5)) * (util === undefined ? 1
 				: Math.max(0.12, Math.min(1, util)));
 		};
 		for (const m of Object.values(strips)) m.emissiveIntensity = 0;
 		for (const [hop, buses] of Object.entries(ON_BUS)) if (on.has(hop)) for (const b of buses) light(b, hop);
-		if (two && on.has('pcie')) light('swGpu1', 'pcie');
+		for (const hop of ['pcie', 'back']) if (two && on.has(hop)) light('swGpu1', hop);
+		// and in the network's, the ones the request for a download goes out by
+		if (link.asking) for (const b of ON_BUS.net) light(b, 'net');
+		dma.laid();
 		pellets.count = n;
 		pellets.instanceMatrix.needsUpdate = true;
 		pellets.instanceColor.needsUpdate = true;
@@ -1356,8 +1296,7 @@
 		// pinned memory is DRAM too, page-locked
 		MAT.dram.emissiveIntensity = ends.has('dram') || ends.has('pinned') ? 0.9 * pulse : 0;
 		MAT.ihs.emissiveIntensity = on.has('stage') || ends.has('cores') ? 0.22 * pulse : 0;
-		cableMat.emissiveIntensity = on.has('net') ? 0.16 : 0;
-		driveMat.emissiveIntensity = on.has('net') ? 0.1 * pulse : 0;
+		link.light(on.has('net'), pulse);
 		MAT.nvsw.emissiveIntensity = on.has('nvlink') ? 1.5 * pulse : 0;
 		smGroup.traverse(o => o.material && o.material.name === 'core'
 			&& (o.material.emissiveIntensity = 0.75 * busy.tc * pulse));
@@ -1425,49 +1364,12 @@
 		key.intensity = KEY * (1 - 0.4 * focus * inView);
 	}
 
-	// the studio's light, less on the board's broad surfaces than on its metal
-	scene.traverse(o => {
-		for (const m of [].concat(o.material || [])) {
-			if (m.envMapIntensity === 1) m.envMapIntensity = m.metalness > 0.5 ? 0.45 : 0.3;
-		}
-	});
-
-	// ---- the post: ambient occlusion, bloom, and the tone mapping ----
-	const composer = new EffectComposer(renderer);
-	composer.addPass(new RenderPass(scene, camera));
-	const gtao = new GTAOPass(scene, camera, 1, 1);
-	gtao.output = GTAOPass.OUTPUT.Default;
-	gtao.blendIntensity = 0.85;
-	composer.addPass(gtao);
-	// the occlusion worked out again only as the camera or the line changes,
-	// the frame says when, and between those the last of it laid over the
-	// frame as the pass's own output lays it; the bytes in flight, which move
-	// every frame, are left out of it
-	let stale = true;
-	const occlude = gtao.render.bind(gtao), occluded = gtao.overrideVisibility.bind(gtao);
-	gtao.overrideVisibility = () => {
-		occluded();
-		pellets.visible = false;
-	};
-	gtao.render = (r, writeBuffer, readBuffer) => {
-		if (stale) return occlude(r, writeBuffer, readBuffer);
-		gtao.copyMaterial.uniforms.tDiffuse.value = readBuffer.texture;
-		gtao.copyMaterial.blending = THREE.NoBlending;
-		gtao.renderPass(r, gtao.copyMaterial, writeBuffer);
-		gtao.blendMaterial.uniforms.intensity.value = gtao.blendIntensity;
-		gtao.blendMaterial.uniforms.tDiffuse.value = gtao.pdRenderTarget.texture;
-		gtao.renderPass(r, gtao.blendMaterial, writeBuffer);
-	};
-	const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.38, 1.0);
-	composer.addPass(bloom);
-	composer.addPass(new OutputPass());
+	const picture = post({ bloom: [0.42, 0.38], flying: [pellets, dma.trains, link.request] });
 	function resize() {
 		const w = view.clientWidth, h = view.clientHeight;
 		if (!w || !h) return;
 		dirty = true;
-		renderer.setSize(w, h, false);
-		composer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
-		composer.setSize(w, h);
+		picture.resize(w, h);
 		foot = footTo = footing();
 		frameView();
 	}
@@ -1477,11 +1379,15 @@
 	// ---- the reader's hands: the wheel zooms, a drag turns, a double-click straightens ----
 	canvas.addEventListener('wheel', e => {
 		e.preventDefault();
-		if (trip) return; // away from our machine, which the zoom is of
+		if (link.at) return; // away from our machine, which the zoom is of
+		shell.lift();
 		flight = null;
 		d = Math.min(PLACES[0].d * 1.5, Math.max(NEAR, d * Math.exp(e.deltaY * 0.0022)));
 	}, { passive: false });
-	let drag = null;
+	// how far the hand has pulled the view, the first of it taken up as give, so that a slip of the mouse leaves the boards
+	// square to the page and a drag back to about there squares them again
+	let drag = null, pull = { az: 0, el: 0 };
+	const GIVE = 0.04, past = v => Math.sign(v) * Math.max(0, Math.abs(v) - GIVE);
 	canvas.addEventListener('pointerdown', e => {
 		drag = { x: e.clientX, y: e.clientY };
 		canvas.setPointerCapture(e.pointerId);
@@ -1491,63 +1397,28 @@
 		if (!drag) return;
 		// no further up or down than the camera goes, so that a drag back turns at once
 		const el = pose(d).el;
-		turn.az -= (e.clientX - drag.x) * 0.005;
-		turn.el = Math.min(DOWN - el, Math.max(0.15 - el, turn.el + (e.clientY - drag.y) * 0.004));
+		pull.az -= (e.clientX - drag.x) * 0.005;
+		pull.el = Math.min(DOWN - el, Math.max(0.15 - el - GIVE, pull.el + (e.clientY - drag.y) * 0.004));
+		turn = { az: past(pull.az), el: past(pull.el) };
 		drag = { x: e.clientX, y: e.clientY };
 	});
 	for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => {
 		drag = null;
 		view.classList.remove('drag');
 	});
-	canvas.addEventListener('dblclick', () => { turn = { az: 0, el: 0 }; });
+	canvas.addEventListener('dblclick', () => {
+		pull = { az: 0, el: 0 };
+		turn = { az: 0, el: 0 };
+	});
 
-	// ---- the trip along the cable, as a model is downloaded: out with the request, a stop at the Hub's server, and home
-	// with the bytes. `trip` is how far along the camera is, 0 at our machine and 1 at the server, `tripTo` where it is
-	// going, and `stage` the part of a download it is at, 'ask', 'there' or 'home'; the hub button makes it at any time ----
-	let trip = 0, tripTo = 0, stage = null, stay = 0;
-	const LEG = 1.5, STAY = 1.8; // seconds
-	// played fast, or with less motion asked for, the line stays at our machine
+	// a model's download sends the camera to the Hub's server and back (hubLink); played fast, or with less motion asked
+	// for, the line stays at our machine
 	const strolls = s => s.download && !REDUCED && SV.at.speed < 4;
 	function startTrip(s) {
-		stage = strolls(s) ? 'ask' : null;
-		tripTo = stage ? 1 : 0;
-		if (!stage) return;
+		link.start(strolls(s));
+		if (!link.stage) return;
 		show([]);
-		fly('server');
-	}
-	function travel(dt) {
-		dt *= SV.at.speed;
-		if (trip !== tripTo) {
-			const step = REDUCED ? 1 : dt / LEG;
-			trip = tripTo ? Math.min(1, trip + step) : Math.max(0, trip - step);
-			dirty = true;
-		}
-		if (stage === 'ask' && trip === 1) {
-			stage = 'there';
-			stay = STAY;
-			show([cur().shows[0]]);
-		} else if (stage === 'there' && (stay -= dt) <= 0) {
-			stage = 'home';
-			tripTo = 0;
-		} else if (stage === 'home' && trip === 0) {
-			stage = null;
-			show(cur().shows);
-		}
-		request.visible = stage === 'ask' && trip > 0.1;
-		if (request.visible) request.position.copy(CABLE.getPointAt(smooth(0.05, 1, trip)));
-	}
-	// the camera that far along, looking low over the cable through a wider lens, and then at the server's front; it
-	// keeps to the straight line between the two, so that it does not swing as the cable does. Gives how far off it is
-	const AT_SERVER = new THREE.Vector3(HUB.x + 0.045, 0, HUB.z + 0.035);
-	function alongCable(v) {
-		const low = smooth(0, 0.75, trip), lerp = THREE.MathUtils.lerp;
-		camera.fov = lerp(30, 46, low);
-		if (!trip) return d;
-		const over = PLUG.clone().lerp(PORT, smooth(0.08, 0.95, trip)).setY(0);
-		v.at.lerp(over, low).lerp(AT_SERVER, smooth(0.6, 1, trip));
-		v.el = lerp(v.el, 0.46, low);
-		v.az = lerp(v.az, -0.42, smooth(0.4, 1, trip));
-		return lerp(d, 0.56, low);
+		fly('board');
 	}
 
 	// ---- the frame, drawn only when something in it changes: the camera,
@@ -1561,46 +1432,39 @@
 		const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
 		last = now;
 		clock += REDUCED ? 0 : dt;
-		travel(dt);
+		if (link.step(dt * SV.at.speed)) dirty = true;
+		if (ready && shell.step(dt)) {
+			dirty = true;
+			// however the case was turned, the boards come out square
+			const left = shell.seen && Math.exp(-dt * 3.4);
+			pull = { az: pull.az * left, el: pull.el * left };
+			turn = { az: past(pull.az), el: past(pull.el) };
+		}
 		aim(dt);
 		spot(dt);
 		if (ready) settle(dt);
 		const moved = !camera.position.equals(drawn.at)
 			|| !camera.quaternion.equals(drawn.turn) || camera.aspect !== drawn.aspect;
-		const live = (!REDUCED && on.size > 0) || (focus !== 0 && focus !== 1);
+		const live = (!REDUCED && on.size > 0) || link.asking || (focus !== 0 && focus !== 1);
 		if (ready && view.clientWidth && (moved || dirty || live)) {
-			renderer.shadowMap.needsUpdate = stale = moved || dirty;
+			const changed = moved || dirty;
 			flow(clock);
-			composer.render(dt);
+			picture.draw(dt, changed);
 			// the first frame takes the poster's place
 			if (!drawn.aspect) canvas.style.visibility = 'visible';
 			// the tags move only with the camera or the line
-			if (stale) place();
+			if (changed) place();
 			drawn.at.copy(camera.position);
 			drawn.turn.copy(camera.quaternion);
 			drawn.aspect = camera.aspect;
 			dirty = false;
 		}
 		if (root.isConnected) requestAnimationFrame(frame);
-		// a closed window lets go of its GPU, of which a browser gives a page only a few contexts
-		// three.js draws every pass on one shape its windows share, which would keep this one's render if
-		// the passes did not let go of it
-		else {
-			composer.passes.forEach(pass => pass.dispose());
-			composer.dispose();
-			renderer.dispose();
-			renderer.forceContextLoss();
-		}
+		else picture.dispose();
 	}
-	// the shaders compiled first, in the background and at once where the
-	// browser can (KHR_parallel_shader_compile): a first visit's can take
-	// seconds, through which the window and the program's side stay alive and
-	// the poster behind the canvas stands in for the render. They are compiled
-	// for the composer's buffer, which the scene is drawn into, untoned
+	// while the shaders compile, the poster behind the canvas stands in for the render
 	let ready = false;
-	renderer.setRenderTarget(composer.readBuffer);
-	renderer.compileAsync(scene, camera).then(() => { ready = true; });
-	renderer.setRenderTarget(null);
+	picture.compile().then(() => { ready = true; });
 	requestAnimationFrame(frame);
 
 	// ---- the models, from their config.json on the Hub: Llama 3.2's 1B and 3B,
@@ -1611,13 +1475,13 @@
 		'llama-3.2-3b': { params: 3212749824, d: 3072, layers: 28, ffn: 8192, kv: 8 * 128, tied: true, shards: 2 },
 		'llama-3.1-8b': { params: 8030261248, d: 4096, layers: 32, ffn: 14336, kv: 8 * 128, tied: false, shards: 4 },
 	};
-	const VOCAB = 128256, SEQ = 2048, FILE_TOKENS = 2e9, BATCHES = [1, 48];
-	let modelName = 'llama-3.2-1b', M = MODELS[modelName], device = 'cuda', strategy = 'ddp';
+	const VOCAB = 128256, SEQ = 2048, FILE_TOKENS = 2e9, BATCHES = [1, 2, 4, 8, 16, 32];
+	let modelName = 'llama-3.1-8b', M = MODELS[modelName], device = 'cuda', strategy = 'ddp';
 	// HBM as CUDA reports it on an H100 SXM5, a little under its 80 GiB, and
 	// the host's DRAM, 2 TiB
 	const HBM_CAP = SE.GPU.mem, CAP = { cuda: HBM_CAP, cpu: 2 * 2 ** 40 };
 	const GEMM = ['hbm', 'l2', 'smem'];
-	let batchSize = 8, ckpt = false;
+	let batchSize = 4, ckpt = false;
 
 	// ---- the model's forward pass, abridged, and what each line costs at a
 	// batch of B: a matmul streams its weights through to the tensor cores, a
@@ -1720,11 +1584,11 @@
 		// with its own device and wrapping in between
 		const pretrained = [
 			'model = AutoModelForCausalLM.from_pretrained(',
-			'    "' + repo(modelName) + '", torch_dtype=torch.float32',
+			'    "' + repo(modelName) + '", dtype=torch.float32',
 			')',
 			(ckpt ? '' : '# ') + 'model.gradient_checkpointing_enable()',
 		];
-		const adamw = 'optimizer = torch.optim.AdamW(model.parameters(), lr=3e-4)';
+		const adamw = 'optimizer = torch.optim.AdamW(model.parameters(), lr=3e-5)';
 		const load = ['device = "' + device + '"', ...pretrained, 'model.to(device)', '', adamw];
 		// a sample's ids: SEQ inputs and the target after the last
 		const sample = SEQ + 1;
@@ -1744,6 +1608,18 @@
 			'    if step % 100 == 0:',
 			'        print(f"step {step}: loss {loss.item():.3f}")',
 		];
+		// what training would go on from, kept on the SSD
+		const save = [
+			'',
+			'torch.save(',
+			'    {',
+			'        "step": step,',
+			'        "model": model.state_dict(),',
+			'        "optimizer": optimizer.state_dict(),',
+			'    },',
+			'    "/data/checkpoint.pt",',
+			')',
+		];
 		// a script: its imports, then main(), which runs only when the file is
 		// the program, not when a DataLoader worker that spawn or forkserver
 		// starts imports it; black's two blank lines about the function
@@ -1755,7 +1631,9 @@
 			'import numpy as np',
 			'import torch',
 			'import torch.distributed as dist',
+			'import torch.distributed.checkpoint as dcp',
 			'import torch.nn.functional as F',
+			'from torch.distributed.checkpoint.state_dict import get_state_dict',
 			'from torch.distributed.fsdp import MixedPrecisionPolicy, fully_shard',
 			'from torch.nn.parallel import DistributedDataParallel as DDP',
 			'from torch.utils.data import DataLoader, DistributedSampler',
@@ -1799,6 +1677,11 @@
 			...loop.map(l => l.replace('autocast(device', 'autocast("cuda"')
 				.replace('if step', 'if rank == 0 and step')),
 			'',
+			'weights, moments = get_state_dict(model, optimizer)',
+			'dcp.save(',
+			'    {"step": step, "model": weights, "optimizer": moments},',
+			'    checkpoint_id="/data/checkpoint",',
+			')',
 			'dist.destroy_process_group()',
 		]);
 		if (kind === 'loader') return program([
@@ -1815,6 +1698,7 @@
 			'loader = DataLoader(',
 			'    Windows(tokens, ' + sample + '),',
 			'    batch_size=' + batchSize + ',',
+			'    shuffle=True,',
 			'    num_workers=4,',
 			'    pin_memory=(device == "cuda"),',
 			')',
@@ -1823,6 +1707,7 @@
 			'for step, ids in enumerate(loader):',
 			'    ids = ids.to(device, non_blocking=True).long()',
 			...loop,
+			...save,
 		]);
 		return program([
 			'import os',
@@ -1843,9 +1728,10 @@
 			'    f.read(tokens)  # GPUDirect Storage: SSD to HBM',
 			'',
 			'model.train()',
-			'for step in range(n):',
+			'for step in range(n):  # in the file\'s order, shuffled as it was written',
 			'    ids = tokens[step].long()',
 			...loop,
+			...save,
 		]);
 	}
 
@@ -1853,6 +1739,31 @@
 	// bars it adds, and what it puts in memory or frees. The CPU and the GPU
 	// keep a clock each, the GPU's behind the CPU's by the work it has queued ----
 	const LANES = ['SSD', 'CPU', 'Workers', 'PCIe', 'HBM', 'Tensor cores'];
+	// the step of a stop past the two steps run, and a stop's step in words
+	const AFTER = 2;
+	const phase = step => (step === null ? 'before the loop' : step === AFTER ? 'after the loop' : 'step ' + step);
+	// what each import brings, by how its line starts: its name as a stop, its words, and whether its files take reading
+	const IMPORTS = [
+		['import os', 'import os',
+			'Python’s own module for what the operating system keeps: a file’s size, or the variables torchrun sets'],
+		['import numpy', 'import numpy', 'NumPy, which opens the token file'],
+		['import kvikio', 'import kvikio', 'KvikIO, RAPIDS’s Python over cuFile, the library of GPUDirect Storage'],
+		['import torch.distributed.checkpoint', 'import dcp',
+			'PyTorch’s distributed checkpoints, to which every process writes its own part'],
+		['import torch.distributed', 'import torch.distributed',
+			'the part of PyTorch by which processes find each other and sum tensors between them, loaded with it already'],
+		['import torch.nn.functional', 'import torch.nn.functional',
+			'PyTorch’s operations as plain functions, cross_entropy among them; loaded with it already, so this only names it F'],
+		['import torch', 'import torch',
+			'python reads PyTorch’s files from the SSD into DRAM and loads it on the CPU; nothing reaches the GPU yet, not even its context, which the first CUDA call makes', true],
+		['from torch.distributed.checkpoint', 'import get_state_dict',
+			'a helper that names a model’s tensors and its optimiser’s alike, whether whole or split'],
+		['from torch.distributed.fsdp', 'import fully_shard', 'FSDP, which keeps a part of every weight on each GPU'],
+		['from torch.nn.parallel', 'import DDP', 'DDP, which averages the GPUs’ gradients'],
+		['from torch.utils.data', 'import DataLoader', 'the DataLoader, which has worker processes make up the batches'],
+		['from transformers', 'import transformers', 'Hugging Face’s code for the model, its files read from the SSD too', true],
+		['from data', 'import Windows', 'a file of ours, which cuts the tokens into samples'],
+	];
 	function run(kind) {
 		const code = script(kind), at = text => code.findIndex(l => l.trim().startsWith(text));
 		const T = batchSize * SEQ, IDS = batchSize * (SEQ + 1), batch = IDS * 4, whole = Math.floor(FILE_TOKENS / IDS);
@@ -1892,10 +1803,12 @@
 			gpu = g0 + T;
 			return [g0, gpu];
 		};
-		// a copy the CPU waits for, the GPU idle till it lands
+		// a copy the next line waits for, the GPU idle till it lands: out of pageable DRAM the CPU copies it too, into the
+		// driver's pinned buffer, and otherwise only waits
+		const cpuPart = c => (c.route.includes('stage') ? 'copies to the pinned buffer' : 'waits');
 		const blocking = (s, lane, c, name) => {
 			bar(s, lane, cpu, cpu + time(c), name);
-			bar(s, 'CPU', cpu, cpu + time(c), 'waits');
+			bar(s, 'CPU', cpu, cpu + time(c), cpuPart(c));
 			cpu = gpu = cpu + time(c);
 			s.span = [s.t, cpu];
 		};
@@ -1908,17 +1821,25 @@
 		const ROOT = (M.tied ? 1 : 2) * VOCAB * DM + DM, LAYER_P = (M.params - ROOT) / LAYERS;
 		const layersHalf = 4 * (M.params - ROOT) / 2, rootHalf = 4 * ROOT / 2;
 		const nvlink = n => ({ n, route: ['nvlink'] });
-		// python defines main and runs on to the foot of the file, whose guard calls it
+		// past the line python starts at, the rest of the imports; then python defines main and runs on to the foot of the
+		// file, whose guard calls it
 		const enter = () => {
+			code.forEach((l, line) => {
+				if (!line || !/^(import|from) /.test(l)) return;
+				const [, short, text, reads] = IMPORTS.find(([start]) => l.startsWith(start));
+				// read in from the SSD, which the camera is shown and the clock does not count
+				stop({ line, short, note: true, text, copies: [],
+					...(reads && { shows: [{ n: 1, route: ['nvme'], util: 0.2 }] }) });
+			});
 			note('def main', 'def main()', 'defines main(); its body runs only when the foot of the file calls it');
 			note('if __name__', '__name__ == "__main__"',
 				'true, as the file runs as the program, so main() is called; a DataLoader worker that spawn or forkserver starts imports the file instead, and the guard keeps it from training too');
+			note('main()', 'main()', 'calls main(), and the debugger steps into it');
 		};
 
 		if (dist) {
 			note('import', 'torchrun',
 				'torchrun --nproc_per_node=2 starts two processes, one a GPU, each running this file from the top with LOCAL_RANK set; the debugger follows rank 0, and rank 1 does the same on GPU 1');
-			note('import torch', 'import torch', 'loads PyTorch in each process; nothing reaches a GPU yet');
 			enter();
 			note('strategy =', 'strategy = "' + strategy + '"', strategy === 'ddp'
 				? 'DistributedDataParallel: each GPU holds the whole model and runs its own batch, and backward averages their gradients'
@@ -1933,9 +1854,6 @@
 		} else {
 			note('import', 'python train.py',
 				'python starts a process on the CPU and runs the file from the top; the GPU does only what this process asks of it through CUDA');
-			const lib = note('import torch', 'import torch',
-				'python reads PyTorch’s files from the SSD into DRAM and loads it on the CPU; nothing reaches the GPU yet, not even its context, which the first CUDA call makes');
-			lib.shows = [{ n: 1, route: ['nvme'], util: 0.2 }];
 			enter();
 			note('device =', 'device = "' + device + '"',
 				'names where the work runs, "cuda" for the GPU or "cpu" for the CPU; the model, the batches and autocast all follow it');
@@ -1979,7 +1897,8 @@
 						['hbm', 'buckets', 'DDP’s gradient buckets', W32]], free: [['dram', 'w']] } });
 			bar(s, 'PCIe', cpu, cpu + time(c), 'weights to both GPUs');
 			bar(s, 'NVLink', cpu + time(c), cpu + time(c) + time(cast), 'broadcast');
-			bar(s, 'CPU', cpu, cpu + time(c) + time(cast), 'waits');
+			bar(s, 'CPU', cpu, cpu + time(c), cpuPart(c));
+			bar(s, 'CPU', cpu + time(c), cpu + time(c) + time(cast), 'waits');
 			cpu += time(c) + time(cast);
 			gpu = cpu;
 			s.span = [s.t, cpu];
@@ -2012,7 +1931,7 @@
 		else {
 			const c = { n: W32, route: ['stage', 'pcie'] };
 			const s = stop({ line: at('model.to('), short: 'model.to("cuda")', waits: true, copies: [c],
-				text: 'the weights from pageable DRAM: the driver copies them through a pinned buffer of its own and over PCIe into HBM, and the CPU waits',
+				text: 'the weights lie in pageable DRAM, which the GPU cannot read by itself: the CPU copies them into a pinned buffer of the driver’s, the GPU’s copy engine takes them from there over PCIe into HBM by DMA, and the line waits',
 				mem: { add: [['hbm', 'w', 'weights, fp32', W32]], free: [['dram', 'w']] } });
 			blocking(s, 'PCIe', c, 'weights to HBM');
 		}
@@ -2027,15 +1946,18 @@
 				'the samples of ' + exeFmt(SEQ + 1) + ' tokens, as a dataset a sampler can index');
 			note('loader =', 'DataLoader',
 				dist
-					? 'nothing starts yet; DistributedSampler hands this rank every other sample and rank 1 the rest, so the GPUs never see the same one'
+					? 'nothing starts yet; DistributedSampler shuffles the samples, alike in both processes, and hands this rank every other one and rank 1 the rest, so the GPUs never see the same one'
 				: 'nothing starts yet: its four workers' + (onGpu ? ', and the thread that pins their batches,' : '')
 					+ ' start when the loop first asks for a batch');
 		} else {
 			const reserve = whole * IDS * 4;
+			note('path =', 'path', 'where the tokens are on the SSD, only a string');
+			note('batch_size =', 'batch_size', 'how many samples a batch has');
 			note('n = os.path', 'os.path.getsize',
 				'a stat call: the file system answers from its metadata, ' + E.fmt(4 * FILE_TOKENS / 1e9)
 				+ ' GB, without reading the data; ' + exeFmt(whole) + ' whole batches of ' + batchSize
 				+ ' × ' + exeFmt(SEQ + 1));
+			note('shape =', 'shape', 'the file as the GPU will hold it, a batch after another');
 			stop({ line: at('tokens = torch.empty'), short: 'torch.empty', note: true,
 				text: 'reserves ' + E.fmt(reserve / 1e9) + ' GB of HBM for the whole file; nothing is written to it',
 				mem: { add: [['hbm', 'tokens', 'tokens, reserved', reserve]] } });
@@ -2062,25 +1984,25 @@
 							+ (onGpu ? 'the pin thread copies the batch into pinned memory, '
 								: 'pinning nothing, since nothing goes to a GPU, ')
 							+ 'and the loop waits for the first',
-						mem: { add: [['dram', 'pages', 'tokens.bin, the pages read', 8 * batch],
+						mem: { add: [['dram', 'pages', 'tokens.bin, the pages read', 9 * batch],
 							[staged, 'b1', 'batch 0', batch],
-							[staged, 'ahead', 'batches 1 to 7, read ahead', 7 * batch]] } });
+							[staged, 'ahead', 'batches 1 to 8, read ahead', 8 * batch]] } });
 					bar(s, 'SSD', cpu, cpu + time(read), 'pages of tokens.bin');
 					bar(s, 'Workers', cpu, cpu + fetch, onGpu ? 'read, collate, pin' : 'read, collate');
 					bar(s, 'CPU', cpu, cpu + fetch, 'waits');
 					cpu += fetch;
 					// the workers keep eight batches ahead while the step runs
-					bar(s, 'Workers', cpu, cpu + 2 * fetch, 'batches 1 to 7');
+					bar(s, 'Workers', cpu, cpu + 2 * fetch, 'batches 1 to 8');
 					s.span = [s.t, cpu];
 				} else {
 					const s = stop({ line: at('for step'), short: 'enumerate(loader)', copies: [],
 						text: 'batch 1 was read'
 							+ (onGpu ? ' and pinned while the GPU ran step 0'
 								: ' by the workers while the main process ran step 0')
-							+ ', so the loop takes it at once; a worker starts on batch 8',
+							+ ', so the loop takes it at once; a worker starts on batch 9',
 						mem: { add: [[staged, 'b1', 'batch 1', batch],
-							[staged, 'ahead', 'batches 2 to 8, read ahead', 7 * batch]] } });
-					bar(s, 'Workers', cpu, cpu + fetch, 'batch 8');
+							[staged, 'ahead', 'batches 2 to 9, read ahead', 8 * batch]] } });
+					bar(s, 'Workers', cpu, cpu + fetch, 'batch 9');
 					s.span = [s.t, s.t];
 				}
 				if (!onGpu) {
@@ -2094,14 +2016,14 @@
 					const c = both({ n: batch, route: ['pcie'] }), widen = both({ n: IDS * (4 + 8), route: ['hbm'] });
 					const s = stop({ line: at('ids = ids.to'),
 						short: '.to("cuda", non_blocking=True)', copies: [c, widen],
-						text: 'the copy engine reads the pinned batch over PCIe, ' + E.bytes(batch)
+						text: 'the GPU’s copy engine reads the pinned batch over PCIe by DMA, ' + E.bytes(batch)
 							+ ' of int32 ids, and the GPU widens them to int64 in HBM; the CPU only queues both',
 						mem: { add: [['hbm', 'ids', 'ids, int64', IDS * 8]], free: [['pinned', 'b1']] } });
 					const [g0] = work(s, 'PCIe', c, 'ids to HBM');
 					s.span = [g0, work(s, 'HBM', widen, '.long()')[1]];
 				}
 			} else {
-				if (step === 0) note('for step', 'range(n)', 'the loop runs on the CPU; the data is already in HBM');
+				note('for step', 'range(n)', 'the loop runs on the CPU; the data is already in HBM, and its batches are taken in the order they lie there');
 				const widen = { n: IDS * (4 + 8), route: ['hbm'] };
 				const s = stop({ line: at('ids = tokens'), short: 'tokens[step].long()', copies: [widen],
 					text: 'the batch is a slice of the file already in HBM, widened to int64 there: nothing crosses PCIe',
@@ -2111,7 +2033,7 @@
 			note('inputs, targets', 'inputs, targets',
 				'two views of the batch, nothing copied: the first ' + exeFmt(SEQ)
 				+ ' ids of each sample go in, and each one’s target is the id after it');
-			if (step === 0) note('with torch.autocast', 'autocast',
+			note('with torch.autocast', 'autocast',
 				fsdp
 					? 'nothing moves: FSDP hands each layer its weights in bf16 already, so autocast, there for DDP, has next to nothing to cast'
 				: 'nothing moves: inside it the matmuls run in bf16, the fp32 weights cast as each one uses them');
@@ -2262,6 +2184,7 @@
 					? 'nothing for the GPU to do: the gradients are set to None, their memory back in PyTorch’s cache, still held from the device'
 					: 'nothing to compute: the gradients are set to None and their memory freed',
 				mem: { free: [[here, 'grads']] } });
+			if (step === 0) note(dist ? 'if rank' : 'if step', 'step % 100', 'step 0 is one that prints');
 			if (!onGpu) {
 				if (step === 0) stop({ line: at('print('), short: 'loss.item()', note: true, copies: [],
 					text: 'step 0 prints: on the CPU every line ran to its end before the next began, so the loss is already a number in DRAM and .item() reads it at once' });
@@ -2281,6 +2204,22 @@
 				'step 1 prints nothing, so nothing waits: the CPU has queued all of step 1 and goes on to the next batch while the GPU is still '
 				+ E.time(gpu - cpu) + ' from finishing it');
 		}
+		// past the loop, which ends here after two steps: the weights and AdamW's two moments written to the SSD
+		step = AFTER;
+		const n = 3 * W32, SIZE = E.fmt(n / 1e9) + ' GB';
+		if (dist) note('weights, moments', 'get_state_dict',
+			'names every tensor to keep, and which part of it this process holds; nothing moves yet');
+		const saved = stop({ line: at(dist ? 'dcp.save' : 'torch.save'), short: dist ? 'dcp.save' : 'torch.save', waits: true,
+			copies: [{ n, route: onGpu ? ['back', 'save'] : ['save'], ways: dist ? 2 : 1 }],
+			text: 'the loop is over, cut here to two steps: the step it reached, the weights and AdamW’s two moments, ' + SIZE + ', '
+				+ (onGpu ? 'are copied over PCIe into DRAM, a tensor at a time, and written to the SSD'
+					: 'are written from DRAM to the SSD')
+				+ (dist ? ', each process writing its own share of them' : '')
+				+ ', so that training can go on from here another day; the gradients are not kept',
+			mem: { add: [['ssd', 'saved', 'the checkpoint', n]] } });
+		if (gpu > cpu) bar(saved, 'CPU', cpu, gpu, 'waits for the GPU');
+		saved.span = [0, time(saved.copies[0])];
+		if (dist) note('dist.destroy', 'destroy_process_group', 'the two processes part, and each ends');
 		// train.py downloads the model, and train_dist.py finds it there
 		const files0 = [['ssd:tokens',
 			{ where: 'ssd', key: 'tokens', name: 'tokens.bin, ' + E.fmt(FILE_TOKENS / 1e9) + ' billion uint32 ids',
@@ -2288,10 +2227,13 @@
 		if (dist) files0.unshift(['ssd:model', { where: 'ssd', key: 'model', name: files + ', bf16', n: W16 }]);
 		const peak = account(stops, bars, here, new Map(files0), 2 * W32 / (fsdp ? 2 : 1));
 		const oom = stops[stops.length - 1].oom ? stops[stops.length - 1] : null;
-		return { code, stops, bars, T: Math.max(...bars.map(b => b.t1)), peak, oom, place: here,
-			knob: code.findIndex(l => /^\s*batch_size ?=/.test(l)),
+		const end = Math.max(...bars.map(b => b.t1));
+		// the save, if the run comes to it, drawn cut short past the last bar
+		const save = oom ? null : { stop: saved, from: end, time: saved.span[1] };
+		return { code, stops, bars, T: save ? end * 1.1 : end, save, peak, oom, place: here,
+			batchLine: code.findIndex(l => /^\s*batch_size ?=/.test(l)),
 			toggle: code.findIndex(l => l.includes('gradient_checkpointing_enable')),
-			pick: code.findIndex(l => l.includes('"meta-llama/')),
+			modelLine: code.findIndex(l => l.includes('"meta-llama/')),
 			device: code.findIndex(l => l.trim().startsWith('device = "')),
 			strategy: code.findIndex(l => l.trim().startsWith('strategy = ')),
 			lanes: kind === 'dist' ? [...LANES.slice(0, 4), 'NVLink', ...LANES.slice(4)] : ['Network', ...LANES] };
@@ -2355,8 +2297,8 @@
 	// ---- the program's state: the run, the stop, and inside the forward pass
 	// the stop there ----
 	// where the camera goes to see a hop: what a GPU does within itself, to its module, the stacks open
-	const levelFor = hop => (['hbm', 'l2', 'smem', 'tc'].includes(hop) ? 'module' : 'server');
-	const HELD = { tc: 'the tensor cores', nvme: 'the NVMe SSD', gds: 'the NVMe SSD', hbm: 'HBM',
+	const levelFor = hop => (['hbm', 'l2', 'smem', 'tc'].includes(hop) ? 'module' : 'board');
+	const HELD = { tc: 'the tensor cores', nvme: 'the NVMe SSD', gds: 'the NVMe SSD', save: 'the NVMe SSD', hbm: 'HBM',
 		stage: 'the CPU’s copy', ddr: 'DDR5', amx: 'the CPU’s AMX tiles', latency: 'latency, before the first byte' };
 	const say = exeStatus(root);
 	// the status bar: whether the run plays, then the line or the step it is at,
@@ -2373,6 +2315,15 @@
 		INSIDE = forwardPass(batchSize);
 		R = run(kind);
 	}
+	// the run as it would be at another batch size
+	function tried(batch) {
+		const kept = [batchSize, INSIDE, R];
+		batchSize = batch;
+		rerun();
+		const r = R;
+		[batchSize, INSIDE, R] = kept;
+		return r;
+	}
 	const cur = () => (inside >= 0 ? INSIDE[inside] : R.stops[k]);
 	const laneOf = s => (s.copies && s.copies.length ? E.lay(s.copies[0]).lane : null);
 	function heldBy(s) {
@@ -2380,79 +2331,14 @@
 		return HELD[plan.held] || H[plan.held].over;
 	}
 
-	// ---- Python as Dark+ colours it: TextMate's scopes with Pylance's semantic
-	// tokens over them, and bracket pairs coloured by how deep they sit ----
-	const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
-	const TOKEN = /(#.*$)|([rbfRBF]{0,2}"(?:[^"\\]|\\.)*"|[rbfRBF]{0,2}'(?:[^'\\]|\\.)*')|(\b\d[\d_]*(?:\.\d+)?(?:e-?\d+)?\b)|([A-Za-z_]\w*)|([()[\]{}])|(\s+)|(.)/g;
-	const CONTROL = new Set(['import', 'from', 'as', 'for', 'in', 'while', 'if', 'elif', 'else',
-		'with', 'return', 'yield', 'break', 'continue', 'pass', 'raise', 'try', 'except', 'finally']);
-	const STORAGE = new Set(['def', 'class', 'lambda', 'and', 'or', 'not', 'is', 'None', 'True', 'False', 'self']);
-	const MODULES = new Set(['np', 'torch', 'os', 'kvikio', 'dist']);
-	const CLASSES = new Set(['range', 'enumerate', 'int', 'DDP']),
-		MEMBER_CLASSES = new Set(['memmap', 'autocast', 'uint32', 'device']);
-	const tok = (cls, t) => '<span class="' + cls + '">' + esc(t) + '</span>';
-	function hl(line, depth = 0) {
-		const out = [], toks = [...line.matchAll(TOKEN)], imports = /^\s*(import|from)\b/.test(line);
-		let from = /^\s*from\b/.test(line), last = null;
-		toks.forEach((m, i) => {
-			const t = m[0], prev = i ? toks[i - 1][0] : '',
-				ahead = line.slice(m.index + t.length).match(/^\s*(\S)/), next = ahead && ahead[1];
-			if (m[6]) return out.push(t);
-			if (m[1]) return out.push(tok('m', t));
-			if (m[2]) return out.push(string(t));
-			if (m[3]) return out.push(tok('n', t));
-			if (m[5]) {
-				const open = '([{'.includes(t);
-				if (!open) depth = Math.max(0, depth - 1);
-				out.push(tok('b' + (depth % 3), t));
-				if (open) depth++;
-				return;
-			}
-			if (!m[4]) return out.push(tok('o', t));
-			const member = prev === '.';
-			let cls;
-			if (CONTROL.has(t)) {
-				cls = 'k';
-				if (t === 'import') from = false;
-			} else if (STORAGE.has(t)) cls = 's';
-			else if (imports && (from || !/^[A-Z]/.test(t))) cls = 'c';
-			else if (!member && MODULES.has(t)) cls = 'c';
-			else if (member && last === 'c' && next === '.') cls = 'c';
-			else if (/^[A-Z][A-Z0-9_]+$/.test(t) && !CLASSES.has(t)) cls = 'u';
-			else if (/^[A-Z]/.test(t) || (member ? MEMBER_CLASSES : CLASSES).has(t)) cls = 'c';
-			else cls = next === '(' ? 'f' : 'v';
-			last = cls;
-			out.push(tok(cls, t));
-		});
-		return { html: out.join(''), depth };
-	}
-	// a string, and an f-string's fields as code, their format specs as Dark+ marks them
-	function string(t) {
-		const q = t.search(/["']/), prefix = t.slice(0, q), body = t.slice(q);
-		if (!/f/i.test(prefix)) return (prefix ? tok('s', prefix) : '') + tok('q', body);
-		return tok('s', prefix) + body.replace(/\{([^{}]*)\}|[^{]+/g, (whole, field) => {
-			if (field === undefined) return tok('q', whole);
-			let d = 0, cut = field.length;
-			for (let i = 0; i < field.length; i++) {
-				if ('([{'.includes(field[i])) d++;
-				else if (')]}'.includes(field[i])) d--;
-				else if (field[i] === ':' && !d) {
-					cut = i;
-					break;
-				}
-			}
-			return tok('s', '{') + hl(field.slice(0, cut)).html
-				+ (cut < field.length ? tok('s', field.slice(cut)) : '') + tok('s', '}');
-		});
-	}
+	const { esc, hl } = devicePython();
 
 	// ---- the editor: train.py, or the model's forward when stepped into; the
 	// statement in play shaded, the debugger's arrow at its head. In train.py
-	// the batch size is a handle and the checkpointing line a switch ----
+	// the checkpointing line is a switch ----
 	const code = $('.trn-code');
-	const KNOB = '<span class="n trn-knob" tabindex="0" data-knob="batch" title="Drag sideways or scroll to change the batch size; ↑ and ↓ step it">';
-	// a string that opens a list to choose from: the model, and the device
-	const pickable = (what, title) => '<span class="q trn-pick" tabindex="0" data-pick="'
+	// a value that opens a list to choose from: a string, as the model and the device are, or a number, the batch size
+	const pickable = (what, title, type = 'q') => '<span class="' + type + ' trn-pick" tabindex="0" data-pick="'
 		+ what + '" title="' + title + '">';
 	// The editor's page, as the tab has it: the file on top, its tab lit and
 	// those stepped into shown, its path, its lines coloured and dressed, and
@@ -2481,8 +2367,8 @@
 		mark();
 	}
 	// train.py or train_dist.py, or the model's forward stepped into: in a
-	// script the batch size a handle, the model, the device and the strategy
-	// picks, and the checkpointing line a switch
+	// script the batch size, the model, the device and the strategy picks, and
+	// the checkpointing line a switch
 	function trainPage() {
 		const model = inside >= 0;
 		return {
@@ -2494,10 +2380,13 @@
 			cls: i => (!model && i === R.toggle ? 'trn-switch' : ''),
 			dress: (i, html) => {
 				if (model) return html;
-				if (i === R.knob) {
-					html = html.replace('<span class="n">', KNOB) + '<em class="trn-inline" data-out="peak"></em>';
+				// the line that will raise, underlined as an error before the run comes to it
+				if (R.oom && i === R.oom.line) html = html.replace(/^(\s*)(.*)$/, '$1<u>$2</u>');
+				if (i === R.batchLine) {
+					html = html.replace('<span class="n">', pickable('batch', 'Click to choose the batch size', 'n'))
+						+ '<em class="trn-inline" data-out="peak"></em>';
 				}
-				if (i === R.pick) {
+				if (i === R.modelLine) {
 					html = html.replace('<span class="q">', pickable('model', 'Click to choose the model'));
 				}
 				if (i === R.device) {
@@ -2511,8 +2400,7 @@
 			},
 		};
 	}
-	// which lines are stops, and what they say; a drag of the handle changes
-	// these and the handle's own number, never the lines under the pointer
+	// which lines are stops, and what they say
 	function mark() {
 		if (serving()) return serveMark();
 		const model = inside >= 0, here = model ? INSIDE : R.stops;
@@ -2532,9 +2420,11 @@
 			li.children[1].style.background = role && i === s.line ? ROLE[role] : '';
 		}
 		if (model) return;
-		code.querySelector('[data-knob]').textContent = batchSize;
+		code.querySelector('[data-pick="batch"]').textContent = batchSize;
 		// the debugger's inline value: the run's peak in HBM, or where it fails
-		$('[data-out="peak"]').textContent = R.oom ? 'OutOfMemoryError in step ' + R.oom.step
+		const peak = $('[data-out="peak"]');
+		peak.classList.toggle('err', !!R.oom);
+		peak.textContent = R.oom ? '⚠ OutOfMemoryError in line ' + (R.oom.line + 1) + ', step ' + R.oom.step
 			: 'peak ' + E.bytes(R.peak.n) + ' of ' + E.bytes(CAP[device]) + ', step ' + R.peak.step;
 	}
 	function edit() {
@@ -2543,7 +2433,7 @@
 		const lines = inside >= 0 ? MODEL : R.code, text = lines[s.line],
 			col = text.length - text.trimStart().length + 1;
 		$('[data-out="lncol"]').textContent = 'Ln ' + (s.line + 1) + ', Col ' + col + '    Python 3.12';
-		const f = R.stops[k], when = f.step === null ? 'before the loop' : 'step ' + f.step;
+		const f = R.stops[k], when = phase(f.step);
 		$('[data-out="where"]').textContent = 'Python Debugger  ·  ' + (kind === 'dist' ? 'rank 0, ' : '')
 			+ (inside >= 0 ? when + ', in forward from line ' + (f.line + 1) : when)
 			+ (s.oom ? '  ·  OutOfMemoryError' : '');
@@ -2721,7 +2611,8 @@
 			if (i < 0) continue;
 			if (st) {
 				cx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-				cx.fillRect(cols[i].x0, m.t, W - cols[i].x0, H - m.t - m.b);
+				const end = cols[R.stops.findIndex(t => t.step === AFTER)];
+				cx.fillRect(cols[i].x0, m.t, (end ? end.x0 : W) - cols[i].x0, H - m.t - m.b);
 			}
 			cx.fillStyle = '#6f7680';
 			cx.fillText('STEP ' + st, cols[i].x0 + 3, H - 3);
@@ -2772,7 +2663,7 @@
 			rows.unshift('<p><span>' + esc(t.oom.what)
 				+ ', not allocated</span><output>' + E.bytes(t.oom.n) + '</output></p>');
 		}
-		return '<b>line ' + (t.line + 1) + (t.step === null ? '' : ', step ' + t.step)
+		return '<b>line ' + (t.line + 1) + (t.step === null ? '' : ', ' + phase(t.step))
 			+ ': ' + esc(t.short) + '</b>' + rows.join('');
 	}
 	area.addEventListener('mousemove', e => {
@@ -2837,6 +2728,7 @@
 				: s.note ? 'on the CPU; nothing for the GPU to move'
 				: device === 'cpu' && s.copies.some(c => c.route.includes('ddr'))
 				? 'the CPU does it itself, and the next line waits for it'
+				: cpuCopies(s) ? 'the CPU has a part in it, and the next line waits for it'
 				: s.waits ? 'the CPU waits for it'
 				: !s.copies.length ? 'ready, so the CPU takes it at once'
 				: 'the CPU queues it and moves on; the GPU runs it from ' + E.time(s.span[0]),
@@ -2857,7 +2749,7 @@
 	// where the timeline's time runs, for the wheel: its margins and its length
 	let laneBox = null;
 	function drawLanes() {
-		if (root.classList.contains('bare')) return;
+		if (root.hidden || root.classList.contains('bare')) return; // the Mac on show, or the timeline put away
 		if (serving()) return drawRequests();
 		const { cx, W, H } = fitCanvas(lanes);
 		laneBox = { left: LEFT, right: 18, T: R.T };
@@ -2902,6 +2794,17 @@
 			cx.fillStyle = ROLE.Network;
 			for (const at of [0, 19]) cx.fillRect(x + at, y, 15, h);
 			cx.fillText('first run only, seconds or minutes', x + 40, y + h / 2);
+			cx.restore();
+		}
+		// and the save, as long beside the steps
+		if (R.save) {
+			const x = X(R.save.from) + 4, y = TOP + R.lanes.indexOf('SSD') * ROW + 4, h = ROW - 8;
+			cx.save();
+			cx.globalAlpha = R.save.stop.k === k ? 1 : 0.4;
+			cx.fillStyle = ROLE.SSD;
+			for (const at of [0, 19]) cx.fillRect(x + at, y, 15, h);
+			cx.textAlign = 'right';
+			cx.fillText('the checkpoint, ≥ ' + E.time(R.save.time), x - 6, y + h / 2);
 			cx.restore();
 		}
 		// the bars, the line's lit and the rest faint
@@ -3184,7 +3087,9 @@
 		if (at.sched === 'static') {
 			add('# torchrun --nproc_per_node=2 serve.py');
 			add('import torch');
+			add('import torch.distributed as dist');
 			add('from transformers import AutoModelForCausalLM, AutoTokenizer');
+			add('from transformers.distributed import DistributedConfig');
 			add('');
 			add('from chats import chats, take_batch  # one system prompt, then each chat');
 			add('');
@@ -3192,7 +3097,10 @@
 			add('def main():');
 			add('    name = "meta-llama/Llama-3.1-70B-Instruct"', { title: MODEL_TITLE() });
 			add('    model = AutoModelForCausalLM.from_pretrained(');
-			add('        name, dtype=torch.bfloat16, tp_plan="auto")');
+			add('        name,');
+			add('        dtype=torch.bfloat16,');
+			add('        distributed_config=DistributedConfig(tp_plan="auto"),');
+			add('    )');
 			add('    tokenizer = AutoTokenizer.from_pretrained(name, padding_side="left")');
 			add('    tokenizer.pad_token = "<|finetune_right_pad_id|>"  # Llama 3.1 has none');
 			add('    max_new_tokens = 2048', { knob: 'reserve' });
@@ -3213,7 +3121,8 @@
 			add('            cache_blocks=2927,', { knob: 'cache' });
 			add('        )');
 			add('        inputs = tokenizer(');
-			add('            [c.prompt for c in batch], padding=True, return_tensors="pt").to("cuda")');
+			add('            [c.prompt for c in batch], padding=True, return_tensors="pt"');
+			add('        ).to("cuda")');
 			add('        outputs = model.generate(', { stop: 'gen' });
 			add('            **inputs,');
 			add('            max_new_tokens=max_new_tokens,');
@@ -3221,6 +3130,9 @@
 			add('            pad_token_id=tokenizer.pad_token_id,');
 			add('            cache_implementation="static",');
 			add('        )');
+			add('        if dist.get_rank() == 0:');
+			add('            for chat, ids in zip(batch, outputs[:, inputs.input_ids.shape[1] :]):');
+			add('                print(chat.id, (ids != tokenizer.pad_token_id).sum().item())');
 		} else {
 			const v0 = at.sched === 'prefill';
 			add('import os');
@@ -3237,26 +3149,28 @@
 			add('');
 			add('');
 			add('def main():');
-			add('    engine = LLMEngine.from_engine_args(EngineArgs(');
-			add('        model="meta-llama/Llama-3.1-70B-Instruct",', { title: MODEL_TITLE() });
-			add('        tensor_parallel_size=2,');
+			add('    engine = LLMEngine.from_engine_args(');
+			add('        EngineArgs(');
+			add('            model="meta-llama/Llama-3.1-70B-Instruct",', { title: MODEL_TITLE() });
+			add('            tensor_parallel_size=2,');
 			// no longer than the blocks a request can be given: vLLM will not
 			// start without room for one request of max_model_len
-			add('        max_model_len=' + SV.run.maxLen + ',',
+			add('            max_model_len=' + SV.run.maxLen + ',',
 				{ value: 'maxLen',
 						title: 'The longest a request may run to: vLLM rejects a prompt this long or longer and cuts an answer at it; no more than the blocks can hold, or vLLM will not start' });
-			add('        gpu_memory_utilization=0.92,');
-			add('        num_gpu_blocks_override=None,', { knob: 'cache' });
-			add('        kv_cache_dtype="auto",', { pick: 'kv' });
+			add('            gpu_memory_utilization=0.92,');
+			add('            num_gpu_blocks_override=None,', { knob: 'cache' });
+			add('            kv_cache_dtype="auto",', { pick: 'kv' });
 			if (SV.run.alloc === 'contiguous') {
-				add('        # no such choice in vLLM, which pages its cache: here the cache as');
-				add('        # servers before it kept it, a run set aside for prompt and max_tokens');
+				add('            # no such choice in vLLM, which pages its cache: here the cache as');
+				add('            # servers before it kept it, a run set aside for prompt and max_tokens');
 			}
-			add('        enable_prefix_caching=True,', { toggle: 'prefix' });
-			if (v0) add('        enable_chunked_prefill=False,');
-			add('        max_num_batched_tokens=' + SV.run.budget + ',');
-			add('        max_num_seqs=1024,', { knob: 'seqs' });
-			add('    ))');
+			add('            enable_prefix_caching=True,', { toggle: 'prefix' });
+			if (v0) add('            enable_chunked_prefill=False,');
+			add('            max_num_batched_tokens=' + SV.run.budget + ',');
+			add('            max_num_seqs=1024,', { knob: 'seqs' });
+			add('        )');
+			add('    )');
 			add('    params = SamplingParams(max_tokens=2048)', { knob: 'reserve' });
 			add('    arrivals = chats(');
 			add('        num_prompts=' + SV.at.count + ',');
@@ -3916,7 +3830,7 @@
 		const s = serveStop(), gpu = !!STOPS[s.key].gpu, copies = gpu ? stepCopies(SV.k) : SCHEDULING;
 		show(copies);
 		showCpu();
-		if (stage) startTrip(s); // a download left for serve.py, its trip with it
+		if (link.stage) startTrip(s); // a download left for serve.py, its trip with it
 		// stepped onto the pass by hand, the camera goes to what holds it; a step
 		// played or stepped over in serve.py leaves it where the reader put it
 		if (byHand && gpu && SV.frames.length > 1) fly(levelFor(E.lay(copies[0]).held));
@@ -3990,7 +3904,7 @@
 		range = null;
 		fill();
 		serveGo(0);
-		fly('server');
+		fly('board');
 	}
 	function serveTransport() {
 		const first = SV.frames.length === 1 && SV.k === 0, final = SV.frames.length === 1 && SV.k === lastServed();
@@ -4049,7 +3963,7 @@
 	exeSpeed($('[data-in="speed"]'), SV.at.speed, v => {
 		SV.at.speed = v;
 		SV.wall = performance.now();
-	});
+	}, [0.25, 0.5, 1, 2, 4]);
 
 	// ---- moving through the run, as a debugger does: over a line, back one,
 	// into the forward pass and out of it, to the first line and the last ----
@@ -4068,7 +3982,7 @@
 		if (inside < 0 && !$('.trn-panel').classList.contains('shut')) memory();
 		drawLanes();
 		tell((inside >= 0 ? 'forward › ' : '') + s.short
-			+ (R.stops[k].step !== null ? ', step ' + R.stops[k].step : ''));
+			+ (R.stops[k].step !== null ? ', ' + phase(R.stops[k].step) : ''));
 	}
 	// the line the debugger was taken to, which a change to the script keeps
 	function go(i) {
@@ -4126,26 +4040,38 @@
 		range = null;
 		fill();
 		enter();
-		fly('server');
+		fly('board');
 	}
 
 	// ---- the CPU: what it does at the line in play, as its label says it, and how many of its cores that takes, each lit
-	// by `lit` ----
+	// by `lit`, the first `waiting` of them dim ----
 	const CALLS = { 'the model, downloaded': 'asks the Hub', 'AdamW()': 'torch.optim.AdamW()' };
+	// whether the script's own process copies the line's bytes in DRAM or writes them out; the loader's batch is pinned by
+	// a thread beside it
+	const writes = s => s.copies.some(c => c.route.includes('save'));
+	const cpuCopies = s => s.short !== 'enumerate(loader)' && (writes(s) || s.copies.some(c => c.route.includes('stage')));
 	function cpuWork() {
 		if (serving()) return null;
-		const s = cur();
-		if (s.short === 'from_pretrained') return { says: 'transformers loads it', cores: CORES, lit: 1 };
-		if (s.short === 'enumerate(loader)') return { says: 'waits for 4 workers', cores: 5, lit: 0.6 };
-		if (s.note && inside < 0) return { says: CALLS[s.short] || 'runs ' + s.short, cores: kind === 'dist' ? 2 : 1, lit: 1 };
+		const s = cur(), cores = kind === 'dist' ? 2 : 1; // torchrun's two processes, a core each
+		// PyTorch widens the weights on every core, but torchrun holds each process to one thread
+		if (s.short === 'from_pretrained') {
+			return { says: 'transformers loads it', cores: kind === 'dist' ? cores : CORES, lit: 1 };
+		}
+		if (s.short === 'enumerate(loader)') {
+			// each process has four of them, and its own core is dim beside theirs
+			return s.waits ? { says: 'waits for ' + 4 * cores + ' workers', cores: 5 * cores, waiting: cores, lit: 1 }
+				: { says: 'takes the next batch', cores: 2 * cores, lit: 1 }; // and a worker reads another
+		}
+		if (s.note && inside < 0) return { says: CALLS[s.short] || 'runs ' + s.short, cores, lit: 1 };
+		if (writes(s)) return { says: 'writes the file', cores, lit: 1 };
 		if (device === 'cpu') return { says: 'computes it', cores: CORES, lit: 1 };
-		const cores = kind === 'dist' ? 2 : 1; // torchrun's two processes, a core each
+		if (cpuCopies(s)) return { says: 'copies to a buffer', cores, lit: 1 };
 		return s.waits ? { says: 'waits', cores, lit: 0.25 } : { says: 'queues it', cores, lit: 0.6 };
 	}
 	let works = null;
 	const atWork = () => works && works.lit > 0.5;
 	// its 56 cores on the lid, in the four tiles they are made in; the script's own is the first of a near tile, and the
-	// loader's workers the four after it
+	// loader's workers the ones after it
 	const CORES = 56, FIRST = 28;
 	const coreMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.0054, 0.0003, 0.0043),
 		new THREE.MeshBasicMaterial({ color: '#ffffff' }), CORES);
@@ -4185,8 +4111,7 @@
 		say(AT_HUB.weights, E.fmt(2 * M.params / 1e9) + ' GB');
 		for (let i = 0; i < CORES; i++) {
 			const nth = (i - FIRST + CORES) % CORES, on = works && nth < works.cores;
-			// the script waits on its workers, so its own core is dim beside theirs
-			const lit = !on ? 0 : works.cores === 5 ? (nth ? 1 : 0.25) : works.lit;
+			const lit = !on ? 0 : nth < works.waiting ? 0.25 : works.lit;
 			coreMesh.setColorAt(i, CORE_OFF.clone().lerp(CORE_ON, lit));
 		}
 		coreMesh.instanceColor.needsUpdate = true;
@@ -4195,17 +4120,16 @@
 		dirty = true;
 	}
 
-	// ---- the script changed, the model chosen, the batch dragged or
+	// ---- the script changed, the model or the batch size chosen or
 	// checkpointing switched: the run is rerun and the debugger stays on the
 	// line it was taken to, or, where the new run has no such line or fails
 	// before it, on the last line it reaches before it ----
 	function change(to) {
 		if (serving()) return serveChange(to);
-		const b = Math.max(BATCHES[0], Math.min(BATCHES[1], to.batch ?? batchSize)), c = to.ckpt ?? ckpt,
+		const b = +(to.batch ?? batchSize), c = to.ckpt ?? ckpt,
 			name = to.model ?? modelName, dev = to.device ?? device, how = to.strategy ?? strategy;
 		if (b === batchSize && c === ckpt && name === modelName && dev === device && how === strategy) return;
 		play(false);
-		const relabel = c !== ckpt || name !== modelName || dev !== device || how !== strategy || inside >= 0;
 		batchSize = b;
 		ckpt = c;
 		strategy = how;
@@ -4228,8 +4152,7 @@
 				R.stops.findLastIndex(s => (s.step ?? -1) < (want.step ?? -1)
 					|| (s.step === want.step && s.line < want.line)));
 		if (range && range[1] > R.T) range = null;
-		if (relabel) fill();
-		else mark();
+		fill();
 		enter();
 	}
 	// the model's name opens the ones to choose from, and the device's the
@@ -4243,6 +4166,11 @@
 	const FOLDER = '<svg viewBox="0 0 16 16"><path d="M1.5 3h4.3l1.4 1.5h7.3v8.5h-13z"/></svg>';
 	const CHIP = '<svg viewBox="0 0 16 16"><path d="M4 4h8v8H4zM6 1.5h1v2H6zM9 1.5h1v2H9zM6 12.5h1v2H6zM9 12.5h1v2H9zM1.5 6h2v1h-2zM1.5 9h2v1h-2zM12.5 6h2v1h-2zM12.5 9h2v1h-2z"/></svg>';
 	const OPTIONS = {
+		// each with what it comes to: the run's peak, or that it does not fit
+		batch: () => BATCHES.map(b => {
+			const r = tried(b);
+			return [b, r.oom ? '⚠ OutOfMemoryError' : 'peak ' + E.bytes(r.peak.n), CHIP, !!r.oom];
+		}),
 		model: () => Object.entries(MODELS)
 			.map(([name, m]) => [name, E.fmt(m.params / 1e9) + 'B, ' + E.fmt(2 * m.params / 1e9) + ' GB', FOLDER]),
 		device: () => [['cuda', 'H100 SXM5, ' + E.bytes(CAP.cuda) + ' of HBM3', CHIP],
@@ -4257,7 +4185,7 @@
 			['paged', 'PagedAttention: blocks as needed, from anywhere', CHIP]],
 		kv: () => [['auto', 'bf16, as the weights', CHIP], ['fp8', 'a byte a value: twice the blocks', CHIP]],
 	};
-	const current = () => ({ model: modelName, device, strategy, sched: SV.at.sched,
+	const current = () => ({ batch: batchSize, model: modelName, device, strategy, sched: SV.at.sched,
 		alloc: SV.at.alloc, kv: SV.at.kv === 1 ? 'fp8' : 'auto' });
 	let picking = 'model', choice = 0;
 	function choose(open, what = picking) {
@@ -4268,11 +4196,12 @@
 		const list = OPTIONS[what](),
 			at = code.querySelector('[data-pick="' + what + '"]') || code.querySelector('[data-lens="' + what + '"]');
 		choice = Math.max(0, Math.min(list.length - 1, choice));
-		suggest.innerHTML = list.map(([value, detail, icon], i) => '<div role="option" data-value="'
+		suggest.innerHTML = list.map(([value, detail, icon, err], i) => '<div role="option" data-value="'
 			+ value + '"' + (i === choice ? ' class="on"' : '') + '>' + icon + '<span>' + value
-			+ '</span><small>' + detail + '</small></div>').join('');
+			+ '</span><small' + (err ? ' class="err"' : '') + '>' + detail + '</small></div>').join('');
 		suggest.style.left = at.offsetLeft + 'px';
 		suggest.style.top = at.offsetTop + at.offsetHeight + 2 + 'px';
+		suggest.scrollIntoView({ block: 'nearest' });
 	}
 	function chosen(value) {
 		choose(false);
@@ -4288,27 +4217,20 @@
 		if (e.target.closest('[data-pick], [data-lens]')) choose(false);
 	});
 
-	// the handle, dragged sideways, scrolled, or stepped with ↑ and ↓; the
-	// switch, clicked; the model's path, opened; any other line, run to
-	// a handle moved by steps: the batch size by one, a serve.py setting along
-	// its list; dragged, a step every nine pixels or sixteen
-	function nudge(key, by, from) {
-		if (key === 'batch') change({ batch: (from ?? batchSize) + by });
-		else serveNudge(key, by, from);
-	}
-	const knobAt = key => (key === 'batch' ? batchSize : SERVE_VALUES[key].indexOf(SV.at[key]));
+	// a number of serve.py's moved along its list: dragged sideways, a step every
+	// sixteen pixels, scrolled, or stepped with ↑ and ↓
 	let grab = null, spin = 0;
 	code.addEventListener('pointerdown', e => {
 		const h = e.target.closest('[data-knob]');
 		if (!h) return;
-		grab = { x: e.clientX, key: h.dataset.knob, from: knobAt(h.dataset.knob) };
+		grab = { x: e.clientX, key: h.dataset.knob, from: SERVE_VALUES[h.dataset.knob].indexOf(SV.at[h.dataset.knob]) };
 		h.setPointerCapture(e.pointerId);
 		h.classList.add('drag');
 		h.focus({ preventScroll: true });
 		e.preventDefault();
 	});
 	code.addEventListener('pointermove', e => {
-		if (grab) nudge(grab.key, Math.round((e.clientX - grab.x) / (grab.key === 'batch' ? 9 : 16)), grab.from);
+		if (grab) serveNudge(grab.key, Math.round((e.clientX - grab.x) / 16), grab.from);
 	});
 	for (const type of ['pointerup', 'pointercancel']) code.addEventListener(type, () => {
 		grab = null;
@@ -4321,7 +4243,7 @@
 		spin += e.deltaY;
 		const n = Math.trunc(spin / 40);
 		spin -= 40 * n;
-		if (n) nudge(h.dataset.knob, -n);
+		if (n) serveNudge(h.dataset.knob, -n);
 	}, { passive: false });
 	code.addEventListener('keydown', e => {
 		const pick = e.target.closest('[data-pick]');
@@ -4347,19 +4269,13 @@
 		const knob = e.target.closest('[data-knob]');
 		if (!knob || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
 		e.preventDefault();
-		nudge(knob.dataset.knob, e.key === 'ArrowUp' ? 1 : -1);
+		serveNudge(knob.dataset.knob, e.key === 'ArrowUp' ? 1 : -1);
 	});
 	// the CodeLens above main(), as VS Code puts one over a function: what the
 	// script lets you do, each a link that does it
 	const LENS = {
 		run: ['Run', 'Run on through the lines (Space or F5)', () => play(true)],
-		batch: ['Drag batch_size', 'Drag the number sideways, scroll on it, or step it with ↑ and ↓', () => {
-			const knob = code.querySelector('[data-knob]');
-			knob.scrollIntoView({ block: 'nearest' });
-			knob.focus();
-			knob.classList.add('drag');
-			setTimeout(() => knob.classList.remove('drag'), 900);
-		}],
+		batch: ['Pick the batch size', 'Samples a step, and whether they fit in memory'],
 		model: ['Pick the model', 'Llama 3.2 1B or 3B, or Llama 3.1 8B'],
 		device: ['Pick the device', '"cuda" or "cpu"'],
 		strategy: ['Pick the strategy', '"ddp" or "fsdp"'],
@@ -4430,7 +4346,7 @@
 			off: { start: first, back: first, next: final, end: final, run: final && !playing,
 				into: !(inside < 0 && R.stops[k].into), out: inside < 0 },
 			at: (inside >= 0 ? 'forward line ' + (s.line + 1) : 'line ' + (f.line + 1)) + ' · '
-				+ (f.step === null ? 'setup' : 'step ' + f.step) + ' · ' + (k + 1) + ' of ' + R.stops.length,
+				+ (f.step === null ? 'setup' : phase(f.step)) + ' · ' + (k + 1) + ' of ' + R.stops.length,
 		};
 	}
 	// Run: on through the lines, into nothing, to the last line or the one that
@@ -4438,10 +4354,10 @@
 	// nothing for a moment, and a line that does until the camera has landed
 	// where its bytes are held and a while after, to watch them go; at ×1, as the
 	// speed divides both
-	const PACE = 900, WATCH = 2400;
+	const PACE = 1500, WATCH = 4800;
 	const dwell = () => {
 		const s = cur(), lands = flight ? (flight.span - flight.t) * 1000 : 0;
-		const time = strolls(s) ? (2 * LEG + STAY) * 1000 + WATCH : (s.copies || []).length ? lands + WATCH : PACE;
+		const time = strolls(s) ? link.span * 1000 + WATCH : (s.copies || []).length ? lands + WATCH : PACE;
 		return time / SV.at.speed;
 	};
 	let playing = null;
@@ -4567,7 +4483,10 @@
 		resize();
 		reset();
 	}
-	for (const t of $$('[data-tab]')) t.addEventListener('click', () => openTab(t.dataset.tab));
+	for (const t of $$('[data-tab]')) t.addEventListener('click', () => {
+		if (root.hidden) turnTo('h100'); // named in the View menu while the Mac is on show
+		openTab(t.dataset.tab);
+	});
 	for (const b of $$('[data-path]')) b.addEventListener('click', () => {
 		if (b.dataset.path === kind) return;
 		play(false);
@@ -4585,4 +4504,27 @@
 	} catch (e) {}
 	fold(memoryOpen);
 	reset();
+
+	// ---- the two machines, one on show at a time: the other's run pauses, and nothing of it is drawn. The Mac is built
+	// the first time a reader turns to it ----
+	const macRoot = root.parentElement.querySelector('.trn.mac');
+	let mac = null;
+	function turnTo(which) {
+		const toMac = which === 'mac';
+		root.hidden = toMac;
+		macRoot.hidden = !toMac;
+		if (toMac) {
+			play(false);
+			mac = mac || deviceMac(modules, macRoot, say);
+		} else if (mac) mac.pause();
+		for (const b of root.parentElement.querySelectorAll('[data-machine]')) exePress(b, b.dataset.machine === which);
+		(toMac ? mac : { tell }).tell();
+		(toMac ? macRoot : root).focus({ preventScroll: true });
+	}
+	for (const b of root.parentElement.querySelectorAll('[data-machine]')) {
+		exePress(b, b.dataset.machine === 'h100');
+		b.addEventListener('click', () => turnTo(b.dataset.machine));
+	}
+	// named in the View menu while the server is on show
+	macRoot.querySelector('[data-tab]').addEventListener('click', () => macRoot.hidden && turnTo('mac'));
 })();
