@@ -139,19 +139,28 @@
 		}
 	});
 
-	// A window that would run past the screen's right edge slides back left,
-	// as far as it can: My Computer widens when a folder opens in Details, and
-	// a window put back where it was may no longer fit a narrower screen. So
-	// the page never scrolls sideways under the desktop
+	// A window past an edge of the desktop, which ends at the taskbar, slides
+	// back in, its title bar first if it is too large to fit: one dragged there
+	// (001.js), My Computer, which widens when a folder opens in Details, or a
+	// window put back where it was on a screen now smaller
 	var onScreen = new ResizeObserver(function(entries) {
 		entries.forEach(function(e) { keepOnScreen(e.target); });
 	});
 	function keepOnScreen(win) {
 		if (phone() || !win.isConnected || win.style.position !== 'absolute') return;
-		var over = win.getBoundingClientRect().right - document.documentElement.clientWidth;
-		if (over > 0) win.style.left = Math.max(0, parseFloat(win.style.left) - over) + 'px';
+		var r = win.getBoundingClientRect();
+		var right = r.right - document.documentElement.clientWidth;
+		var below = r.bottom - document.querySelector('.taskbar').getBoundingClientRect().top;
+		win.style.left = Math.max(0, parseFloat(win.style.left) - Math.max(0, right)) + 'px';
+		win.style.top = Math.max(0, parseFloat(win.style.top) - Math.max(0, below)) + 'px';
 	}
-	document.querySelectorAll('.wrapper, .content').forEach(function(w) { onScreen.observe(w); });
+	// once the page has its taskbar, whose markup is below this script
+	document.addEventListener('DOMContentLoaded', function() {
+		document.querySelectorAll('.wrapper, .content').forEach(function(w) { onScreen.observe(w); });
+	});
+	window.addEventListener('resize', function() {
+		document.querySelectorAll('.wrapper, .content').forEach(keepOnScreen);
+	});
 
 	// Random spot overlapping the open windows least (zero if possible),
 	// unless geom pins it to a remembered one; either way kept on the screen
@@ -298,6 +307,7 @@
 			preGeom(win, g);
 			keepOnScreen(win);
 		},
+		keepOnScreen: keepOnScreen,
 		escapeHtml: escapeHtml,
 		sizeValue: sizeValue
 	};

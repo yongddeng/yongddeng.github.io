@@ -76,8 +76,8 @@ body {
 	font-family: $ui;
 	font-size: 13px;
 	padding-bottom: 36px;
-	// a window dragged past the screen's edge is cut there, as the screen cut
-	// it, rather than scrolling the page sideways
+	// a window wider than the screen is cut at its edge, rather than scrolling
+	// the page sideways
 	overflow-x: clip;
 }
 .taskbar {

@@ -114,7 +114,8 @@
 		});
 	}
 
-	// Drag by the title bar; the window leaves normal flow on first grab
+	// Drag by the title bar, as far as the desktop's edges; the window leaves
+	// normal flow on first grab
 	function dragify (el, tbar) {
 		tbar.style.cursor = "move";
 		tbar.addEventListener("mousedown", function (e) {
@@ -131,7 +132,8 @@
 			var sx = e.clientX, sy = e.clientY;
 			function move (ev) {
 				el.style.left = (ox + ev.clientX - sx) + "px";
-				el.style.top = Math.max(0, oy + ev.clientY - sy) + "px";
+				el.style.top = (oy + ev.clientY - sy) + "px";
+				desktop.keepOnScreen(el);
 			}
 			function up () {
 				document.removeEventListener("mousemove", move);
@@ -143,8 +145,9 @@
 		});
 	}
 
-	// Resize from the corner grip; double-clicking it restores the
-	// window's default size.
+	// Resize from the corner grip, as far as the desktop's edges;
+	// double-clicking it restores the window's default size. Sizes are
+	// content-box, as maximize's are.
 	function resizable (el) {
 		var grip = el.querySelector(".win-grip");
 		if (!grip) return;
@@ -155,11 +158,14 @@
 		});
 		grip.addEventListener("mousedown", function (e) {
 			if (phone()) return;
-			var sw = el.offsetWidth, sh = el.offsetHeight;
+			var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+			var sw = parseFloat(cs.width), sh = parseFloat(cs.height);
+			var maxW = sw + document.documentElement.clientWidth - r.right;
+			var maxH = sh + document.querySelector(".taskbar").getBoundingClientRect().top - r.bottom;
 			var sx = e.clientX, sy = e.clientY;
 			function move (ev) {
-				el.style.width = Math.max(420, sw + ev.clientX - sx) + "px";
-				el.style.height = Math.max(300, sh + ev.clientY - sy) + "px";
+				el.style.width = Math.max(420, Math.min(maxW, sw + ev.clientX - sx)) + "px";
+				el.style.height = Math.max(300, Math.min(maxH, sh + ev.clientY - sy)) + "px";
 			}
 			function up () {
 				document.removeEventListener("mousemove", move);
