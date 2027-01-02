@@ -212,13 +212,15 @@
 				{% endif %}
 			</div>
 			{% unless page.winclass %}<div class="jump-end" hidden><span>&#9660;</span></div>{% endunless %}
-			{% comment %} The notes read in order; the programs have a previous and next too, but no order to read them in {% endcomment %}
-			{% if page.collection == 'posts' %}{% if page.previous or page.next %}
+			{% comment %} Read in order, by date: the posts, and the programs that draw for no note, 305 to 307 {% endcomment %}
+			{% assign read = site.programs | where: "note", nil | concat: site.posts | sort: "date" %}
+			{% for x in read %}{% if x.url == page.url %}{% assign before = last %}{% assign after = read[forloop.index] %}{% break %}{% endif %}{% assign last = x %}{% endfor %}
+			{% if before or after %}
 			<div class="pn-nav">
-				{% if page.previous %}<a class="pn-prev" href="{{ page.previous.url }}"><b>&#8249; Previous</b>{{ page.previous.title }}</a>{% endif %}
-				{% if page.next %}<a class="pn-next" href="{{ page.next.url }}"><b>Next &#8250;</b>{{ page.next.title }}</a>{% endif %}
+				{% if before %}<a class="pn-prev" href="{{ before.url }}"><b>&#8249; Previous</b>{{ before.title }}</a>{% endif %}
+				{% if after %}<a class="pn-next" href="{{ after.url }}"><b>Next &#8250;</b>{{ after.title }}</a>{% endif %}
 			</div>
-			{% endif %}{% endif %}
+			{% endif %}
 			<div class="post_total">
 				<div class="left">Ready</div>
 				{% unless page.winclass %}<div class="right"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>{% endunless %}
