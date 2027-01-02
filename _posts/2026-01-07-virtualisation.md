@@ -42,9 +42,9 @@ The component that performs this interception is the [hypervisor]() (aka. [VM mo
 §I follows logical dependency (theory → CPU problem → all resources) rather than strict chronology.
 {% endcomment %}
 
-<!-- - <div style="position: relative; display: inline-block;"> <img src="../assets/blog/trap-and-emulate.webp" width="350"> <br><span style="font-size: 11px; color: #555;">trap-and-emulate on a Type 1 hypervisor</span> <a href="https://dev.to/mdraevich/virtualization-emulation-explained-in-a-top-down-fashion-2of8" target="_blank" style="position: absolute; bottom: 4px; left: 4px; font-size: 11px;">[src]</a> </div> -->
+<!-- - <div style="position: relative; display: inline-block;"> <img src="../assets/blog/_parked/607/trap-and-emulate.webp" width="350"> <br><span style="font-size: 11px; color: #555;">trap-and-emulate on a Type 1 hypervisor</span> <a href="https://dev.to/mdraevich/virtualization-emulation-explained-in-a-top-down-fashion-2of8" target="_blank" style="position: absolute; bottom: 4px; left: 4px; font-size: 11px;">[src]</a> </div> -->
 
-- <div style="display: inline-block;"> <iframe src="../assets/blog/hypervisor-kvm.html" width="530" height="181" style="border: none; overflow: hidden; display: block;" scrolling="no"></iframe> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Type 1 owns the hardware, type 2 a host OS (left). KVM occupies the former's position with an OS's contents (right).</div> </div>
+- <div style="display: inline-block;"> <iframe src="../assets/blog/607/hypervisor-kvm.html" width="530" height="181" style="border: none; overflow: hidden; display: block;" scrolling="no"></iframe> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Type 1 owns the hardware, type 2 a host OS (left). KVM occupies the former's position with an OS's contents (right).</div> </div>
 
 
 {% comment %}
@@ -60,9 +60,9 @@ Two <span style="color: red;">[software workarounds](https://doi.org/10.1109/MC.
 
 Intel [VT-x]() (2005) and [AMD-V]() (2006) eliminated both in hardware. A new non-root execution mode and a [VM control structure]() (VMCS) make sensitive instructions [VM exit]() regardless of privilege level, so the P-G inclusion holds again, after which the hypervisor adjusts guest state and *VMRESUME* returns control. The first generation nonetheless lost to binary translation on exit-heavy workloads, as a round trip cost roughly a thousand cycles against a cached block's none, and hardware prevailed only as exit latency fell and the CPU absorbed page-table shadowing too. KVM exposes it to user space through */dev/kvm*, while QEMU emulates the remaining devices.
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/paravirt.jpeg" width="275"> <a href="https://dgtlinfra.com/server-virtualization/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Trap-and-emulate on the left, a hypercall from a modified kernel on the right.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/paravirt.jpeg" width="275"> <a href="https://dgtlinfra.com/server-virtualization/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Trap-and-emulate on the left, a hypercall from a modified kernel on the right.</div> </div>
 
-<!-- - <div style="position: relative; display: inline-block;"> <img src="../assets/blog/hypercall.png" width="500"> <a href="https://idery-123.tistory.com/74" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> -->
+<!-- - <div style="position: relative; display: inline-block;"> <img src="../assets/blog/_parked/607/hypercall.png" width="500"> <a href="https://idery-123.tistory.com/74" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> -->
 
 ### **1.2. Virtual Hardware**
 
@@ -89,7 +89,7 @@ The hypervisor connects each VM's virtual NIC to a [virtual switch](), which for
 
 Ultimately, a VM decomposes into runtime state and disk files. [Live migration]() moves this data between hosts, copies memory in rounds as the VM runs, and briefly pauses to transfer the final dirty pages and switch execution. <!-- typically under 100 ms downtime is best case; Clark et al. (2005) measured 60 ms to seconds --> Given that the rounds converge only while the transfer rate exceeds the dirtying rate, if the inequality fails, then throttling the guest restores it. [Post-copy]() inverts the pre-copy rounds, resumes on the destination, and faults pages on demand. A network failure mid-move strands state on both hosts and destroys the VM, so pre-copy stays the default. <!-- Consolidation packed underused servers onto fewer machines while multi-tenancy rented one machine to strangers. --> Hourly rental of such machines became [cloud computing](), e.g. AWS's [elastic compute cloud]() (EC2, 2006).
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/cloud-services.png" width="425"> <a href="https://blog.devgenius.io/understanding-the-parallel-offerings-of-aws-azure-and-gcp-cloud-comparisons-c6a1068c267b" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Parallel service offerings across AWS, Azure, and GCP.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/cloud-services.png" width="425"> <a href="https://blog.devgenius.io/understanding-the-parallel-offerings-of-aws-azure-and-gcp-cloud-comparisons-c6a1068c267b" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Parallel service offerings across AWS, Azure, and GCP.</div> </div>
 
 ### **1.3. Remote Machine**
 
@@ -127,7 +127,7 @@ Check yours:
 
 The trust model inverts TLS's (§605#3.4) as no certificate authority vouches for both ends. Each side instead generates a key pair and hands over its public half. The client's lands out of band in the instance's *~/.ssh/authorized_keys* pre-login. <!-- i.e. at first boot for the launch key --> The server holds its own pair, the [host key]() generated at first boot, and sends the public half in the handshake. The client accepts its fingerprint<!-- i.e. a SHA-256 hash --> on first connection and stores the key in *~/.ssh/known_hosts* thereafter. Under this setup, each side proves possession by signing a nonce with the private half, which never travels, so a changed host key halts the login, whether from interception or an instance rebuilt at a reused address. <!-- why verify the server at all when it already holds our pubkey: an address is not an identity — DNS gets poisoned, ARP spoofed, routes hijacked, so reaching 10.0.0.5 never proves the answering machine is yours. Client auth answers "is this alice?" and says nothing about "is alice talking to the right machine?" — both questions need answering, hence both keypairs -->
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/telnet-vs-ssh.png" width="345"> <a href="https://networkwoker.net/telnetssh%EC%97%90-%EB%8C%80%ED%95%98%EC%97%AC/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Telnet sends the login in cleartext, whereas SSH encrypts the whole session.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/telnet-vs-ssh.png" width="345"> <a href="https://networkwoker.net/telnetssh%EC%97%90-%EB%8C%80%ED%95%98%EC%97%AC/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Telnet sends the login in cleartext, whereas SSH encrypts the whole session.</div> </div>
 
 A single connection multiplexes independent channels, and the one of type session executes exactly one request, i) *shell*: a remote shell in the local terminal, ii) *exec*: a single scriptable command (e.g. *ssh host 'docker compose up -d'*)<!-- runs without a terminal, hence scriptable -->, iii) *subsystem*: a named service (e.g. *sftp*). The same protocol also carries files via [secure copy]() (e.g. *scp data.csv gpu-box:*) or [remote sync]() (*rsync*).<!-- scp and rsync dial their own connections; since OpenSSH 9.0 scp speaks the sftp subsystem --> Moreover, ssh forwards ports via *-L* (local) and *-R* (remote), and reaches private hosts via *-J* (jump) through a bastion. For example, a data scientist might bind a Jupyter server to the gpu-box's loopback, and *ssh -L 8888:localhost:8888* surfaces it locally because the destination resolves remotely. 
 
@@ -277,7 +277,7 @@ From ssh-keygen to ssh-copy-id, both sides:
     sudo grep -i ssh /var/log/cloud-init.log     # guest: the injection logged
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <div style="background: white; display: inline-block;"> <img src="../assets/blog/ssh.png" width="350" height="400"> </div> <a href="https://devopedia.org/secure-shell" target="_blank" style="position: absolute; bottom: -4px; right: 8px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">The transport layer authenticates the host and derives session keys, the next authenticates the user, and the last multiplexes channels.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <div style="background: white; display: inline-block;"> <img src="../assets/blog/607/ssh.png" width="350" height="400"> </div> <a href="https://devopedia.org/secure-shell" target="_blank" style="position: absolute; bottom: -4px; right: 8px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">The transport layer authenticates the host and derives session keys, the next authenticates the user, and the last multiplexes channels.</div> </div>
 
 
 ## II
@@ -357,7 +357,7 @@ Container 1's nginx thinks it is PID 1, but the host sees it as PID 3847.
 Same process, different namespace views.
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <div style="background: white; display: inline-block;"> <img src="../assets/blog/kernel_features.png" width="350"> </div> <a href="https://bunny.net/academy/computing/what-is-a-linux-namespace-and-container-isolation/" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Kernel features underlying containers (5 of 8 namespace types shown).</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <div style="background: white; display: inline-block;"> <img src="../assets/blog/607/kernel_features.png" width="350"> </div> <a href="https://bunny.net/academy/computing/what-is-a-linux-namespace-and-container-isolation/" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Kernel features underlying containers (5 of 8 namespace types shown).</div> </div>
 
 
 ### **2.2. Docker**
@@ -537,7 +537,7 @@ No shell at all
 No shell also means no docker exec bash — a distroless container cannot be entered.
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/docker-architecture.png" width="375"> <a href="https://itnext.io/getting-started-with-docker-facts-you-should-know-d000e5815598" target="_blank" style="position: absolute; bottom: -10px; right: 2px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">The client only talks to the daemon, which pulls from the registry and runs containers.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/docker-architecture.png" width="375"> <a href="https://itnext.io/getting-started-with-docker-facts-you-should-know-d000e5815598" target="_blank" style="position: absolute; bottom: -10px; right: 2px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">The client only talks to the daemon, which pulls from the registry and runs containers.</div> </div>
 
 At runtime, Docker turns an image into a container, an isolated process running the image's CMD, such as *["python", "-m", "app.main"]*, atop one writable layer. The CLI sends HTTP requests (e.g. build, run) to the [docker daemon]() (_/usr/bin/dockerd_) via its REST API (§605#4.2) over a Unix socket (§603#3.1) or TCP. On _docker run_, the daemon delegates to [containerd](), whose snapshotter stacks the writable layer over the image layers with OverlayFS. [Runc](), the OCI reference runtime, then creates the namespaces with _clone()_, applies cgroup limits, and starts the entrypoint as PID 1. On non-Linux hosts, [Docker desktop]() runs a hidden Linux VM whose OS is [LinuxKit](), a minimal distro assembled for the tasks. <!-- A Makefile is often used to wrap common docker and docker compose commands for convenience. -->
 
@@ -614,7 +614,7 @@ One app (FastAPI + SQLite), written twice. Each BAD line violates one paragraph 
   $ docker compose down                   <- removes containers, dbdata persists
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/shared-volume.webp" width="300"> <a href="https://peeknpoke.net/docker-volume-management/" target="_blank" style="position: absolute; top: 2px; left: 2px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">One host directory mounted into two containers at once.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/shared-volume.webp" width="300"> <a href="https://peeknpoke.net/docker-volume-management/" target="_blank" style="position: absolute; top: 2px; left: 2px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">One host directory mounted into two containers at once.</div> </div>
 
 {% comment %}
 Docker commands actually typed daily:
@@ -753,7 +753,7 @@ Where the two wirings land:
 
 Across hosts the home network runs out. An $\text{L}2$ bridge is confined to its host, so the bridges on two hosts each issue 172.17.0.0/16 with no path between them. An [overlay network]() supplies one by tunnelling, wrapping each container frame in a UDP packet ([VXLAN]()). <!-- containers on separate machines then communicate as if co-located --> The wrapping costs 50 header bytes and lowers the MTU to 1450. Where a path filters ICMP, path MTU discovery breaks and full-size packets vanish, hence overlay faults surface as hangs on large responses rather than refused connections. Docker's overlay requires swarm mode, whose hosts gossip on port 7946 and tunnel on UDP 4789, so a firewall opening only the former resolves names yet drops all traffic. <!-- moved to §2.4 closer: "Reachability is nonetheless the smaller half. The larger half, scheduling and repairing workloads across machines, falls to orchestration." -->
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/docker-networking.webp" width="450"> <a href="https://dev.to/nobleman97/docker-networking-101-a-blueprint-for-seamless-container-connectivity-3i5b" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Default docker0 and a user-defined bridge, each an isolated subnet behind the host NIC.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/docker-networking.webp" width="450"> <a href="https://dev.to/nobleman97/docker-networking-101-a-blueprint-for-seamless-container-connectivity-3i5b" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Default docker0 and a user-defined bridge, each an isolated subnet behind the host NIC.</div> </div>
 
 ### **2.4. Sandbox**
 
@@ -843,7 +843,7 @@ EC2 Instance
   └──────────────┘
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/k8s.svg" width="600"> <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Every arrow ends at the API server.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/k8s.svg" width="600"> <a href="https://kubernetes.io/docs/concepts/architecture/" target="_blank" style="position: absolute; bottom: -8px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Every arrow ends at the API server.</div> </div>
 
 ### **3.2. K8s Workloads**
 
@@ -899,7 +899,7 @@ kubectl:
 5. kubectl delete pod <pod>         — delete a pod
 {% endcomment %}
 
-- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/k8s-deployment.webp" width="300" height="300"> <a href="https://dev.to/docker/from-zero-to-kubernetes-a-beginners-guide-to-orchestrating-docker-containers-leg" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Deployment drives replica scaling (3 to 5) and rolling updates.</div> </div>
+- <div style="display: inline-block;"> <div style="position: relative; display: inline-block;"> <img src="../assets/blog/607/k8s-deployment.webp" width="300" height="300"> <a href="https://dev.to/docker/from-zero-to-kubernetes-a-beginners-guide-to-orchestrating-docker-containers-leg" target="_blank" style="position: absolute; top: 4px; right: 4px; font-size: 11px;">[src]</a> </div> <div style="font-size: 11px; font-style: italic; color: #666; margin-top: 5px;">Deployment drives replica scaling (3 to 5) and rolling updates.</div> </div>
 
 ### **3.3. K8s Networking**
 
