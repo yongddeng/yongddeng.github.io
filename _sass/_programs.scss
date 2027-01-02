@@ -1460,53 +1460,78 @@ $exe-mute: #4d4852;
 	}
 }
 
-// ---- autograd.exe: the building in 3D down the left, in Pass over what is held step by step, and one page of
-// the maths down the right, for both views. A colour a role, autograd.js's INK ----
-$grd-updates: #7d7100;
-$grd-propagates: #9a1f33;
-$grd-multiplies: #008484;
+// ---- autograd.exe: the network and its graph in one scene, with the script and its maths down the right, for both
+// views. Orange is a gradient and blue what is saved, as autograd.js's INK has them ----
+$grd-down: #de3412;
+$grd-own: #0078a1;
 .grd-win {
-	width: 870px;
+	width: 988px;
 
 	.post_content {
-		height: min(550px, calc(100vh - 150px));
+		height: min(589px, calc(100vh - 150px));
 	}
 }
 .grd {
+	// the page of maths as wide as optimiser.exe's
 	.exe-body {
-		grid-template: minmax(0, 1fr) 62px / minmax(0, 1fr) 356px;
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 380px;
 	}
-	.grd-page {
-		grid-area: 1 / 2 / 3 / 3;
-
-		.updates { color: $grd-updates; }
-		.propagates { color: $grd-propagates; }
-		.multiplies { color: $grd-multiplies; }
-		.exe-symbols td:first-child { width: 46px; }
-	}
-	// Target has no chart along its foot, and each view its own part of the toolbar
-	&[data-view="target"] {
-		.grd-scene { grid-row: 1 / 3; }
-		.grd-foot, .grd-back { display: none; }
-	}
-	&[data-view="pass"] .grd-fwd { display: none; }
-	// a drag turns the building, which on a touch screen is not a scroll, and a click goes to a part
+	.grd-page .exe-symbols td:first-child { width: 54px; }
+	// a drag turns the floors, which on a touch screen is not a scroll, and a click goes to a part
 	.grd-scene canvas {
 		cursor: grab;
 		touch-action: none;
+
+		&:active { cursor: grabbing; }
 	}
-	.grd-foot canvas { cursor: pointer; }
 	.exe-lbl input[type="range"] { width: 96px; }
-	// as wide as “step 600 of 600”
-	.exe-at { min-width: 15ch; }
+	// as wide as “step 200 of 200”
+	.exe-at { min-width: 17ch; }
+	// Build goes forward in the blue of what is saved and backward in the gradients' orange, between a set-up and an update in
+	// navy, white over what is to come
+	&[data-view="build"] .exe-at {
+		background: linear-gradient(#ffffff, #ffffff) 100% 0 / calc(100% - var(--at)) 100% no-repeat,
+			linear-gradient(90deg, main.$navy var(--forward), $grd-own 0 var(--backward), $grd-down 0 var(--update), main.$navy 0) 0 100% / 100% 2px no-repeat,
+			linear-gradient(90deg, #dcdff0 var(--forward), #d6e8ef 0 var(--backward), #fbe6e1 0 var(--update), #dcdff0 0);
+	}
 }
-// the call that is running, at its row's end
-.grd-code {
-	margin-left: auto;
-	padding-right: 4px;
+.grd-loss {
+	height: 112px;
+	margin: 4px -4px 8px;
+}
+// a part of the script, a line a row with its number, in the colours of PyTorch's documentation: the line that runs is lit,
+// and in it the operation whose node is made, in ink, or runs, in orange
+.grd-script {
+	margin: 4px 0 7px;
+	padding: 4px 0;
+	overflow: hidden;
+	background: #f3f4f5;
+	border: 1px solid #e1e4e8;
+	font: 10.5px/16px main.$mono;
+	color: #222832;
 	white-space: pre;
-	font: 11px "IBM Plex Mono", main.$mono;
-	color: $exe-mute;
+
+	> div { cursor: pointer; }
+	span {
+		display: inline-block;
+		width: 17px;
+		margin-right: 8px;
+		text-align: right;
+		color: #6c6c6d;
+	}
+	b { font-weight: normal; color: #6730c5; }
+	em { font-style: normal; color: #7f4707; }
+	s { text-decoration: none; color: #6c6c6d; }
+	i { font-style: normal; }
+	.on {
+		background: #fbe9e4;
+		box-shadow: inset 2px 0 $grd-down;
+
+		> span { font-weight: bold; color: $grd-down; }
+	}
+	.made, .made :is(b, em) { background: #222832; color: #ffffff; }
+	.ran { background: #fbe6e1; box-shadow: 0 0 0 1px #f2ae9f; }
+	.ran, .ran em { color: $grd-down; }
 }
 
 // ---- device.exe: the code and what is where on the left, the machine in 3D
@@ -2799,15 +2824,14 @@ $trn-scale: 0.95;
 		grid-area: auto;
 		aspect-ratio: auto;
 	}
-	.grd .exe-body :is(.grd-scene, .grd-foot) {
+	.grd .exe-body .grd-scene {
 		grid-row: auto;
 		aspect-ratio: auto;
+		height: 500px;
 		overflow-x: auto;
 
-		canvas { min-width: 480px; }
+		canvas { min-width: 580px; }
 	}
-	.grd .exe-body .grd-scene { height: 420px; }
-	.grd .exe-body .grd-foot { height: 62px; }
 	.exe :is(.exe-for, .exe-ref) {
 		padding: 4px 6px 0;
 		color: main.$navy;

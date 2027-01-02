@@ -6,163 +6,115 @@ note: "306"
 icon: executable-gear.png
 winclass: exe-win grd-win
 use_math: true
-description: One backward pass through a small network in 3D, a node at a time as torch.autograd runs it, the step() that reads its gradients, and the training they are for.
+description: A small network's training script in 3D, run a line at a time, with the graph autograd builds, runs backward and frees.
 ---
 
-<div class="exe grd" data-view="pass" tabindex="0" role="region" aria-label="autograd.exe: Space runs and pauses, the left and right arrows step, Shift ten, Home and End go to the ends, and ? lights the parts with a What's This? card">
+<div class="exe grd" data-view="build" tabindex="0" role="region" aria-label="autograd.exe: Space runs and pauses, the left and right arrows step, Shift ten, Home and End go to the ends, and ? lights the parts with a What's This? card">
 <div class="lit-tool">
-<button type="button" class="lit-btn exe-run" data-act="run" title="Run it (Space): the pass a node at a time and then step(), or in Target the training">&#9654; Run</button>
+<button type="button" class="lit-btn exe-run" data-act="run" title="Run the script a line at a time, and at the end of a pass on to the next step’s, or in Train the loop (Space); again to pause">&#9654; Run</button>
 <span class="exe-buttons">
-<button type="button" class="lit-btn" data-act="start" title="Back to the start (Home)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM7 2v8L3 6zM11 2v8L7 6z"/></svg></button>
-<button type="button" class="lit-btn" data-act="back" title="Back one (←, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M8 2v8L2 6zM9 2h1.5v8H9z"/></svg></button>
-<button type="button" class="lit-btn" data-act="next" title="On one (→, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
-<button type="button" class="lit-btn" data-act="end" title="To the end (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
+<button type="button" class="lit-btn" data-act="start" title="Go to the script’s first line (Home)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM7 2v8L3 6zM11 2v8L7 6z"/></svg></button>
+<button type="button" class="lit-btn" data-act="back" title="Back a line or a node, or in Train a step (←, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M8 2v8L2 6zM9 2h1.5v8H9z"/></svg></button>
+<button type="button" class="lit-btn" data-act="next" title="On a line or a node, or in Train a step (→, Shift for ten)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
+<button type="button" class="lit-btn" data-act="end" title="Go to the end of the pass, or of the training (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
 </span>
-<span class="exe-at" data-out="at" title="How far it has run, filled as far as it has gone: press or drag to go elsewhere"></span>
-<label class="exe-lbl" title="How fast Run goes: at ×1, a node every 1.3 s, or a step every 16 ms">speed <select data-in="speed"></select></label>
+<span class="exe-at" data-out="at" title="How far the pass has come, in blue forward and in orange backward, or in Train the step: press or drag to go to another"></span>
+<label class="exe-lbl" title="How fast Run goes: at ×1, a line or a node every 1.35 s, and in Train the 200 steps in eight seconds">speed <select data-in="speed"></select></label>
 <span class="lit-sep"></span>
 <span class="exe-lbl">activation</span>
-<button type="button" class="lit-btn" data-act-f="tanh" title="TanhBackward0 saves its output">tanh</button>
-<button type="button" class="lit-btn" data-act-f="relu" title="ReluBackward0 saves its output">ReLU</button>
+<button type="button" class="lit-btn" data-act-f="tanh" title="a = tanh(z), whose node saves a">tanh</button>
+<button type="button" class="lit-btn" data-act-f="relu" title="a = max(z, 0), whose node saves a">ReLU</button>
+<span class="lit-sep"></span>
+<label class="exe-lbl" title="The two classes the 64 samples are drawn from">data <select data-in="data"></select></label>
 <span class="exe-views" role="group" aria-label="View">
-<button type="button" class="lit-btn" data-view="pass" title="Pass: the graph autograd records, the tape it reads and the .grads it fills">Pass</button>
-<button type="button" class="lit-btn" data-view="target" title="Target: the network and its floors through the training">Target</button>
+<button type="button" class="lit-btn" data-view="build" title="Build: the script a line at a time, the graph built, run backward and let go">Build</button>
+<button type="button" class="lit-btn" data-view="train" title="Train: the loop, a step of the training at a time">Train</button>
 </span>
 </div>
-<div class="lit-tool" data-wt="torch">
-<span class="exe-lbl grd-back">torch</span>
-<button type="button" class="lit-btn grd-back" data-opt="retainGrad" title="z.retain_grad() and a.retain_grad() on every layer: each δ and ∂J/∂a stored in its .grad">retain_grad()</button>
-<button type="button" class="lit-btn grd-back" data-opt="xGrad" title="x.requires_grad_(): layer 1’s AddmmBackward0 also returns ∂J/∂x, which an AccumulateGrad keeps in x.grad">x.requires_grad</button>
-<button type="button" class="lit-btn grd-back" data-opt="retainGraph" title="loss.backward(retain_graph=True): the nodes keep what they saved, so backward can run again">retain_graph=True</button>
-<label class="exe-lbl grd-fwd" title="The input whose gradients the network’s lines are, dotted up through the floors">input <input type="range" min="1" max="64" value="63" data-in="one"></label><output class="grd-fwd" data-out="one">63</output>
-<span class="grd-code" data-out="call" title="The call that is running. Pass is the pass at the step Target has reached"></span>
+<div class="lit-tool">
+<span class="exe-lbl" data-wt="torch">torch</span>
+<button type="button" class="lit-btn" data-wt="torch" data-opt="xGrad" title="x.requires_grad_(): layer 1’s MmBackward0 saves W₁ too and returns ∂J/∂x, which an AccumulateGrad keeps in x.grad">x.requires_grad</button>
+<button type="button" class="lit-btn" data-wt="torch" data-opt="retainGraph" title="loss.backward(retain_graph=True): the nodes keep what they saved, so that backward could run again">retain_graph=True</button>
+<span class="lit-sep"></span>
+<label class="exe-lbl" title="The steps of training behind this pass">step <input type="range" min="0" max="200" value="0" data-in="step"></label><output data-out="step">0</output>
+<label class="exe-lbl" title="The sample that is followed: the row framed in each tensor, the larger dot on each floor and the dotted line between">sample <input type="range" min="1" max="64" value="63" data-in="one"></label><output data-out="one">63 of 64</output>
 </div>
 <div class="exe-body">
-<div class="lit-pane grd-scene" data-wt="scene"><canvas data-pane="scene" aria-label="In Pass the graph, the tape in 3D and the .grads; in Target each layer’s units and weights beside the space they span"></canvas></div>
-<div class="lit-pane grd-foot" data-wt="foot"><canvas data-pane="foot" aria-label="The hill along the foot of Pass: how much is held after each step"></canvas></div>
+<div class="lit-pane grd-scene" data-wt="scene"><canvas data-pane="scene" aria-label="At the left the network, each layer’s units and weights round the floor it maps the batch to, and at the right the graph autograd builds, a node an operation, with what each has saved and W, b and their .grads beside it"></canvas></div>
 <div class="lit-pane toy-page exe-page grd-page" data-wt="page">
-<p hidden>$\gdef\down#1{\textcolor{9a1f33}{#1}}\gdef\kept#1{\textcolor{7d7100}{#1}}\gdef\own#1{\textcolor{008484}{#1}}$</p>
-<h3 data-for="pass">Backpropagation</h3>
+<h3>Backpropagation</h3>
+<h4 data-step="1">1. Variables</h4>
+<div class="grd-script" data-listing="1"></div>
 <table class="exe-symbols"><tr><th colspan="2">Notation</th><th>Space</th></tr>
 <tr><td>$l$</td><td>a layer, of width $n_l$</td><td>$1,\dots,L$</td></tr>
-<tr><td>$x,y$</td><td>$N$ inputs and targets, as rows</td><td>$\mathbb{R}^{N\times n_0},\ \mathbb{R}^{N\times n_L}$</td></tr>
-<tr><td>$W_l,b_l$</td><td>the parameters</td><td>$\mathbb{R}^{n_l\times n_{l-1}},\ \mathbb{R}^{1\times n_l}$</td></tr>
-<tr><td>$z_l,a_l$</td><td>before and after the activation</td><td>$\mathbb{R}^{N\times n_l}$</td></tr>
+<tr><td>$x,y$</td><td>$B$ inputs and targets, as rows</td><td>$\mathbb{R}^{B\times n_0},\ \mathbb{R}^{B\times n_L}$</td></tr>
+<tr><td>$W_l,b_l$</td><td>the parameters</td><td>$\mathbb{R}^{n_{l-1}\times n_l},\ \mathbb{R}^{1\times n_l}$</td></tr>
+<tr><td>$z_l,a_l$</td><td>before and after the activation</td><td>$\mathbb{R}^{B\times n_l}$</td></tr>
 <tr><td>$\varphi$</td><td>the activation, on each entry</td><td>$\mathbb{R}\to\mathbb{R}$</td></tr>
-<tr><td>$\mathbf 1$</td><td>the column of ones</td><td>$\mathbb{R}^{N}$</td></tr>
-<tr><td>$\langle A,B\rangle$</td><td>$\operatorname{tr}A^{\top}B$, the sum of $A\odot B$</td><td>$\mathbb{R}$</td></tr>
+<tr><td>$\mathbf 1$</td><td>the column of ones</td><td>$\mathbb{R}^{B}$</td></tr>
+<tr><td>$\langle P,Q\rangle$</td><td>$\operatorname{tr}P^{\top}Q$, the sum of $P\odot Q$</td><td>$\mathbb{R}$</td></tr>
 </table>
-<h4>The network and its graph</h4>
+<h4 data-step="2">2. Function</h4>
+<div class="grd-script" data-listing="2"></div>
 <p>With $a_0=x$, for $l=1,\dots,L$</p>
-<div class="exe-eq">$$z_l=a_{l-1}W_l^{\top}+\mathbf 1b_l,\qquad a_l=\varphi(z_l)\ \ (l&lt;L),$$<span>(1)</span></div>
-<div class="exe-eq">$$J=\tfrac{1}{Nn_L}\lVert z_L-y\rVert^2.$$<span>(2)</span></div>
-<p><b>The gradient</b> $\partial J/\partial u$ is the array of the shape of $u$ with</p>
+<div class="exe-eq">$$z_l=a_{l-1}W_l+\mathbf 1b_l,\qquad a_l=\varphi(z_l)\ \ (l&lt;L).$$<span>(1)</span></div>
+<h4 data-step="3">3. Passes</h4>
+<div class="grd-script" data-listing="3"></div>
+<div class="exe-eq">$$J=\tfrac{1}{Bn_L}\lVert z_L-y\rVert^2.$$<span>(2)</span></div>
+<p><b>Definition.</b> $\partial J/\partial u$ is the array of the shape of $u$ with</p>
 <div class="exe-eq">$$dJ=\langle\partial J/\partial u,\,du\rangle\quad\text{for every }du.$$<span>(3)</span></div>
-<p><b>The graph</b> has a node for each operation of (1) and (2), with an edge to every node whose output it takes.</p>
-<p><b>Proposition 1.</b> The nodes can be run in an order in which every gradient is complete before it is read.</p>
-<p><b>Proof.</b> A node points only to nodes made before it, so there is no cycle. Run them last made first. The parts of $\partial J/\partial u$ come from the nodes that take $u$, and all of these were made after $u$’s own. $\square$</p>
-<h4>The shared value</h4>
-<p>Let $\delta_l=\partial J/\partial z_l$. For $L=3$, a line at a time in the order the graph runs,</p>
-<div class="exe-eq">$$\def\arraystretch{1.36}\begin{array}{lll}
-\down{\delta_3}&{}={}\own{\tfrac{\partial J}{\partial z_3}}&{}={}\own{\tfrac{2}{Nn_3}(z_3-y)}\\
-\kept{\tfrac{\partial J}{\partial W_3}}&{}={}\down{\delta_3}\cdot\own{\tfrac{\partial z_3}{\partial W_3}}&{}={}\down{\delta_3^{\top}}\own{a_2}\\
-\kept{\tfrac{\partial J}{\partial b_3}}&{}={}\down{\delta_3}\cdot\own{\tfrac{\partial z_3}{\partial b_3}}&{}={}\mathbf 1^{\top}\down{\delta_3}\\
-\down{\tfrac{\partial J}{\partial a_2}}&{}={}\down{\delta_3}\cdot\own{\tfrac{\partial z_3}{\partial a_2}}&{}={}\down{\delta_3}\own{W_3}\\[3pt]\hline
-\down{\delta_2}&{}={}\down{\tfrac{\partial J}{\partial a_2}}\cdot\own{\tfrac{\partial a_2}{\partial z_2}}&{}={}\down{\tfrac{\partial J}{\partial a_2}}\odot\own{\varphi'(z_2)}\\
-\kept{\tfrac{\partial J}{\partial W_2}}&{}={}\down{\delta_2}\cdot\own{\tfrac{\partial z_2}{\partial W_2}}&{}={}\down{\delta_2^{\top}}\own{a_1}\\
-\kept{\tfrac{\partial J}{\partial b_2}}&{}={}\down{\delta_2}\cdot\own{\tfrac{\partial z_2}{\partial b_2}}&{}={}\mathbf 1^{\top}\down{\delta_2}\\
-\down{\tfrac{\partial J}{\partial a_1}}&{}={}\down{\delta_2}\cdot\own{\tfrac{\partial z_2}{\partial a_1}}&{}={}\down{\delta_2}\own{W_2}\\[3pt]\hline
-\down{\delta_1}&{}={}\down{\tfrac{\partial J}{\partial a_1}}\cdot\own{\tfrac{\partial a_1}{\partial z_1}}&{}={}\down{\tfrac{\partial J}{\partial a_1}}\odot\own{\varphi'(z_1)}\\
-\kept{\tfrac{\partial J}{\partial W_1}}&{}={}\down{\delta_1}\cdot\own{\tfrac{\partial z_1}{\partial W_1}}&{}={}\down{\delta_1^{\top}}\own{x}\\
-\kept{\tfrac{\partial J}{\partial b_1}}&{}={}\down{\delta_1}\cdot\own{\tfrac{\partial z_1}{\partial b_1}}&{}={}\mathbf 1^{\top}\down{\delta_1}\\
-\down{\tfrac{\partial J}{\partial x}}&{}={}\down{\delta_1}\cdot\own{\tfrac{\partial z_1}{\partial x}}&{}={}\down{\delta_1}\own{W_1}
-\end{array}$$</div>
-<p>where $\cdot$ sums over the entries of $z_l$ or $a_l$. Each $\delta_l$ is made once and read three times. The last line is worked out only if $x$ requires a gradient.</p>
-<p><b>Theorem 2.</b> Let $\varphi$ be differentiable at every $z_l$. Then</p>
-<div class="exe-eq">$$\down{\delta_L}=\own{\tfrac{2}{Nn_L}(z_L-y)},$$<span>(4)</span></div>
-<p>and for $l=L,\dots,1$ the one $\delta_l$ gives all three of</p>
-<div class="exe-eq">$$\kept{\partial J/\partial W_l}=\down{\delta_l^{\top}}\own{a_{l-1}},\qquad\kept{\partial J/\partial b_l}=\mathbf 1^{\top}\down{\delta_l},$$<span>(5)</span></div>
-<div class="exe-eq">$$\down{\partial J/\partial a_{l-1}}=\down{\delta_l}\,\own{W_l},$$<span>(6)</span></div>
-<p>the last of which gives the next,</p>
-<div class="exe-eq">$$\down{\delta_{l-1}}=\down{\partial J/\partial a_{l-1}}\odot\own{\varphi'(z_{l-1})}\qquad(l>1).$$<span>(7)</span></div>
-<p><b>Proof.</b> (2) gives (4). For arrays $a,W,\delta$ of a layer’s shapes let</p>
-<div class="exe-eq small">$$\begin{aligned}T(a,W,\delta)&=\textstyle\sum_{n,i,j}\delta_{ni}W_{ij}a_{nj}\\&=\langle\delta,aW^{\top}\rangle=\langle\delta^{\top}a,W\rangle=\langle\delta W,a\rangle,\end{aligned}$$<span>(8)</span></div>
-<p>one sum with one factor taken out at a time. $J$ depends on $W_l$, $b_l$ and $a_{l-1}$ through $z_l$ alone, so by (1)</p>
-<div class="exe-eq small">$$\begin{aligned}dJ=\langle\delta_l,dz_l\rangle={}&T(da_{l-1},W_l,\delta_l)+T(a_{l-1},dW_l,\delta_l)\\&+\langle\delta_l,\mathbf 1\,db_l\rangle,\end{aligned}$$<span>(9)</span></div>
-<p>which with (8) is (5) and (6). For $l>1$, $da_{l-1}=\varphi'(z_{l-1})\odot dz_{l-1}$, which gives (7). $\square$</p>
-<p><b>Corollary 3.</b> $T$ has $Nn_ln_{l-1}$ terms. The forward product $aW^{\top}$ sums along the inputs $j$, $\delta^{\top}a$ along the batch $n$, and $\delta W$ along the outputs $i$, a multiply-add a term each. So with $\partial J/\partial x$ the products of the backward pass cost twice those of the forward.</p>
-<h4>What may be freed</h4>
-<p><b>Proposition 4.</b> Let $\varphi'(z)$ be a function of $\varphi(z)$, as for tanh and ReLU. Then $a_l$ is read by (5) at layer $l+1$ and by (7), and by nothing after. Once $\delta_l$ is made, $a_l,\dots,a_{L-1}$ may be freed.</p>
-<p><b>Proof.</b> By (5) to (7) the steps after $\delta_l$ read only $\delta_l$, the parameters, and $a_k$ with $k&lt;l$. $\square$</p>
-<p>What is saved is most at the loss. <code>retain_graph=True</code> keeps it all, and <code>retain_grad()</code> keeps the $\delta_l$ and $\partial J/\partial a_l$.</p>
-<h4>The step</h4>
-<p>For a parameter $\theta$ with gradient $g_t$ at step $t$, and $m_0=v_0=0$, Adam takes on each entry</p>
-<div class="exe-eq">$$\begin{aligned}m_t&=\beta_1m_{t-1}+(1-\beta_1)\,\kept{g_t},\\v_t&=\beta_2v_{t-1}+(1-\beta_2)\,\kept{g_t}^2,\\\theta_t&=\theta_{t-1}-\eta\,\frac{m_t/(1-\beta_1^t)}{\sqrt{v_t/(1-\beta_2^t)}+\epsilon}.\end{aligned}$$</div>
-<p>Here $\eta=0.01$, $\beta_1=0.9$, $\beta_2=0.999$ and $\epsilon=10^{-8}$. The step reads each <code>.grad</code> and nothing of the graph, which may be gone by then.</p>
-<p>At $t=1$ the fraction is $g_1/(|g_1|+\epsilon)$, so an entry with $|g_1|\gg\epsilon$ moves by $\eta$, however large its gradient.</p>
-<p><b>Remark.</b> <span class="propagates">Maroon</span> is handed down, <span class="multiplies">teal</span> is a local factor, and <span class="updates">olive</span> is what a step needs. In PyTorch’s graph one node a layer works out (5) and (6), and one works out (7).</p>
-<h4 data-for="target">The floors</h4>
-<p>A layer of width 8 cannot be drawn, so each hidden one is mapped to three dimensions. Write $f_l$ for layer $l$ of (1). Let $\mu_l$ be the mean of the rows of $a_l$ over the batch, taken over all of training, and $V_l\in\mathbb{R}^{n_l\times 3}$ their first three principal directions, $V_l^{\top}V_l=I$. A floor shows</p>
+<p><b>Theorem 1.</b> Let $\varphi$ be differentiable at every $z_l$, and $\delta_l=\partial J/\partial z_l$. Then</p>
+<div class="exe-eq">$$\delta_L=\tfrac{2}{Bn_L}(z_L-y),$$<span>(4)</span></div>
+<p>and for $l=L,\dots,1$</p>
+<div class="exe-eq">$$\frac{\partial J}{\partial W_l}=a_{l-1}^{\top}\delta_l,\qquad\frac{\partial J}{\partial b_l}=\mathbf 1^{\top}\delta_l,$$<span>(5)</span></div>
+<div class="exe-eq">$$\frac{\partial J}{\partial a_{l-1}}=\delta_lW_l^{\top},$$<span>(6)</span></div>
+<div class="exe-eq">$$\delta_{l-1}=\frac{\partial J}{\partial a_{l-1}}\odot\varphi'(z_{l-1})\qquad(l>1).$$<span>(7)</span></div>
+<p><b>Proof.</b> (2) gives (4). $J$ depends on $W_l$, $b_l$ and $a_{l-1}$ through $z_l$ alone, so by (1), and as $\langle P,QR\rangle=\langle PR^{\top},Q\rangle=\langle Q^{\top}P,R\rangle$,</p>
+<div class="exe-eq small">$$\begin{aligned}dJ&=\langle\delta_l,\,da_{l-1}W_l+a_{l-1}dW_l+\mathbf 1db_l\rangle\\&=\langle\delta_lW_l^{\top},da_{l-1}\rangle+\langle a_{l-1}^{\top}\delta_l,dW_l\rangle+\langle\mathbf 1^{\top}\delta_l,db_l\rangle,\end{aligned}$$<span>(8)</span></div>
+<p>which is (5) and (6). Then $da_{l-1}=\varphi'(z_{l-1})\odot dz_{l-1}$ gives (7). $\square$</p>
+<p><b>Corollary 2.</b> The products in (1), (5) and (6) take $Bn_ln_{l-1}$ multiply-adds each, so those of the backward pass cost at most twice those of the forward.</p>
+<p><b>Proposition 3.</b> If $\varphi'(z)$ is a function of $\varphi(z)$, as for tanh and ReLU, nothing reads $a_l$ once $\delta_l$ is made, and it may be freed.</p>
+<p><b>Adam.</b> For a parameter $\theta$ with gradient $g_t$ at step $t$, and $m_0=v_0=0$, on each entry</p>
+<div class="exe-eq">$$\begin{aligned}m_t&=\beta_1m_{t-1}+(1-\beta_1)\,g_t,\\v_t&=\beta_2v_{t-1}+(1-\beta_2)\,g_t^2,\\\theta_t&=\theta_{t-1}-\eta\,\frac{m_t/(1-\beta_1^t)}{\sqrt{v_t/(1-\beta_2^t)}+\epsilon},\end{aligned}$$<span>(9)</span></div>
+<p>with $\eta=0.03$, $\beta_1=0.9$, $\beta_2=0.999$ and $\epsilon=10^{-8}$.</p>
+<h4 data-step="4">4. Training</h4>
+<div class="grd-script" data-listing="4"></div>
+<p>$J(\theta_t)$ for $t=0,\dots,200$.</p>
+<div class="grd-loss" data-wt="loss"><canvas data-pane="loss" aria-label="J at each step of the training, in ink as far as the step reached"></canvas></div>
+<h4>The network</h4>
+<p>Let $\mu_l$ be the mean of the rows of $a_l$ over the batch and the training, and the columns of $V_l\in\mathbb{R}^{n_l\times3}$ their first three principal directions. Up to a shift and a scale, a hidden floor shows</p>
 <div class="exe-eq">$$\pi_l(a)=(a-\mu_l)V_l\in\mathbb{R}^3,$$<span>(10)</span></div>
-<p>up to one shift and one scale, along axes $p_1$, $p_2$ and, up from the floor, $p_3$. The shadow on the floor drops $p_3$. Where $n_l=2$ the floor is the layer itself. Here the widths are 2, 8, 8 and 2.</p>
-<div class="exe-eq">$$\begin{CD}\mathbb{R}^2@>f_1>>\mathbb{R}^8@>f_2>>\mathbb{R}^8@>f_3>>\mathbb{R}^2\\@|@VV\pi_1V@VV\pi_2V@|\\\mathbb{R}^2@.\mathbb{R}^3@.\mathbb{R}^3@.\mathbb{R}^2\end{CD}$$<span>(11)</span></div>
-<p>The pass runs along the upper row. The lower row is for the eye, and has no arrows of its own.</p>
-<p><b>Proposition 5.</b> For $n>d$ no linear map of $\mathbb{R}^n$ to $\mathbb{R}^d$ is one to one.</p>
-<p><b>Proof.</b> The kernel of such a map has dimension at least $n-d$. $\square$</p>
-<p>So points that meet on a floor may be apart in the layer. With $\bar a_l$ the mean over the batch and $v_k$ the $k$th of all $n_l$ principal directions, the columns beside $\pi_l$ are the standard deviations</p>
-<div class="exe-eq">$$\sigma_k=\tfrac1{\sqrt N}\lVert(a_l-\bar a_l)v_k\rVert,\qquad k=1,\dots,n_l,$$<span>(12)</span></div>
-<p>filled for $k\le3$, and the percentage is $\sum_{k\le3}\sigma_k^2/\sum_k\sigma_k^2$.</p>
-<p>The cloth on floor $l$ is the image under $\pi_l\circ f_l\circ\dots\circ f_1$ of one region of $\mathbb{R}^2$ that holds the batch. The line on it is where an input is as near to one target as to the other, which carries down by Proposition 11. The rings at the top are the level sets of $J$ for one input.</p>
-<h4>The loss on the top floor</h4>
-<p>As $n_L=2$, for one input at $z$ with target $y$ let</p>
-<div class="exe-eq">$$h_y(z)=\tfrac12\lVert z-y\rVert^2,\qquad J=\tfrac1N\textstyle\sum_nh_{y_n}(z_n).$$<span>(13)</span></div>
-<p>Each input stands at its own $h$, so $J$ is their mean height. The surface is the lower of $h_y$ and $h_{y'}$ for the two targets.</p>
-<p><b>Proposition 6.</b> With $m$ half way between the targets,</p>
-<div class="exe-eq">$$h_y(z)-h_{y'}(z)=\langle z-m,\,y'-y\rangle.$$<span>(14)</span></div>
-<p>So the two are equal on one line, the ridge. An input nearer its own target is on the surface, and any other stands above it by $\lVert y'-y\rVert$ times its distance to that line.</p>
+<p>which is not one to one, so points that meet there may be apart in $\mathbb{R}^{n_l}$. With $v_k$ the $k$th of all $n_l$ directions and $\bar a_l$ the mean over the batch, it keeps the share</p>
+<div class="exe-eq">$$\frac{\sum_{k\le3}\sigma_k^2}{\sum_{k\le n_l}\sigma_k^2},\qquad\sigma_k^2=\tfrac1B\lVert(a_l-\bar a_l)v_k\rVert^2.$$<span>(11)</span></div>
+<p>The cloth is the image of one region of $\mathbb{R}^2$ under the layers up to $l$. An arrow is $-\partial J/\partial a_l$ at a sample, drawn for one in five.</p>
+<p><b>The top floor.</b> As $n_L=2$, $J$ is the mean over the batch of $h_y(z)=\tfrac12\lVert z-y\rVert^2$, the height a sample stands at.</p>
+<p><b>Proposition 4.</b> For the two targets $y$ and $y'$, with $m$ half way between them,</p>
+<div class="exe-eq">$$h_y(z)-h_{y'}(z)=\langle z-m,\,y'-y\rangle,$$<span>(12)</span></div>
+<p>so the wells meet over a line, which is the decision boundary.</p>
 <p><b>Proof.</b> Expand the squares. $\square$</p>
-<h4>One input in the network</h4>
-<p>Let $a_l$ and $\delta_l$ be the rows of one input. The input’s part of (5) is</p>
-<div class="exe-eq">$$\kept{(\partial J/\partial W_l)_{ij}}=\down{(\delta_l)_i}\,\own{(a_{l-1})_j},$$<span>(15)</span></div>
-<p>so the $n_{l-1}$ weights into unit $i$ share its one $\delta$. Each edge of the network is one of these.</p>
-<p><b>Proposition 7.</b> One input’s part of $\partial J/\partial W_l$ has rank at most 1, and $\partial J/\partial W_l$ has rank at most $\min(N,n_l,n_{l-1})$.</p>
-<p><b>Proof.</b> By (15) a part is a column times a row, and there are $N$ of them. $\square$</p>
-<h4>Consequences</h4>
-<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 8. Without the sharing</h4></summary>
-<p>Written out from $J$, the chains to $W_1,\dots,W_L$ hold $L(L+1)$ factors. Handed down, they hold $3L-1$.</p>
-<p><b>Proof.</b> The chain to $W_l$ has $\partial J/\partial z_L$, two factors for each layer above $l$, and $\partial z_l/\partial W_l$, so $2(L-l)+2$. These add up to $L(L+1)$. Handed down, $\delta_1$ passes $2L-1$ factors and meets every $\delta_l$ on its way, and each $W_l$ takes one more. $\square$</p>
-</details>
-<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 9. One at a time</h4></summary>
-<p>Let $P=\sum_ln_l(n_{l-1}+1)$ be the number of parameters and $T=N\sum_ln_ln_{l-1}$ the multiply-adds of a forward pass. Central differences take $2PT$ for all of $\partial J/\partial W_l$ and $\partial J/\partial b_l$, and the backward pass at most $2T$.</p>
-<p><b>Proof.</b> Each parameter is moved up and then down, a forward pass each. The backward pass is Corollary 3. $\square$</p>
+<h4>Further</h4>
+<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 5. Finite differences</h4></summary>
+<p>Let $P=\sum_ln_l(n_{l-1}+1)$ be the number of parameters and $T=B\sum_ln_ln_{l-1}$ the multiply-adds of a forward pass. Central differences take $2PT$ for all of $\partial J/\partial W_l$ and $\partial J/\partial b_l$, and the backward pass at most $2T$.</p>
+<p><b>Proof.</b> Each parameter is moved up and then down, a forward pass each. The rest is Corollary 2. $\square$</p>
 <p>Here $P=114$ and $T=6144$, so $1{,}400{,}832$ against $11{,}264$ without $\partial J/\partial x$.</p>
 </details>
-<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 10. Checkpoints</h4></summary>
+<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 6. Checkpoints</h4></summary>
 <p>Let $k$ divide $L$. Cut the layers into $k$ equal segments, save only each segment’s input and all of the last one, and run every other segment forward again just before its backward. The most ever held, $x$ and $z_L$ apart, is</p>
-<div class="exe-eq">$$k+\tfrac Lk-2\ \ge\ 2\sqrt L-2$$<span>(16)</span></div>
+<div class="exe-eq">$$k+\tfrac Lk-2\ \ge\ 2\sqrt L-2$$<span>(13)</span></div>
 <p>tensors against $L-1$, for $L-L/k$ layers run twice.</p>
 <p><b>Proof.</b> At the loss there are $k-1$ inputs and $L/k-1$ tensors inside the last segment. When segment $s&lt;k$ has been run again there are $s-1$ inputs and its $L/k$ outputs, at most as many. The bound is $k+L/k\ge2\sqrt L$, an equality at $k=\sqrt L$. $\square$</p>
-</details>
-<details class="toy-pre"><summary><h4 class="toy-preh">Proposition 11. The level sets</h4></summary>
-<p>For one input let $J_l(a)$ be $J$ as a function of $a_l=a$, the layers above it fixed, and $J_L(z)$ of $z_L=z$. For $l&lt;L$</p>
-<div class="exe-eq">$$J_{l-1}(a)=J_l\big(\varphi(aW_l^{\top}+b_l)\big),$$<span>(17)</span></div>
-<p>so each level set of $J_{l-1}$ is the preimage under layer $l$ of the same level set of $J_l$, and $\nabla J_l(a)$ is orthogonal to the level set through $a$.</p>
-<p><b>Proof.</b> (17) is (1). For a curve $\gamma$ in the level set with $\gamma(0)=a$</p>
-<div class="exe-eq">$$0=\tfrac{d}{dt}J_l(\gamma(t))\big|_{t=0}=\langle\nabla J_l(a),\gamma'(0)\rangle.\qquad\square$$<span>(18)</span></div>
-<p>The points as near to one target as to another are carried down in the same way.</p>
 </details>
 </div>
 </div>
 <div class="exe-notes" hidden>
-<p data-note="scene">Two views of one network, 2-8-8-2 over a batch of 64, whose floors are x, a₁, a₂ and z₃. A drag turns them, all the way round, and a double click turns them back.</p>
-<p data-note="scene" data-of="pass">Pass is the backward pass, a node at a time, in the order a node works in. At the left is the graph, each node level with the op it undoes and named by PyTorch, with the AccumulateGrad of W and of b beside it. In the middle is the tape it reads. Left of the wire each floor holds a tensor’s value, its first 8 inputs a row each, solid while a node has it saved and tied to that node in teal, and faded once it is freed. Right of the wire falls ∂J/∂ of each tensor, held one hop. At the right are each layer’s W and b over the .grads it writes. Once the last node has run, step() reads the .grads and moves W and b, and Run goes on to the next pass with them.</p>
-<p data-note="scene" data-of="target">Target is what the gradients are for. Every storey is one layer, its units at the left and the space they span at the right. The pass goes up, a line as dark as its weight, and the gradients come back down. A line is then ∂J/∂W for the one input, the δ of the unit above times the value of the unit below, so all the lines into a unit share its δ.</p>
-<p data-note="scene" data-of="target">The cloth is a part of x’s plane, folded by each layer. A hidden layer has eight directions, the columns beside π, each as tall as the batch spreads along it. The filled ones are kept, and are the floor’s axes p₁, p₂ and p₃. At the top an input stands as high as its own part of J, each target at the foot of a well, and J is the mean height. The black line is as near to one target as to the other, and the shaded side is ●’s.</p>
-<p data-note="foot">What is held after each step, as a hill as high as its bytes. The forward pass climbs it, a tensor at a time, and the backward pass comes down it. What a node saved goes once the last node to read it has run, and a gradient in flight after one hop. A .grad, the thin olive at the foot, stays through step(), until zero_grad(). With retain_graph=True the hill does not come down. A click goes to a node.</p>
-<p data-note="page">One page beside both views, opened at the part that is the view’s.</p>
-<p data-note="torch" data-of="pass">retain_grad() keeps each δ and ∂J/∂a. x.requires_grad adds ∂J/∂x and an AccumulateGrad for x. retain_graph=True keeps what the nodes saved, which a second backward would need.</p>
-<p data-note="torch" data-of="pass">The pass is the one at the step of the training Target has reached, named at the end of the row.</p>
-<p data-note="torch" data-of="target">The input is the one whose gradients the network’s lines are, dotted up through the floors.</p>
+<p data-note="scene" data-for="build">The script, a line at a time. Writing f makes no graph, so its operations are dashed. Calling it leaves a node an operation, by PyTorch’s name for it, with the tensor it made, blue while a node has it saved.</p>
+<p data-note="scene" data-for="build">backward() runs the nodes in the order they are numbered. Each turns the gradient of what it made, in orange, into those of what it took, and frees what it saved. += adds a leaf’s to its .grad. step() moves W and b by less than their shades can show, so there they turn to the move itself, in navy, darker up and paler down. zero_grad() empties the .grads, and the graph goes as train() returns.</p>
+<p data-note="scene" data-for="train">The loop, a step at a time, each with its graph at the loss and the .grads it gets. Press a node to see it run in Build.</p>
+<p data-note="scene">At the left is the network, 2-8-8-2, a floor a layer, with W the lines between them, thicker the larger. The cloth is a part of x’s plane as each layer folds it, shaded where the network says ●. Of a hidden layer’s eight directions the prism keeps three. At the top a sample stands as high as its own loss, and J is the mean height. The arrows are −∂J/∂a.</p>
+<p data-note="scene">Drag to turn the floors, and double-click to turn them back. Press a sample to follow it.</p>
+<p data-note="page">The script with its maths. Press a line to go to it.</p>
+<p data-note="loss">J at each step of the training, in ink as far as the step reached.</p>
+<p data-note="torch">x.requires_grad adds ∂J/∂x, which x.grad sums from step to step, as zero_grad() empties only the optimiser’s own. retain_graph=True keeps what the nodes saved, which a second backward() would need.</p>
 </div>
 <a class="exe-ref" href="https://blog.ezyang.com/2019/05/pytorch-internals/" target="_blank" rel="noopener" title="Edward Z. Yang’s PyTorch internals (2019): tensors, autograd and the graph from inside PyTorch, in a new tab">Edward Z. Yang, PyTorch internals</a>
 </div>
