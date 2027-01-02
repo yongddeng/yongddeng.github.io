@@ -110,7 +110,7 @@
 			<div class="post_list" tabindex="0">
 				<div class="det-head"><span class="dh-name">Name</span><span class="dh-size">Size</span><span class="dh-type">Type</span><span class="dh-date">Date</span></div>
 				{% comment %} The list a reader without JavaScript gets; explorer.js draws over it {% endcomment %}
-				{% assign listed = site.posts %}{% if page.tag %}{% assign none = "" | split: "," %}{% assign notes = site.tags[page.tag] | default: none %}{% assign listed = site.programs | where_exp: "x", "x.tags contains page.tag" | reverse | concat: notes %}{% endif %}
+				{% assign listed = site.posts | concat: filed | sort: "title" | reverse %}{% if page.tag %}{% assign listed = listed | where_exp: "x", "x.tags contains page.tag" %}{% endif %}
 				<ul>
 					{% for post in listed %}
 					{% include post-item.html post=post %}

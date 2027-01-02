@@ -2,8 +2,7 @@
 // The part menus and the two views make the toolbar; the model tree and the shown
 // model's parts stack on the left; the block (or the diff) is drawn on the right;
 // two references sit in the window's status bar.
-// Toolbar, buttons and panes reuse the WinHelp chrome from _toolbar.scss,
-// its links and view buttons from _papers.scss.
+// Toolbar, buttons and panes reuse the WinHelp chrome from _toolbar.scss.
 @use "main";
 
 $wb-new: #fff4b0;

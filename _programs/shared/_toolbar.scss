@@ -56,3 +56,22 @@
 	min-width: 0;
 	overflow: auto;
 }
+
+.lit-link {
+	color: #008000;
+	text-decoration: underline;
+	cursor: pointer;
+
+	&:hover {
+		background: main.$note;
+	}
+}
+
+.lit-views {
+	display: flex;
+	margin-left: auto;
+
+	.lit-btn {
+		padding: 0 5px;
+	}
+}
