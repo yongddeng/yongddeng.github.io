@@ -14,8 +14,8 @@ $toy-grey: #444444;
 
 .toy-win {
 	// as wide as the cubes need at this height, on a screen that has the room
-	width: min(986px, calc(100vw - 48px));
-	@include main.pane-window(min(582px, calc(100vh - 150px)));
+	width: min(988px, calc(100vw - 48px));
+	@include main.pane-window(main.$program-height);
 }
 
 .toy {
@@ -189,10 +189,10 @@ $toy-grey: #444444;
 	.katex { font-size: 1em; line-height: 1; }
 }
 
-// the page, in System Properties' Font and Text size
+// the page, in System Properties' Font and Text size, its text and maths as large as a post's (_main.scss)
 .toy-page {
 	padding-top: 6px;
-	font: calc(var(--text, 13px) + 0.5px)/1.5 $toy-text;
+	font: var(--text, 13px)/1.5 $toy-text;
 	color: $toy-ink;
 
 	b { font-weight: bold; }
@@ -230,6 +230,7 @@ $toy-grey: #444444;
 	color: inherit;
 	font-size: 1em;
 }
+.toy .toy-page .katex { font-size: 1.09em; }
 // a line of TeX, scrolling sideways on its own if it must
 .toy-mx {
 	overflow-x: auto;

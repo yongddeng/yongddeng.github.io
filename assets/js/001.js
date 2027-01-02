@@ -131,9 +131,7 @@
 			el.style.top = oy + "px";
 			var sx = e.clientX, sy = e.clientY;
 			function move (ev) {
-				el.style.left = (ox + ev.clientX - sx) + "px";
-				el.style.top = (oy + ev.clientY - sy) + "px";
-				desktop.keepOnScreen(el);
+				desktop.keepOnScreen(el, ox + ev.clientX - sx, oy + ev.clientY - sy);
 			}
 			function up () {
 				document.removeEventListener("mousemove", move);

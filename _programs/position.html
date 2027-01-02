@@ -95,7 +95,7 @@ description: Positional encoding is how a Transformer is told where a token stan
 </details>
 <details class="toy-pre" data-fold="sin"><summary><h4 class="toy-preh"><span class="pos-broken" data-view="sin">Sinusoidal</span></h4></summary>
 <p><b>Proposition 2.</b> For $W_q=W_k=I$,</p>
-<div class="exe-eq">$$s(m,n)=\underbrace{x^{\top}y+\textstyle\sum_i\cos\omega_i\Delta}_{\textcolor{#23518f}{\text{stays}}}+\underbrace{x^{\top}\mathrm{PE}(n)+\mathrm{PE}(m)^{\top}y}_{\textcolor{#b83227}{\varepsilon(m,n)\text{, moves}}},$$<span>(10)</span></div>
+<div class="exe-eq small">$$s(m,n)=\underbrace{x^{\top}y+\textstyle\sum_i\cos\omega_i\Delta}_{\textcolor{#23518f}{\text{stays}}}+\underbrace{x^{\top}\mathrm{PE}(n)+\mathrm{PE}(m)^{\top}y}_{\textcolor{#b83227}{\varepsilon(m,n)\text{, moves}}},$$<span>(10)</span></div>
 <p>and the encoding is neither relative nor isometric.</p>
 <p><b>Proof.</b> Expand $(x+\mathrm{PE}(m))^{\top}(y+\mathrm{PE}(n))$ and apply the lemma. For $m\ge1$ take $x=0$ and $y=\mathrm{PE}(m)-\mathrm{PE}(0)$. Then</p>
 <div class="exe-eq">$$\begin{aligned}s(m,m+\Delta)-s(0,\Delta)&amp;=\lVert\mathrm{PE}(m)-\mathrm{PE}(0)\rVert^2\\&amp;=2\textstyle\sum_i(1-\cos\omega_im)>0,\end{aligned}$$<span>(11)</span></div>

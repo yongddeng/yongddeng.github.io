@@ -37,9 +37,11 @@
 	const LMAX = 64;                 // the layers drawn, more than are shown: the seeds below were picked with this many
 	const STEP_MS = { up: 2500, back: 3900, shape: 620 }; // Run's pace at ×1, a layer a step, with time to see each
 	const GLIDE_MS = 360;            // the ground eases from one setting to the next
+	const SPLIT_MS = 700;            // and a norm's line leaves the sums' it comes from, or goes back
 	const PART = 8;                  // the river's spread is taken every so many terms of a sum, and eased between
 	const FLIGHT = 5;                // how many terms are on their way to a sum at once
 	const PICK_PX = 14;              // how near a dot the pointer picks its unit
+	const SLIP_PX = 4;               // how far a press may slip before it turns the view
 	const B_LO = 1e-4, B_HI = 0.5;   // σb²'s slider past 0, on a log scale
 	const SV_LO = -8, SV_HI = 1, SV_BIN = 0.25; // the histogram's log₁₀ σ
 	const INK = {
@@ -129,15 +131,15 @@
 	const MINUS = '−';
 	const decade = e => (e === 0 ? '1' : e === 1 ? '10' : exePower(e));
 	const tickText = v => String(v).replace('-', MINUS);
-	// three figures, or a mantissa and a power of ten past them
-	function fmt(x) {
+	// so many figures, or a mantissa and a power of ten past them
+	function fmt(x, figures = 3) {
 		if (Number.isNaN(x)) return '–';
 		if (!isFinite(x)) return (x > 0 ? '' : MINUS) + '∞';
 		if (x === 0) return '0';
 		const a = Math.abs(x);
-		if (a >= 1e-3 && a < 1e5) return String(+x.toPrecision(3)).replace('-', MINUS);
-		let e = Math.floor(Math.log10(a)), m = (a / 10 ** e).toFixed(2);
-		if (m === '10.00') { m = '1.00'; e += 1; }
+		if (a >= 1e-3 && a < 1e5) return String(+x.toPrecision(figures)).replace('-', MINUS);
+		let e = Math.floor(Math.log10(a)), m = (a / 10 ** e).toFixed(figures - 1);
+		if (+m === 10) { m = (1).toFixed(figures - 1); e += 1; }
 		return (x < 0 ? MINUS : '') + m + '×' + exePower(e);
 	}
 	// σb² from its slider's 0 to 100: 0, then B_LO to B_HI evenly in log, and back
@@ -331,8 +333,8 @@
 	// their eps, nn.RMSNorm's float32's own. LayerNorm takes the mean off, then
 	// both divide by the root mean square of what is left
 	const NORMS = {
-		layer: { label: 'LayerNorm', sign: '− μ, ÷ s', centres: true, eps: 1e-5 },
-		rms: { label: 'RMSNorm', sign: '÷ rms', centres: false, eps: 2 ** -23 },
+		layer: { label: 'LayerNorm', centres: true, eps: 1e-5 },
+		rms: { label: 'RMSNorm', centres: false, eps: 2 ** -23 },
 	};
 	// a row's centre and the scale the norm divides by
 	function measure(h, o, norm) {
@@ -511,9 +513,9 @@
 	// ---- a ring's plane: its top two principal components ----
 	// the K rows of N centred, on the top two eigenvectors of their N × N
 	// covariance by subspace iteration and a 2 × 2 Rayleigh-Ritz step, in units
-	// a unit as ringLength's; and the share of the variance the two hold. Two
-	// vectors at once converge however close the top two are, as on a circle,
-	// so the test is on the variance their span holds, not on either vector
+	// a unit as ringLength's. Two vectors at once converge however close the
+	// top two are, as on a circle, so the test is on the variance their span
+	// holds, not on either vector
 	function plane2(h) {
 		const mean = new Float64Array(N);
 		for (let k = 0; k < K; k++) for (let j = 0; j < N; j++) mean[j] += h[k * N + j] / K;
@@ -530,7 +532,7 @@
 		// a ring that is a point has no plane: its spread is then rounding alone,
 		// some 10⁻³² of its size, as when every weight is 0 and a bias is not
 		const xy = new Float64Array(2 * K), size = dot(h, h);
-		if (!(trace > 1e-24 * size)) return { xy, share: NaN };
+		if (!(trace > 1e-24 * size)) return xy;
 		const times = v => {
 			const out = new Float64Array(N);
 			for (let i = 0; i < N; i++) { let s = 0; for (let j = 0; j < N; j++) s += C[i * N + j] * v[j]; out[i] = s; }
@@ -560,7 +562,7 @@
 			xy[2 * k] = s1 / Math.sqrt(N);
 			xy[2 * k + 1] = s2 / Math.sqrt(N);
 		}
-		return { xy, share: (dot(e1, times(e1)) + dot(e2, times(e2))) / trace };
+		return xy;
 	}
 	// turn, and mirror if that fits better, a layer's ring onto the layer
 	// before's: the orthogonal 2 × 2 R that brings X R closest to P (Procrustes)
@@ -739,12 +741,10 @@
 	// Shape: each layer's ring on its plane, its length against √χ a layer, and
 	// the Jacobian's singular values
 	function shape(chi, fp) {
-		const H = ring(), rings = [], share = [], len = [], guide = [];
+		const H = ring(), rings = [], len = [], guide = [];
 		for (let l = 1; l <= S.L; l++) {
-			const p = plane2(H[l]);
-			if (l > 1) align(p.xy, rings[l - 1]);
-			rings[l] = p.xy;
-			share[l] = p.share;
+			rings[l] = plane2(H[l]);
+			if (l > 1) align(rings[l], rings[l - 1]);
 			len[l] = ringLength(H[l]);
 		}
 		// √χ a layer, χ at each layer's own q, from layer 1's length
@@ -756,7 +756,7 @@
 		const ceiling = c < 0.99 ? K * Math.sqrt(2 * fp.q * (1 - c)) : NaN;
 		let reach = 0;
 		for (const xy of rings.slice(1)) for (let k = 0; k < K; k++) reach = Math.max(reach, Math.hypot(xy[2 * k], xy[2 * k + 1]));
-		return { rings, share, len, guide, ceiling, reach, sv: jacobian(fp.q) };
+		return { rings, len, guide, ceiling, reach, sv: jacobian(fp.q) };
 	}
 	// mean field's q by layer from unit inputs, χ at each layer's q, the fixed points, and the view's own.
 	// Under a norm the activation reads ẑ of variance 1 at every layer, and χ is over the q the norm divides by.
@@ -812,23 +812,33 @@
 	}
 
 	// ---- Units: three layers on a ground that turns ----
-	// value across (u), the layers away from the input (v), height (h). A line
+	// value across (u), the layers away from the input (v). A line
 	// is a layer's z or a, a dot a unit of the one input, the input nearest.
 	// The ground between two lines takes on their two colours as it goes, as
 	// deep as the river's values lie densely there. Between a layer's z and a
 	// each unit slides along its own path, so the river there is what the
 	// activation does, exactly; between an a line and the next z the weights mix
 	// the units rather than move them, so there the one fades into the other.
-	// Over it: the ringed unit's terms and its path through every line, each
-	// layer's W lying in the gap it acts in, and × W, Σ and σ where each happens
-	// it opens turned and tilted, so that it reads as a ground to turn and the ridges and the signs stand
-	const ground = { yaw: 0.27, pitch: 0.86 };
-	// layers, half the value axis, the a to z gap, the z to a, the room the view keeps over the far end's middle and its
-	// right corner, and how far past the near end a line is still drawn as the ground rolls
-	const FLOOR = { shown: 3, half: 2.3, gap: 1.5, pair: 0.55, room: [0.5, 0.42], edge: 0.65 };
-	const GROUND_PAD = { l: 48, r: 48, t: 54, b: 34 };   // t clear of the keys
-	const SHEET = { side: 0.85, inset: 0.05, tall: 0.5, full: 0.4 }; // W's: its side, in from the lines' ends, its ridge's height, the entry drawn darkest
-	const SIGNS = { lift: 0.12, size: 0.2, before: 0.32 };            // × W, Σ and σ: their height, their size, and how far before the sheets
+	// Over it: the ringed unit's terms and its path through every line. Under it,
+	// and on to the pane's right edge, a stripe an operation, in its colour, and
+	// on the stripes the operations on a rail, each a circle that fills as it
+	// happens, × with the layer's W lying next to it
+	// it opens square on and from straight above
+	const ground = { yaw: 0, pitch: Math.PI / 2 };
+	// layers, half the value axis, the a to z gap, the z to a, whose middle a norm's ẑ takes, and how far past the
+	// near end a line is still drawn as the ground rolls
+	const FLOOR = { shown: 3, half: 2.3, gap: 1.25, rise: 0.9, edge: 0.65 };
+	const GROUND_PAD = { l: 92, r: 30, t: 84, b: 30 };   // l for the lines' names and mean squares, t clear of the keys
+	// how far out from a line's end those are, and how far over the far line's their heading is
+	const MARGIN = { name: 8, value: 34, head: 24 };
+	// the ground's white: how far past the lines it goes, and how much of the stripes it hides
+	const SLAB = { side: 0.14, near: 0.14, far: 0.3, white: 0.78 };
+	// W's: its side, out from the lines' ends, its ridge's height, the entry drawn darkest
+	const SHEET = { side: 0.85, aside: 0.72, tall: 0.2, full: 0.4 };
+	// the circles': out from the lines' ends, their size, and the most it is of the way to the next
+	const RAIL = { aside: 0.32, r: 8.5, apart: 0.46, line: '#a7a1ab' };
+	// how far a stripe goes, past the pane's edge however the ground is turned, and how strong it is
+	const STRIPE = { far: 14, tint: 0.11 };
 	// the river: strips a gap; a cell as deep as 1 − e^(−density / scale) of most of the way from the paper to its
 	// colour; the counts lightly smoothed across the bins; and the shares of that a gap the weights mix keeps, and one
 	// the gradient has yet to reach
@@ -843,23 +853,23 @@
 	let picked = 0, spots = [];
 	// what was last drawn, a line a slot, the ease from it if one is under way, and whether the next frame is to start one
 	let laid = null, glide = null, eased = false;
-	// an orthographic view of a floor, value across (u), depth (v), height (h):
-	// turned by yaw about the upright and tilted by pitch, then scaled and placed
-	// so that the given points fit the pane inside its padding
+	// an orthographic view of a floor, value across (u) and depth (v): turned by
+	// yaw about the upright and tilted by pitch, then scaled and placed so that
+	// the given points fit the pane inside its padding
 	function sight(cam, points, pad, W, H) {
-		const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-		const flat = (u, v, h) => [u * cy - v * sy, h * cp + (v * cy + u * sy) * sp];
+		const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw), sp = Math.sin(cam.pitch);
+		const flat = (u, v) => [u * cy - v * sy, (v * cy + u * sy) * sp];
 		const at = points.map(point => flat(...point)), xs = at.map(c => c[0]), ys = at.map(c => c[1]);
 		const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
 		const w = W - pad.l - pad.r, h = H - pad.t - pad.b, s = Math.min(w / (x1 - x0), h / (y1 - y0));
 		const ox = pad.l + (w - s * (x1 - x0)) / 2 - s * x0, oy = pad.t + (h - s * (y1 - y0)) / 2 + s * y1;
-		return (u, v, h) => { const [x, y] = flat(u, v, h); return [ox + s * x, oy - s * y]; };
+		return (u, v) => { const [x, y] = flat(u, v); return [ox + s * x, oy - s * y]; };
 	}
 	// layer l as far as the clock has made it: its sums with the terms that are in, then the norm and the activation each
 	// sliding the units on to the next line
 	function rise(l, v, reads, line) {
 		const u = made(l), count = N * beat(u, BEAT.sum), norm = NORMS[S.norm], levels = norm ? beat(u, BEAT.norm) : 0, acts = beat(u, BEAT.act);
-		const z = data.one[l], hat = normalise(z), { pair } = FLOOR;
+		const z = data.one[l], hat = normalise(z), pair = FLOOR.rise / (norm ? 2 : 1);
 		return {
 			l, reads, count,
 			sums: line('sum', l, v, ...(count < N ? adding(l, count) : [z, summed(l)]), u > 0),
@@ -887,15 +897,15 @@
 			if (row.count) turn(reads, 'back', ...falling(l, row.count));
 		}
 	}
-	// this frame's scene: the view, fitted to the ground's corners with room over its far end for the sheets'
-	// ridges and the signs, and the lines and layers in it. A line has what it holds, its values for the one
-	// input, how far from the input it lies and will rest (v, home), its second moment and its spread over the
-	// river's inputs, whether it is made yet (there) and whether its layer is the bold one. A layer has its two
-	// lines, z and a, with ẑ between them under a norm, the line it reads, and how many of its terms are in
+	// this frame's scene: the view, fitted to the ground and the sheets beside it, and the lines and layers in it.
+	// A line has what it holds, its values for the one input, how far from the input it lies and will rest (v,
+	// home), its second moment and its spread over the river's inputs, whether it is made yet (there), whether its
+	// layer is the bold one, and how much of it shows (seen). A layer has its two lines, z and a, with ẑ between
+	// them under a norm, the line it reads, and how many of its terms are in
 	function scene(cv) {
-		const { cx, W, H } = fitCanvas(cv), act = ACTS[S.act], R = SIGNAL.range, { shown, half, gap, pair, room } = FLOOR;
-		const pitch = gap + (NORMS[S.norm] ? 2 : 1) * pair, deep = shown * pitch, down = tau > S.L;
-		const project = sight(ground, [[-half, 0, 0], [half, 0, 0], [-half, deep, 0], [half, deep, 0], [0, deep, room[0]], [half, deep, room[1]]], GROUND_PAD, W, H);
+		const { cx, W, H } = fitCanvas(cv), act = ACTS[S.act], R = SIGNAL.range, { shown, half, gap, rise: high } = FLOOR, out = half + SHEET.aside + SHEET.side;
+		const pitch = gap + high, deep = shown * pitch, down = tau > S.L;
+		const project = sight(ground, [[-half, 0], [out, 0], [-half, deep], [out, deep]], GROUND_PAD, W, H);
 		const across = value => within(value, [-R, R]) / R * half;
 		// the ground rolls as a step begins, so that the layer being made is the last of those shown, or coming down the first
 		const step = Math.max(1, Math.ceil(tau)), bold = layerAt(step);
@@ -903,30 +913,44 @@
 		const back = rolled(step - 1) + (rolled(step) - rolled(step - 1)) * beat(tau - step + 1, BEAT.roll), near = Math.floor(back);
 		const place = l => (l - 1 - back) * pitch;
 		const line = (kind, l, home, values, { moment, wide, quant }, there = true, v = home) =>
-			({ kind, l, home, v, values, moment, wide, quant, there, ghost: false, mixes: kind === 'sum', bold: l === bold });
+			({ kind, l, home, v, values, moment, wide, quant, there, ghost: false, mixes: kind === 'sum', bold: l === bold, seen: 1 });
 		const given = near > 0
 			? line('out', near, place(near + 1), normalise(data.one[near]).map(act.f), handed(near))
 			: line('input', 0, place(1), net.x, handed(0));
 		const rows = [];
 		for (let l = near + 1; l <= S.L && place(l) + pitch < deep + 0.02; l++) rows.push(rise(l, place(l) + gap, rows.length ? rows[rows.length - 1].out : given, line));
-		const lines = [given, ...rows.flatMap(r => [r.sums, ...(r.level ? [r.level] : []), r.out])];
-		if (down) descend(lines, rows);
-		// a button's change eases each line in from what its slot last drew; then where its units fall
-		if (eased) glide = laid && laid.length === lines.length && !reduced.matches ? { from: laid, t0: performance.now() } : null;
+		const stacked = () => [given, ...rows.flatMap(r => [r.sums, ...(r.level ? [r.level] : []), r.out])];
+		if (down) descend(stacked(), rows);
+		// a button's change eases each line in from what its slot last drew. A norm's line comes out of the sums' it is
+		// made from, and once the norm is off goes back into them
+		const places = () => ['given', ...rows.flatMap((r, i) => ['z', ...(r.level ? ['ẑ'] : []), 'a'].map(k => k + i))];
+		const held = from => from && places().every(k => from[k] || from[k.replace('ẑ', 'z')]);
+		if (eased) {
+			const from = laid, known = held(from) && !reduced.matches;
+			const leaves = known && !NORMS[S.norm] && from.ẑ0, comes = known && NORMS[S.norm] && !from.ẑ0;
+			glide = known ? { from, leaves, t0: performance.now(), ms: leaves || comes ? SPLIT_MS : GLIDE_MS } : null;
+		}
 		eased = false;
-		const e = glide ? ease(Math.min(1, (performance.now() - glide.t0) / GLIDE_MS)) : 1;
-		const KEYS = ['values', 'wide', 'quant'];
-		lines.forEach((k, i) => {
-			if (glide) for (const key of KEYS) k[key] = blend(glide.from[i][key], k[key], e);
-			k.at = Array.from(k.values, value => project(across(value), k.v, 0));
+		// stepped on while it eases, to lines it has not drawn, it is there at once
+		if (glide && !held(glide.from)) glide = null;
+		const e = glide ? ease(Math.min(1, (performance.now() - glide.t0) / glide.ms)) : 1;
+		if (glide && glide.leaves) for (const r of rows) r.level = { ...r.sums, kind: r.sums.kind === 'gated' ? 'slope' : 'norm', mixes: false, seen: 0 };
+		const lines = stacked(), KEYS = ['values', 'wide', 'quant'], HELD = ['v', 'home', 'seen'];
+		places().forEach((name, i) => {
+			const k = lines[i];
+			if (glide) {
+				const was = glide.from[name] || { ...glide.from[name.replace('ẑ', 'z')], seen: 0 };
+				for (const key of KEYS) k[key] = blend(was[key], k[key], e);
+				for (const key of HELD) k[key] = was[key] + (k[key] - was[key]) * e;
+			}
+			k.at = Array.from(k.values, value => project(across(value), k.v));
 		});
-		laid = lines.map(k => Object.fromEntries(KEYS.map(key => [key, k[key]])));
+		laid = {};
+		places().forEach((name, i) => { if (lines[i].seen) laid[name] = Object.fromEntries([...KEYS, ...HELD].map(key => [key, lines[i][key]])); });
 		if (e >= 1) glide = null;
-		// how long a unit across the ground is on the pane, for the signs' size, which seen from above a unit of height is not
-		const [ox, oy] = project(0, 0, 0), [ux, uy] = project(1, 0, 0);
 		cx.font = FONT;
 		cx.lineJoin = 'round';
-		return { cx, act, R, half, deep, project, across, down, rows, lines, live: lines.filter(k => k.there && !k.ghost), px: Math.hypot(ux - ox, uy - oy) };
+		return { cx, W, act, R, half, deep, project, across, down, rows, lines, live: lines.filter(k => k.there && !k.ghost) };
 	}
 	// how densely QN quantiles lie in each of SIGNAL's bins, lightly smoothed, as a share of the deepest the colour goes
 	function density(q) {
@@ -946,22 +970,21 @@
 	// the river, a strip at a time from the input up: exact where the norm or the activation moves each
 	// unit, its quantiles carried across; faded from one line to the next where the weights mix them
 	function river({ cx, project, half, lines }) {
-		const { bins } = SIGNAL, bw = 2 * half / bins, paper = rgb(INK.paper), own = lines.map(k => density(k.quant));
+		const { bins } = SIGNAL, bw = 2 * half / bins, own = lines.map(k => density(k.quant));
 		for (let i = 0; i + 1 < lines.length; i++) {
 			const a = lines[i], b = lines[i + 1], moved = !b.mixes, from = rgb(KIND[a.kind]), to = rgb(KIND[b.kind]);
 			// none between a line and one not made yet, one rolled past the near end, or one the gradient has reached and one it has not
 			if (!a.there || !b.there || a.v < -FLOOR.edge || a.ghost !== b.ghost) continue;
 			const most = RIVER.most * (a.ghost ? RIVER.ghost : 1);
 			for (let t = 0; t < RIVER.steps; t++) {
-				const f = (t + 0.5) / RIVER.steps, colour = from.map((c, j) => c + (to[j] - c) * f);
+				const f = (t + 0.5) / RIVER.steps, colour = from.map((c, j) => Math.round(c + (to[j] - c) * f));
 				const d = moved ? density(a.quant.map((x, j) => x + (b.quant[j] - x) * f)) : own[i].map((x, j) => RIVER.mixed * (x + (own[i + 1][j] - x) * f));
 				const v0 = a.v + (b.v - a.v) * t / RIVER.steps, v1 = a.v + (b.v - a.v) * (t + 1) / RIVER.steps;
 				for (let k = 0; k < bins; k++) {
 					if (d[k] < 0.02) continue;
-					// a cell a hair wider than its bin, so that no seam shows between two
-					const u0 = -half + k * bw, u1 = u0 + bw + 0.003;
-					cx.fillStyle = `rgb(${paper.map((g, j) => Math.round(g + (colour[j] - g) * most * d[k])).join(', ')})`;
-					path(cx, [project(u0, v0, 0), project(u1, v0, 0), project(u1, v1, 0), project(u0, v1, 0)]);
+					const u0 = -half + k * bw, u1 = u0 + bw;
+					cx.fillStyle = `rgba(${colour.join(', ')}, ${(most * d[k]).toFixed(3)})`;
+					path(cx, [project(u0, v0), project(u1, v0), project(u1, v1), project(u0, v1)]);
 					cx.fill();
 				}
 			}
@@ -973,7 +996,7 @@
 		cx.strokeStyle = 'rgba(60, 50, 40, 0.3)';
 		cx.lineWidth = 0.7;
 		for (const share of TENTHS) {
-			const at = live.map(k => project(across(k.quant[Math.floor(share * QN)]), k.v, 0));
+			const at = live.map(k => project(across(k.quant[Math.floor(share * QN)]), k.v));
 			for (let i = 0; i + 1 < live.length; i++) {
 				cx.setLineDash(live[i + 1].mixes ? [1, 2.5] : []);
 				path(cx, [at[i], at[i + 1]]);
@@ -986,16 +1009,16 @@
 	function ticks({ cx, project, across, deep }) {
 		cx.lineWidth = 1;
 		cx.strokeStyle = INK.grid;
-		path(cx, [project(0, 0, 0), project(0, deep, 0)]);
+		path(cx, [project(0, 0), project(0, deep)]);
 		cx.stroke();
 		cx.strokeStyle = INK.frame;
 		cx.fillStyle = INK.text;
 		cx.textAlign = 'center';
 		for (const value of TICKS) {
-			const [x, y] = project(across(value), 0, 0);
+			const [x, y] = project(across(value), 0);
 			path(cx, [[x, y], [x, y + 3]]);
 			cx.stroke();
-			cx.fillText(tickText(value), x, y + 13);
+			cx.fillText(tickText(value), x, y + 21);
 		}
 	}
 	// a layer's weights as a picture, a pixel an entry, as strong as the entry
@@ -1012,23 +1035,9 @@
 		cx.putImageData(image, 0, 0);
 		return (data.tiles[l] = cv);
 	}
-	// a ridge standing on the ground between two points of a line, its heights as shares of how tall it may stand
-	function stand({ cx, project }, heights, u0, u1, v, tall, colour, width, wash) {
-		const step = (u1 - u0) / heights.length, points = [project(u0, v, 0)];
-		for (let k = 0; k < heights.length; k++) points.push(project(u0 + (k + 0.5) * step, v, tall * heights[k]));
-		points.push(project(u1, v, 0));
-		path(cx, points);
-		cx.globalAlpha = wash;
-		cx.fillStyle = colour;
-		cx.fill();
-		cx.globalAlpha = 1;
-		cx.strokeStyle = colour;
-		cx.lineWidth = width;
-		cx.stroke();
-	}
 	// text laid along the ground from a point, in the direction of the lines
 	function along({ cx, project }, text, u, v, dx, dy, colour) {
-		const [x, y] = project(u, v, 0), [x1, y1] = project(u + 1, v, 0);
+		const [x, y] = project(u, v), [x1, y1] = project(u + 1, v);
 		cx.save();
 		cx.translate(x, y);
 		cx.rotate(Math.atan2(y1 - y, x1 - x));
@@ -1041,8 +1050,8 @@
 	// entries behind it and its name before it; on it the ringed unit's row as far as its terms are in, with the
 	// column the next comes from, or on the way back its column as far as they are, from the top
 	function lie(sc, l, u, v, count) {
-		const { cx, project, down } = sc, side = SHEET.side, name = `W${exeSup(l)}`;
-		const near = project(u, v, 0), right = project(u + side, v, 0), far = project(u, v + side, 0);
+		const { cx, project, down } = sc, side = SHEET.side;
+		const near = project(u, v), right = project(u + side, v), far = project(u, v + side);
 		cx.save();
 		cx.transform((right[0] - near[0]) / N, (right[1] - near[1]) / N, (far[0] - near[0]) / N, (far[1] - near[1]) / N, near[0], near[1]);
 		cx.imageSmoothingEnabled = false;
@@ -1052,21 +1061,21 @@
 		cx.restore();
 		cx.strokeStyle = INK.frame;
 		cx.lineWidth = 1;
-		path(cx, [near, right, project(u + side, v + side, 0), far, near]);
+		path(cx, [near, right, project(u + side, v + side), far, near]);
 		cx.stroke();
 		const own = side * (picked + 0.5) / N, far1 = side * count / N, adds = count > 0 && count < N;
 		const mark = (colour, width, from, to) => {
 			cx.strokeStyle = colour;
 			cx.lineWidth = width;
-			path(cx, [project(...from, 0), project(...to, 0)]);
+			path(cx, [project(...from), project(...to)]);
 			cx.stroke();
 		};
 		if (down) mark(INK.grad, 1.6, [u + own, v], [u + own, v + far1]);
 		else mark('#000000', 1.6, [u, v + own], [u + far1, v + own]);
 		if (adds && !down) mark(INK.weight, 1.2, [u + far1, v], [u + far1, v + side]);
-		stand(sc, entries(l), u, u + side, v + side, SHEET.tall, INK.weight, 1.3, 0.14);
-		along(sc, name, u, v, 2, 11, INK.weight);
-		along(sc, adds ? `, ${Math.round(count)} of ${N} terms` : `, Var W ${fmt(+(S.w / net.fanIn).toPrecision(2))}`, u, v, 2 + cx.measureText(name).width, 11, INK.text);
+		ridge(cx, entries(l), (share, h) => project(u + side * share, v + side + SHEET.tall * h), INK.weight);
+		// its name beside it, level with its ×
+		along(sc, `W${exeSup(l)}`, u + side, v + side / 2, 5, 4, INK.weight);
 	}
 	// what a sum of the ringed unit's is made of, a link a term from where it starts to the sum, as thick and as strong as
 	// the term is large against the largest, solid where it adds and dashed where it takes away; one still on its way
@@ -1120,12 +1129,12 @@
 			if (!k.there) continue;
 			cx.fillStyle = KIND[k.kind];
 			if (k.ghost) {
-				cx.globalAlpha = 0.16;
+				cx.globalAlpha = 0.16 * k.seen;
 				for (const at of k.at) { dot(at); cx.fill(); }
 				cx.globalAlpha = 1;
 				continue;
 			}
-			cx.globalAlpha = 0.9;
+			cx.globalAlpha = 0.9 * k.seen;
 			cx.strokeStyle = '#ffffff';
 			cx.lineWidth = 2 * DOT.rim;
 			for (const at of k.at) { dot(at); cx.stroke(); }
@@ -1136,76 +1145,121 @@
 				Math.abs(k.values[i]) > R ? cx.stroke() : cx.fill();
 				spots.push([...at, i]);
 			});
-			cx.globalAlpha = 1;
+			cx.globalAlpha = k.seen;
 			dot(k.at[picked], DOT.ring);
 			cx.fill();
 			cx.strokeStyle = '#000000';
 			cx.lineWidth = 1.4;
 			cx.stroke();
+			cx.globalAlpha = 1;
 		}
 	}
-	// a sign floating over the ground, facing the viewer whatever the turn, as large as the scene is near
-	function float({ cx, project, px }, text, u, v, italic) {
-		const [x, y] = project(u, v, SIGNS.lift);
-		cx.font = `${italic ? 'italic ' : ''}${Math.round(SIGNS.size * px)}px ${SERIF}`;
-		cx.textAlign = 'center';
-		cx.textBaseline = 'middle';
-		cx.lineWidth = 4;
-		cx.strokeStyle = '#ffffff';
-		cx.strokeText(text, x, y);
-		cx.fillStyle = INK.sign;
-		cx.fillText(text, x, y);
-		cx.textBaseline = 'alphabetic';
+	// the operations of the layers shown, each from a line to the next: its kind, whether it has happened, how much
+	// of it shows, and its colour, its own going up and the gradient's coming back
+	function operations({ rows, down }) {
+		const colour = kind => !down ? INK[kind] : kind === 'weight' ? INK.grad : INK.gate;
+		const op = (kind, from, to, done, seen = 1) => ({ kind, from: from.home, to: to.home, done, seen, colour: colour(kind) });
+		return rows.flatMap(({ reads, sums, level, out, count, gate }) => [
+			op('weight', reads, sums, down ? count > 0 : sums.there),
+			...(level ? [op('norm', sums, level, down ? !sums.ghost : level.there, level.seen)] : []),
+			op('act', level || sums, out, down ? gate > 0 : out.there),
+		]).filter(o => o.from > -FLOOR.edge);
+	}
+	// a stripe an operation, from the ground's left edge to the pane's right, rubbed out under the title, and the
+	// ground's white over them
+	function stripes({ cx, W, project, half, deep }, ops) {
+		const quad = (u0, u1, v0, v1, colour, alpha) => {
+			cx.globalAlpha = alpha;
+			cx.fillStyle = colour;
+			path(cx, [project(u0, v0), project(u1, v0), project(u1, v1), project(u0, v1)]);
+			cx.fill();
+			cx.globalAlpha = 1;
+		};
+		for (const { from, to, seen, colour } of ops) quad(-half - SLAB.side, STRIPE.far, from, to, colour, STRIPE.tint * seen);
+		const top = GROUND_PAD.t, fade = cx.createLinearGradient(0, top / 2, 0, 1.3 * top);
+		fade.addColorStop(0, '#000000');
+		fade.addColorStop(1, '#00000000');
+		cx.globalCompositeOperation = 'destination-out';
+		cx.fillStyle = fade;
+		cx.fillRect(0, 0, W, 1.3 * top);
+		cx.globalCompositeOperation = 'source-over';
+		quad(-half - SLAB.side, half + SLAB.side, -SLAB.near, deep + SLAB.far, '#ffffff', SLAB.white);
+	}
+	// the operations on their rail, each W led to its ×. The circles are as large as they can be and stay apart,
+	// however the ground is turned
+	function rail({ cx, project, half, down }, ops) {
+		const at = v => project(half + RAIL.aside, v), says = { weight: '×', norm: '÷', act: down ? 'φ′' : 'φ' };
+		const [x0, y0] = at(0), [x1, y1] = at(FLOOR.rise / (NORMS[S.norm] ? 2 : 1)), r = Math.min(RAIL.r, RAIL.apart * Math.hypot(x1 - x0, y1 - y0));
+		stroke(cx, [at(ops[0].from), at(ops.at(-1).to)], RAIL.line, 1.1);
+		for (const { kind, from, to, done, seen, colour } of ops) {
+			const v = (from + to) / 2, [x, y] = at(v);
+			cx.globalAlpha = seen;
+			if (kind === 'weight') stroke(cx, [[x, y], project(half + SHEET.aside, v)], RAIL.line, 1.1);
+			cx.fillStyle = done ? colour : '#ffffff';
+			disc(cx, [x, y], r);
+			cx.strokeStyle = done ? colour : RAIL.line;
+			cx.lineWidth = 1.1;
+			cx.stroke();
+			cx.font = `${kind === 'act' ? 'italic ' : ''}${1.5 * r}px ${SERIF}`;
+			label(cx, says[kind], x, y + r / 2, 'center', done ? '#ffffff' : INK.text);
+		}
+		cx.globalAlpha = 1;
 		cx.font = FONT;
 	}
-	// each line named at its left end, the bold layer's in black, with its second moment along it once it is there
-	function names(sc) {
-		const { cx, project, half, lines } = sc;
-		for (const { kind, l, home, moment, bold, there, ghost } of lines) {
-			const [x, y] = project(-half, home, 0), ink = bold ? '#000000' : INK.text;
-			cx.textAlign = 'right';
-			cx.fillStyle = ink;
+	// each line named at its left end, the bold layer's in black, and out from that its mean square once it is there
+	function names({ cx, project, half, lines }) {
+		for (const { kind, l, home, moment, bold, there, ghost, seen } of lines) {
+			cx.globalAlpha = seen;
+			const [x, y] = project(-half, home), ink = bold ? '#000000' : INK.text;
 			cx.font = NAME;
-			cx.fillText(l ? LETTER[kind] + exeSup(l) : kind === 'input' ? 'x' : 'δx', x - 6, y + 3);
+			label(cx, l ? LETTER[kind] + exeSup(l) : kind === 'input' ? 'x' : 'δx', x - MARGIN.name, y + 4, 'right', ink);
 			cx.font = FONT;
-			if (there && !ghost) along(sc, `E ${LETTER[kind]}² ${fmt(+moment.toPrecision(2))}`, -half, home, 6, -5, ink);
+			if (there && !ghost) label(cx, fmt(moment, 2), x - MARGIN.value, y + 4, 'right', ink);
 		}
+		cx.globalAlpha = 1;
+		const [x, y] = project(-half, lines.at(-1).home);
+		label(cx, 'mean square', x - MARGIN.name, y - MARGIN.head, 'right', INK.soft);
 	}
-	// the pane's title, and its keys on a line of their own under it
+	// the pane's title, and its keys on two lines under it, the dots' and then the strokes' and the sheets'
 	function titled({ cx, act, rows, down }) {
 		const norm = NORMS[S.norm], from = rows[0].l, to = rows[rows.length - 1].l;
-		const tug = [[INK.weight, '— adds'], [INK.weight, '╌ takes away']];
+		const strokes = [[INK.weight, '— adds'], [INK.weight, '╌ takes away'], ...(down ? [] : [[INK.text, `┄ ${100 * WIDE}%`]]),
+			[INK.weight, `■ Var W ${fmt(S.w / net.fanIn, 2)}`]];
 		heading(cx, down ? `Layers ${to} to ${from}, the gradient coming back` : `Layers ${from} to ${to}, unit by unit`);
 		keyed(cx, down
-			? [[INK.grad, '● δa = Wᵀδz'], ...(norm ? [[INK.gate, '● δẑ = φ′(ẑ) δa, δz back through the norm']] : [[INK.gate, '● δz = φ′(z) δa']]), ...tug]
+			? [[INK.grad, '● δa = Wᵀδz'], ...(norm ? [[INK.gate, '● δẑ = φ′(ẑ) δa, δz back through the norm']] : [[INK.gate, '● δz = φ′(z) δa']])]
 			: [...(from > 1 ? [] : [[INK.input, '● x']]), [INK.ink, '● z = Wa + b'], ...(norm ? [[INK.norm, `● ẑ = ${norm.label}(z)`]] : []),
-				[INK.act, `● a = ${coded(act)}`], ...tug, [INK.text, `┄ ${100 * WIDE}%`]], 10, 32);
+				[INK.act, `● a = ${coded(act)}`]], 10, 32);
+		keyed(cx, strokes, 10, 46);
 	}
 	function drawGround(cv) {
-		const sc = scene(cv), { cx, project, across, half, deep, down, rows, lines, live } = sc;
+		const sc = scene(cv), { cx, project, across, half, deep, rows, lines, live } = sc, ops = operations(sc);
 		spots = [];
+		stripes(sc, ops);
 		// a hairline at each tick, under the river; ticks draws 0's again over it
 		cx.lineWidth = 1;
 		cx.strokeStyle = INK.grid;
-		for (const value of TICKS) { path(cx, [project(across(value), 0, 0), project(across(value), deep, 0)]); cx.stroke(); }
+		for (const value of TICKS) { path(cx, [project(across(value), 0), project(across(value), deep)]); cx.stroke(); }
 		river(sc);
 		ticks(sc);
 		flow(sc);
 		// the lines over it, one not made yet in grey
 		cx.lineWidth = 1.2;
-		for (const { home, there } of lines) {
+		for (const { home, there, seen } of lines) {
+			cx.globalAlpha = seen;
 			cx.strokeStyle = there ? '#ffffff' : INK.grid;
-			path(cx, [project(-half, home, 0), project(half, home, 0)]);
+			path(cx, [project(-half, home), project(half, home)]);
 			cx.stroke();
 		}
+		cx.globalAlpha = 1;
 		// the span that holds WIDE of each line's values, dashed, from the input up
 		cx.setLineDash([1.5, 2.5]);
 		cx.strokeStyle = INK.frame;
 		cx.lineWidth = 1;
-		for (const end of [0, 1]) { path(cx, live.map(k => project(across(k.wide[end]), k.v, 0))); cx.stroke(); }
+		for (const end of [0, 1]) { path(cx, live.map(k => project(across(k.wide[end]), k.v))); cx.stroke(); }
 		cx.setLineDash([]);
-		// each W lying in the gap it acts in, at the river's right
-		const u = half - SHEET.inset - SHEET.side;
+		// each W beside the gap it acts in
+		const u = half + SHEET.aside;
 		for (const { l, reads, count } of rows) if (reads.home > -FLOOR.edge) lie(sc, l, u, reads.home + (FLOOR.gap - SHEET.side) / 2, count);
 		// the ringed unit's terms, its path through every line, and the dots
 		terms(sc);
@@ -1214,15 +1268,7 @@
 		path(cx, live.map(k => k.at[picked]));
 		cx.stroke();
 		beads(sc);
-		// the signs in a column just before the sheets, read from the input up: × W and Σ in the gap the
-		// weights act in, × W near the line they read and Σ near the sums, the norm's between z and ẑ, and
-		// σ between what the activation reads and a; on the way back Wᵀ takes in the sums' line, and φ′ is σ's
-		for (const { reads, sums, level, out } of rows) {
-			const signs = down ? ['Σ', '× Wᵀ'] : ['× W', 'Σ'];
-			if (reads.home > -FLOOR.edge) signs.forEach((sign, i) => float(sc, sign, u - SIGNS.before, reads.home + FLOOR.gap * [0.3, 0.72][i]));
-			if (level) float(sc, NORMS[S.norm].sign, u - SIGNS.before, (sums.home + level.home) / 2);
-			float(sc, down ? '× φ′' : 'σ', u - SIGNS.before, ((level || sums).home + out.home) / 2, true);
-		}
+		rail(sc, ops);
 		names(sc);
 		// the ringed unit numbered over its dot on the farthest line
 		const [x, y] = live[live.length - 1].at[picked];
@@ -1293,7 +1339,7 @@
 	// from right to left ----
 	// Four boxes in two columns: the sums over their mean square, and the activation, `wide` across, over the spread of
 	// what it makes, the lower two `low` tall, with a band over the mean square for its number
-	const LAYER = { l: 40, r: 14, t: 46, b: 22, wide: 104, gap: 32, low: 46, band: 14, room: 10, ridge: 34, steps: 160 };
+	const LAYER = { l: 40, r: 14, t: 46, b: 22, wide: 104, gap: 24, low: 46, band: 14, room: 10, ridge: 34, steps: 160 };
 	const AXES = [1, 1.5, 2, 3, 4, 5, 7.5, 10], REACH = 2.9; // an axis ends at one of these times a power of ten, past so many σ
 	function axisFor(...sets) {
 		const most = REACH * Math.sqrt(Math.max(...sets.map(meanSq)));
@@ -1586,47 +1632,21 @@
 		heading(cx, 'Singular values of ∂zᴸ/∂z¹', [INK.soft, 'from one input at q*']);
 	}
 
-	// the bold layer's gradient on the way back, and without a norm the same from the layer above's
-	function gradients() {
-		const l = S.layer, slope = meanSq(data.H[l].map(ACTS[S.act].d)), above = data.m2b[l + 1];
-		return [
-			['E δz²', `${fmt(data.m2b[l])} <span>measured</span>`],
-			...(NORMS[S.norm] || l === S.L ? [] : [['σw² E φ′² E δz²', `${fmt(S.w * slope * above)} <span>= ${fmt(S.w)} × ${fmt(slope)} × ${fmt(above)}, from layer ${l + 1}</span>`]]),
-		];
-	}
-
-	// ---- the views: what each pane draws and says it is, and the view's readings ----
+	// ---- the views: what each pane draws and says it is ----
 	const VIEWS = {
 		units: {
-			main: [drawGround, 'Three layers of the stack on a ground that turns: each unit a dot at its value on its layer’s line, the ground coloured by how densely the values lie, the terms of one unit’s sum, and each layer’s weights as a sheet with the ridge of its entries; point at a unit to follow it, drag to turn'],
+			main: [drawGround, 'Three layers of the stack on a ground that turns: each unit a dot at its value on its layer’s line, the ground coloured by how densely the values lie, the terms of one unit’s sum, a stripe for each operation and a circle that fills as it happens, and each layer’s weights as a sheet with the ridge of its entries; point at a unit to follow it, drag to turn'],
 			top: [drawValues, 'Every layer’s values as a column, darker where they lie densely, and its gradient’s under them, each against mean field’s ±2 standard deviations; press a column to go to its layer'],
 			foot: [drawLayer, 'The bold layer’s 64 sums a term at a time inside ±2 standard deviations, their mean square under them against the variance, and the activation the sums go through; on the way back its slope, and the sums of the gradient below'],
-			read: () => {
-				if (S.at > S.L) return gradients();
-				const l = S.layer, n = net.fanIn, taken = handed(l - 1).moment, read = l > 1 ? 'a' : 'x', norm = NORMS[S.norm];
-				return [
-					['E z²', `${fmt(data.m2[l])} <span>measured</span>`],
-					[`n Var W E ${read}² + σb²`, `${fmt(S.w * taken + S.b)} <span>= ${n} × ${fmt(S.w / n)} × ${fmt(taken)} + ${fmt(S.b)}</span>`],
-					...(norm ? [['E ẑ²', `${fmt(levelled(l).moment)} <span>after ${norm.label}</span>`]] : []),
-				];
-			},
 		},
 		shape: {
 			main: [drawRing, 'A ring of inputs layer by layer, each on its own top two principal components, laid along the depth as a tube; drag to turn'],
 			top: [drawLength, 'The ring’s length by layer, measured as dots, against √χ a layer'],
 			foot: [drawJacobian, 'Histogram of the input-output Jacobian’s singular values on a log scale'],
-			read: () => {
-				const sv = data.sv, ms2 = sv.reduce((s, x) => s + x * x, 0) / sv.length, near = sv.filter(x => x >= 0.5 && x <= 2).length / sv.length;
-				return [
-					['top two components', `${fmt(100 * data.share[S.layer])}% <span>of the variance</span>`],
-					['mean σ²', `${fmt(ms2)} <span>measured</span> ${fmt(data.fp.chi ** (S.L - 1))} <span>χ₁ᴸ⁻¹</span>`],
-					['σ within ×2 of 1', `${fmt(100 * near)}%`],
-				];
-			},
 		},
 	};
 	const panes = $$('[data-pane]');
-	// what to look at, in the readings' card: a norm's where one is on, a scale's own words where its button
+	// what to look at, in the main pane's card: a norm's where one is on, a scale's own words where its button
 	// is down, else the activation's, a convolution's in Units, or Shape's phase
 	function caption() {
 		const down = method();
@@ -1639,7 +1659,6 @@
 		return OWN[S.act] || PHASES.find(p => data.fp.chi < p.below).text;
 	}
 	function readout() {
-		$('[data-out="read"]').innerHTML = VIEWS[S.view].read().map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join('');
 		$('[data-out="caption"]').textContent = caption();
 		if (S.beside === 'page') writePage();
 	}
@@ -1672,7 +1691,7 @@
 		const key = [S.act, S.norm, S.b, S.draw, S.wiring, S.L, data.rough].join(), l = S.layer;
 		if (compared.key !== key) compared = { key };
 		// a scale set by hand has a row to itself
-		const scales = SCALES.some(([w]) => w === S.w) ? SCALES : [...SCALES, [S.w, 'by hand', fmt(+(S.w / net.fanIn).toPrecision(2))]];
+		const scales = SCALES.some(([w]) => w === S.w) ? SCALES : [...SCALES, [S.w, 'by hand', fmt(S.w / net.fanIn, 2)]];
 		scalesBody.innerHTML = scales.map(([w, name, variance]) => {
 			const { m2, m2b, has } = w === S.w ? atScale(w) : compared[w] ||= atScale(w);
 			return `<tr${w === S.w ? ' class="on"' : ''}><td>${name}</td><td>${variance}</td>${has.map(yes => `<td>${yes ? '✓' : '<span class="ini-no">×</span>'}</td>`).join('')}${[m2[l], m2b[l]].map(v => `<td>${fmt(+v.toPrecision(3))}</td>`).join('')}</tr>`;
@@ -1724,7 +1743,7 @@
 		$('[data-out="b"]').textContent = fmt(S.b);
 		// the layer it is at, in Units by the pass it is on, and the field filled as far as Run has come
 		atField.textContent = `${S.view === 'shape' ? 'layer' : S.at > S.L ? 'backward' : 'forward'} ${S.layer} of ${S.L}`;
-		atField.style.setProperty('--at', 100 * S.at / last() + '%');
+		atField.style.setProperty('--at', 100 * Math.max(0, S.at - 1) / (last() - 1) + '%');
 		press('[data-act-f]', 'actF', S.act);
 		press('[data-norm]', 'norm', S.norm);
 		press('[data-draw]', 'draw', S.draw);
@@ -1801,7 +1820,7 @@
 		const { left, width } = e.currentTarget.getBoundingClientRect(), l = within(Math.ceil((e.clientX - left - STRIP.l) / (width - STRIP.l - STRIP.r) * S.L), [1, S.L]);
 		if (l !== S.layer) go(S.at > S.L ? 2 * S.L + 1 - l : l);
 	});
-	exeSeekBar(atField, share => go(Math.ceil(share * last())));
+	exeSeekBar(atField, share => go(1 + Math.round(share * (last() - 1))));
 
 	// ---- the transport: to the first step, back n, on n or to the last, greyed
 	// at the two ends; and Run, from the first to the last, a layer a step at the
@@ -1857,9 +1876,10 @@
 	// and within its own bounds; in Units the pointer also rings the unit whose
 	// dot it is on ----
 	const main = $('.ini-main');
+	// what turns in each view, how far, and how near to square on it is taken as square on
 	const TURNS = {
-		units: { cam: ground, yaw: [-1.1, 1.1], pitch: [0.15, Math.PI / 2] },
-		shape: { cam: view, yaw: [-Infinity, Infinity], pitch: [-0.2, 1.45] },
+		units: { cam: ground, yaw: [-1.1, 1.1], pitch: [0.15, Math.PI / 2], square: 0.06 },
+		shape: { cam: view, yaw: [-Infinity, Infinity], pitch: [-0.2, 1.45], square: 0 },
 	};
 	function pick(e) {
 		const box = main.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
@@ -1872,11 +1892,13 @@
 		picked = unit;
 		update(false);
 	}
+	// where the press was and how the view stood then, and whether it has gone far enough to turn it
 	let from = null;
 	main.addEventListener('pointerdown', e => {
 		if (!e.isPrimary) return;
 		if (S.view === 'units') pick(e);
-		from = [e.clientX, e.clientY];
+		const { cam } = TURNS[S.view];
+		from = { x: e.clientX, y: e.clientY, yaw: cam.yaw, pitch: cam.pitch, turns: false };
 		main.setPointerCapture(e.pointerId);
 	});
 	main.addEventListener('lostpointercapture', () => { from = null; });
@@ -1886,10 +1908,12 @@
 			if (S.view === 'units') pick(e);
 			return;
 		}
-		const { cam, yaw, pitch } = TURNS[S.view];
-		cam.yaw = within(cam.yaw + (e.clientX - from[0]) * 0.01, yaw);
-		cam.pitch = within(cam.pitch + (e.clientY - from[1]) * 0.01, pitch);
-		from = [e.clientX, e.clientY];
+		const { cam, yaw, pitch, square } = TURNS[S.view], dx = e.clientX - from.x, dy = e.clientY - from.y;
+		from.turns ||= Math.hypot(dx, dy) > SLIP_PX;
+		if (!from.turns) return;
+		cam.yaw = within(from.yaw + dx * 0.01, yaw);
+		if (Math.abs(cam.yaw) < square) cam.yaw = 0;
+		cam.pitch = within(from.pitch + dy * 0.01, pitch);
 		update(false);
 	});
 

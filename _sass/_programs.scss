@@ -11,6 +11,8 @@
 
 // grey text on the toolbar's face, main.$face, at 4.6:1
 $exe-mute: #4d4852;
+// autograd.exe and initialiser.exe a twentieth shorter than the other programs
+$exe-short: calc(0.95 * #{main.$program-height});
 
 // sunken, as Windows 98 sinks a field or a pane
 @mixin exe-sunken {
@@ -18,8 +20,9 @@ $exe-mute: #4d4852;
 }
 
 .exe-win {
-	// each program sets its own height, below
-	@include main.pane-window(auto);
+	// one height for them all but the two at $exe-short, by which device.exe shows
+	// train.py to the end of line 29, no line cut across
+	@include main.pane-window(main.$program-height);
 	// the note's link, and a reading the program credits, moved in beside the program's own cell
 	.post_total :is(.exe-for, .exe-ref) {
 		flex: none;
@@ -290,10 +293,6 @@ $exe-mute: #4d4852;
 // optimisers, with a page of the maths down the right ----
 .opt-win {
 	width: 988px;
-
-	.post_content {
-		height: min(589px, calc(100vh - 150px));
-	}
 }
 .opt {
 	--air: #e9e7e2; // round the ground in the scene, which optimiser.js draws with
@@ -563,10 +562,6 @@ $exe-mute: #4d4852;
 // disk. ----
 .sv-win {
 	width: 831px;
-
-	.post_content {
-		height: 596px;
-	}
 }
 // the desktop's type and colours (main.$ui, $mono, $note, $navy, $face), the
 // programs' $exe-mute, and scheduler.js's purple, gold and faint grey; one gap
@@ -1320,7 +1315,6 @@ $exe-mute: #4d4852;
 	[hidden] { display: none; }
 	p { margin: 0 0 5px; line-height: 1.5; }
 	h4 { margin: 13px 0 4px; }
-	.katex { font-size: 1em; }
 	.exe-eq { margin: 2px 0 9px; }
 	[data-n] { font-variant-numeric: tabular-nums; }
 	table {
@@ -1381,24 +1375,22 @@ $exe-mute: #4d4852;
 	overflow: hidden;
 	padding-left: 14px;
 
-	&.small .katex { font-size: 0.88em; }
+	&.small .katex { font-size: 0.96em; }
 	.katex-display { margin: 3px 0; }
 	.katex-display > .katex { text-align: left; }
 }
 
 // ---- initialiser.exe: Units' ground or Shape's tube down the left, two panes
-// stacked on the right, the readings under them; what to look at is in the
-// readings' What's This? card. Three rows of toolbar at this width ----
+// stacked on the right; what to look at is first in the left one's What's This?
+// card. Three rows of toolbar at this width ----
 .ini-win {
-	width: 835px;
-
-	.post_content {
-		height: min(589px, calc(100vh - 150px));
-	}
+	width: 793px;
+	@include main.pane-window($exe-short);
 }
 .ini {
 	.exe-body {
-		grid-template-columns: minmax(0, 1fr) 360px;
+		// the charts and the page as wide as each other, so that the ground keeps its shape beside either
+		grid-template-columns: minmax(0, 1fr) 350px;
 		grid-template-rows: minmax(0, 0.86fr) minmax(0, 1.14fr);
 		grid-auto-flow: row;
 
@@ -1442,12 +1434,6 @@ $exe-mute: #4d4852;
 	.exe-at {
 		min-width: 17ch;
 	}
-	// Units goes there and back: up to the middle in its sums' blue and on in its gradients' red, white over what is to come
-	&[data-view="units"] .exe-at {
-		background: linear-gradient(#ffffff, #ffffff) 100% 0 / calc(100% - var(--at)) 100% no-repeat,
-			linear-gradient(90deg, #1d3c8f 50%, #a8322d 50%) 0 100% / 100% 2px no-repeat,
-			linear-gradient(90deg, #dbe0f0 50%, #f3dfdb 50%);
-	}
 }
 // the ground and the tube turn under a drag, which on a touch screen is not a
 // scroll
@@ -1461,15 +1447,11 @@ $exe-mute: #4d4852;
 }
 
 // ---- autograd.exe: the network and its graph in one scene, with the script and its maths down the right, for both
-// views. Orange is a gradient and blue what is saved, as autograd.js's INK has them ----
+// views. Orange is a gradient, as autograd.js's INK has it ----
 $grd-down: #de3412;
-$grd-own: #0078a1;
 .grd-win {
-	width: 988px;
-
-	.post_content {
-		height: min(589px, calc(100vh - 150px));
-	}
+	width: 939px;
+	@include main.pane-window($exe-short);
 }
 .grd {
 	// the page of maths as wide as optimiser.exe's
@@ -1487,13 +1469,6 @@ $grd-own: #0078a1;
 	.exe-lbl input[type="range"] { width: 96px; }
 	// as wide as “step 200 of 200”
 	.exe-at { min-width: 17ch; }
-	// Build goes forward in the blue of what is saved and backward in the gradients' orange, between a set-up and an update in
-	// navy, white over what is to come
-	&[data-view="build"] .exe-at {
-		background: linear-gradient(#ffffff, #ffffff) 100% 0 / calc(100% - var(--at)) 100% no-repeat,
-			linear-gradient(90deg, main.$navy var(--forward), $grd-own 0 var(--backward), $grd-down 0 var(--update), main.$navy 0) 0 100% / 100% 2px no-repeat,
-			linear-gradient(90deg, #dcdff0 var(--forward), #d6e8ef 0 var(--backward), #fbe6e1 0 var(--update), #dcdff0 0);
-	}
 }
 .grd-loss {
 	height: 112px;
@@ -1543,10 +1518,6 @@ $trn-scale: 0.95;
 .trn-win {
 	width: 988px;
 
-	.post_content {
-		// the code to the end of train.py's line 29, no line cut across
-		height: min(589px, calc(100vh - 150px));
-	}
 	// drawn a little smaller, as the toy is, not by zoom, under which offsetX comes back short
 	.trn {
 		flex: none;
@@ -2608,10 +2579,6 @@ $trn-scale: 0.95;
 // down the left; a page of the maths down the right, in the toy's face (_toy.scss) ----
 .pos-win {
 	width: 988px;
-
-	.post_content {
-		height: min(589px, calc(100vh - 150px));
-	}
 }
 .pos {
 	--air: #fbfafb; // round the shapes, as the page beside them

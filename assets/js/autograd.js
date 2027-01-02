@@ -67,16 +67,16 @@
 	const most = M => M.reduce((m, v) => Math.max(m, Math.abs(v)), 1e-12);
 
 	// ---- the scene's furniture ----
-	// the scene's ground. It is laid out at SPAN and drawn as large as there is room for, in the middle; taken is by how much
-	// and how far in, for a click to undo
+	// the scene's ground. It is laid out WIDE, its rows as far apart as fills the pane, and drawn as large as there is room for,
+	// in the middle; taken is by how much and how far in, for a click to undo
 	let taken = [1, 0];
 	function paper(cv) {
-		const { wide, high } = SPAN;
 		const { cx, W, H } = fitCanvas(cv), g = cx.createLinearGradient(0, 0, 0, H);
 		INK.paper.forEach((colour, k) => g.addColorStop(k, colour));
 		cx.fillStyle = g;
 		cx.fillRect(0, 0, W, H);
-		const k = Math.min(W / wide, H / high), left = (W - k * wide) / 2;
+		spread(WIDE * H / W);
+		const k = Math.min(W / WIDE, H / high()), left = (W - k * WIDE) / 2;
 		taken = [k, left];
 		cx.translate(left, 0);
 		cx.scale(k, k);
@@ -228,7 +228,7 @@
 
 	// ---- the building: the floors stand over one spot and a drag turns them about its upright. A place is X across, Y back
 	// and Z up, in pixels from the middle of the lowest ----
-	const HOME = [0.32, 0.48];
+	const HOME = [0.32, 0.4];
 	let [turn, tilt] = HOME;
 	const eye = (mid, F) => {
 		const c = Math.cos(turn), s = Math.sin(turn);
@@ -622,30 +622,41 @@
 	// ---- where everything stands. The graph runs upwards, a node a row, each tensor between the node that makes it and the
 	// next, and every a level with its own floor at the left. W and b are beside the nodes that take them, each with its
 	// .grad ----
-	const SPAN = { wide: 580, high: 496 };                  // what the scene is laid out in
+	const WIDE = 580, LAST = 83, APART = 9;                 // the scene's width, the last node's height, and more between layers
+	const PITCH = [38, 46];                                 // from one node to the next, the least and the most
+	const CLEAR = 20, UNDERFOOT = 47;                       // between the board and x, and it and y, and from x's middle to the scene's end
 	const R = 6.3, RA = 4.8;                                // a node's radius and an AccumulateGrad's
 	const COL = { label: 330, node: 356, acc: 404, name: 422, value: 454, grad: 504, board: [22, 558] };
-	const BASE = 454, FIRST = 417, PITCH = 40, APART = 9;   // x's height, the first node's, from one to the next, and more between layers
-	const rowOf = k => FIRST - PITCH * k - APART * within(Math.floor(k / 3), 0, L - 1);
-	const LEVELS = [BASE, ...layers.map(l => rowOf(IDS.indexOf(MADE(l)) + 0.5))], level = l => LEVELS[l];
-	const top = l => rowOf(IDS.indexOf(MADE(l))) - 32.5, foot = l => (l > 1 ? top(l - 1) : rowOf(0) + 18);    // a layer's part of the board
-	const yOf = p => (p === 'x' ? BASE : p === 'y' ? rowOf(IDS.length - 0.5) - 2 : rowOf(IDS.indexOf(takes(p))));
+	let pitch = PITCH[0];
+	const rowOf = k => LAST + pitch * (IDS.length - 1 - k) + APART * (L - 1 - within(Math.floor(k / 3), 0, L - 1));
+	const level = l => (l ? rowOf(IDS.indexOf(MADE(l)) + 0.5) : base());
+	// a layer's part of the board ends just over the tensor it hands on
+	const top = l => rowOf(IDS.indexOf(MADE(l))) - pitch / 2 - sizeOf(about(MADE(l)))[1] / 2 - 2;
+	const foot = l => (l > 1 ? top(l - 1) : rowOf(0) + 16);
+	const base = () => foot(1) + CLEAR + sizeOf(about('x'))[1] / 2, high = () => base() + UNDERFOOT;    // x's height, and the scene's
+	// the rows as far apart as makes the scene so high, and what is laid out by them again
+	function spread(to) {
+		const was = pitch, [least, most] = PITCH.map(v => { pitch = v; return high(); });
+		pitch = PITCH[0] + (PITCH[1] - PITCH[0]) * within((to - least) / (most - least), 0, 1);
+		if (pitch !== was) plan.plates = plates();
+	}
+	const yOf = p => (p === 'x' ? base() : p === 'y' ? top(L) - CLEAR - sizeOf(about('y'))[1] / 2 : rowOf(IDS.indexOf(takes(p))));
 	// how high a place h floors up is over the lowest
 	function rise(h) {
 		const l = Math.floor(h);
-		return BASE - (h > l ? level(l) + (level(l + 1) - level(l)) * (h - l) : level(l));
+		return base() - (h > l ? level(l) + (level(l + 1) - level(l)) * (h - l) : level(l));
 	}
 	const AT = {
 		node: k => [COL.node, rowOf(k)], out: k => [COL.node, rowOf(k + 0.5)],
 		mid: k => [COL.node + 9, rowOf(k + 0.5) + 3],        // a gradient, a little off the result it is at
 		value: p => [PARAMS.includes(p) ? COL.value : COL.node, yOf(p)], grad: p => [COL.grad, yOf(p)], acc: p => [COL.acc, yOf(p)],
-		way: p => [(COL.node + COL.acc + R - RA) / 2, p === 'x' ? (rowOf(0) + BASE) / 2 : yOf(p)],
+		way: p => [(COL.node + COL.acc + R - RA) / 2, p === 'x' ? (rowOf(0) + base()) / 2 : yOf(p)],
 	};
 	// a tensor's cells, W's and b's and x's and y's larger, a narrow one's wider and a single row's taller, so that each can
-	// be seen
+	// be seen, and all the larger the farther apart the rows are
 	function cellOf({ rows, cols, big, given }) {
-		if (given) return [6.4, 3.2];
-		return big ? [cols > 2 ? 3.7 : 5.4, rows > 2 ? 3 : 6] : [cols > 2 ? 3.2 : 4.4, rows > 2 ? 2.6 : 5];
+		const cell = given ? [6.4, 3.2] : big ? [cols > 2 ? 4.2 : 6, rows > 2 ? 3.3 : 6.6] : [cols > 2 ? 3.4 : 4.7, rows > 2 ? 2.65 : 5.2];
+		return cell.map(v => v * pitch / PITCH[0]);
 	}
 	const sizeOf = o => [o.cols * cellOf(o)[0], Math.min(o.rows, SHOWN) * cellOf(o)[1]];
 
@@ -801,7 +812,7 @@
 			for (const { id, sign, leaf } of OPS.filter(o => o.l === l && o.id !== 'mse')) {
 				const k = IDS.indexOf(id), y = rowOf(k), alpha = come * (s < made(id) ? 1 : s === made(id) ? 1 - share(t, 0, 0.5) : 1 - whole);
 				if (alpha <= 0) continue;
-				penLine(cx, k ? between(AT.node(k - 1), AT.node(k), R + 2, R + 2) : [[COL.node, BASE], [COL.node, y + R + 2]], INK.soft, 1, alpha, AHEAD);
+				penLine(cx, k ? between(AT.node(k - 1), AT.node(k), R + 2, R + 2) : [[COL.node, base()], [COL.node, y + R + 2]], INK.soft, 1, alpha, AHEAD);
 				if (leaf) penLine(cx, [[COL.node + R + 2, y], [COL.name - 9, y]], INK.soft, 1, alpha, AHEAD);
 				circle(cx, AT.node(k), R, sign, { planned: true, alpha });
 			}
@@ -997,7 +1008,7 @@
 	const standing = (l, i) => (WIDTHS[l] === 2 ? [i ? 0.94 : -0.94, 0] : [(i % 4 - 1.5) * 0.6, i < 4 ? 0.9 : -0.9]);
 	function unitAt(l, i) {
 		const [a, b] = standing(l, i);
-		return eye(HOUSE.at, BASE)(a * FLOOR[0] * HOUSE.size, b * FLOOR[1] * HOUSE.size, rise(l));
+		return eye(HOUSE.at, base())(a * FLOOR[0] * HOUSE.size, b * FLOOR[1] * HOUSE.size, rise(l));
 	}
 	function weights(cx, l, { come, there }) {
 		const ni = WIDTHS[l - 1], G = bw.gW[l], tops = [history().tops['W' + l], most(G)];
@@ -1061,7 +1072,7 @@
 	// wired, the axes as far as its a has come, and the wells, and so the two sides of the cloth, as far as the loss is
 	// made; come is how much of a layer's .grad there is, and pushed how long its arrows have grown
 	function drawFloors(cx, { reach, wired, lost, come, pushed }) {
-		const { cells, at: place } = fold(), spot = eye(HOUSE.at, BASE);
+		const { cells, at: place } = fold(), spot = eye(HOUSE.at, base());
 		const stood = h => HOUSE.size * (1 - Math.max(0, h - L + 1) * (1 - lost));    // the wells' heights come with the loss
 		const at = ([a, b, c = 0], h) => spot(a * HOUSE.size, b * HOUSE.size, rise(h) + c * stood(h));
 		const corner = (a, b, h) => at([a * FLOOR[0], b * FLOOR[1]], h);
@@ -1327,10 +1338,6 @@
 		$('[data-out="one"]').textContent = `${S.one + 1} of ${BATCH}`;
 		atField.textContent = training() ? `step ${s} of ${n}` : whereabouts(s);
 		atField.style.setProperty('--at', 100 * s / n + '%');
-		// where each part of the pass starts in the field, which gives each its colour
-		for (const phase of ['forward', 'backward', 'update']) {
-			atField.style.setProperty('--' + phase, 100 * plan.stops.findIndex(o => o.phase === phase) / plan.stops.length + '%');
-		}
 		ends(!s && !S.at, finished);
 		exeRunning(runBtn, running);
 		const J = training() || s >= plan.made('mse') ? ` · J = ${fmt(lossOf(fw.a))}` : '';

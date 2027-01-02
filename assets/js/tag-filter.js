@@ -146,20 +146,26 @@
 	var onScreen = new ResizeObserver(function(entries) {
 		entries.forEach(function(e) { keepOnScreen(e.target); });
 	});
-	function keepOnScreen(win) {
+	// The place asked for, or its own, is brought in before it is set, and the
+	// top first: a window below the taskbar lends the page a scrollbar, which
+	// clientWidth would be read short by
+	function keepOnScreen(win, left, top) {
 		if (phone() || !win.isConnected || win.style.position !== 'absolute') return;
-		var r = win.getBoundingClientRect();
-		var right = r.right - document.documentElement.clientWidth;
-		var below = r.bottom - document.querySelector('.taskbar').getBoundingClientRect().top;
-		win.style.left = Math.max(0, parseFloat(win.style.left) - Math.max(0, right)) + 'px';
-		win.style.top = Math.max(0, parseFloat(win.style.top) - Math.max(0, below)) + 'px';
+		var st = win.style, r = win.getBoundingClientRect();
+		if (left === undefined) {
+			left = parseFloat(st.left);
+			top = parseFloat(st.top);
+		}
+		var bar = document.querySelector('.taskbar').getBoundingClientRect().top + window.scrollY;
+		st.top = Math.max(0, Math.min(top, bar - r.height)) + 'px';
+		st.left = Math.max(0, Math.min(left, document.documentElement.clientWidth - r.width)) + 'px';
 	}
 	// once the page has its taskbar, whose markup is below this script
 	document.addEventListener('DOMContentLoaded', function() {
 		document.querySelectorAll('.wrapper, .content').forEach(function(w) { onScreen.observe(w); });
 	});
 	window.addEventListener('resize', function() {
-		document.querySelectorAll('.wrapper, .content').forEach(keepOnScreen);
+		document.querySelectorAll('.wrapper, .content').forEach(function(w) { keepOnScreen(w); });
 	});
 
 	// Random spot overlapping the open windows least (zero if possible),

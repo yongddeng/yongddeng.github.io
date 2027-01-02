@@ -1021,6 +1021,8 @@ img.task-menu-ic {
 	height: 16px;
 	object-fit: contain;
 }
+// The programs' height, and 305's, less on a short screen
+$program-height: min(589px, calc(100vh - 150px));
 // A window whose pane is chrome, the panes inside it carrying the paper. On a
 // phone the window goes back to the ordinary page
 @mixin pane-window($height) {
