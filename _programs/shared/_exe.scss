@@ -1,0 +1,281 @@
+// The programs (_programs): lil.exe, scheduler.exe and device.exe, on (D:), and
+// cs300's initialiser.exe, autograd.exe, optimiser.exe and position.exe, each in a
+// window of its own (_programs/lil/lil.js, scheduler.js, device.js, initialiser.js,
+// autograd.js, optimiser.js, position.js). A toolbar,
+// the panes their canvases fill, a row of readings and a note on what is drawn;
+// the link to the note each draws for moves into the status bar
+// (_programs/shared/exe.js). Toolbar, buttons and panes reuse the WinHelp chrome from
+// _toolbar.scss; scheduler.exe draws chat clients and a Disk Defragmenter's
+// map, and device.exe draws VS Code's.
+@use "main";
+
+// grey text on the toolbar's face, main.$face, at 4.6:1
+$exe-mute: #4d4852;
+// autograd.exe and initialiser.exe a twentieth shorter than the other programs
+$exe-short: calc(0.95 * #{main.$program-height});
+
+// sunken, as Windows 98 sinks a field or a pane
+@mixin exe-sunken {
+	@include main.sunken-field;
+}
+
+.exe-win {
+	// one height for them all but the two at $exe-short, by which device.exe shows
+	// train.py to the end of line 29, no line cut across
+	@include main.pane-window(main.$program-height);
+	// the note's link, and a reading the program credits, moved in beside the program's own cell
+	.post_total :is(.exe-for, .exe-ref) {
+		flex: none;
+		color: #000000;
+	}
+}
+
+.exe {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font: 12px/1.35 main.$ui;
+	color: #000000;
+
+	// outrank the post body's own rules
+	dl, dt, dd, p {
+		margin: 0;
+		padding: 0;
+		line-height: inherit;
+	}
+	// the reset takes these back to plain text; the maths needs them
+	i {
+		font-style: italic;
+	}
+	sub {
+		font-size: 75%;
+		vertical-align: -0.25em;
+	}
+	sup {
+		font-size: 75%;
+		vertical-align: 0.4em;
+	}
+	// the toolbar small, every program's: 11px, its rows close; a row wraps
+	// only in a window made narrower than it
+	.lit-tool {
+		flex-wrap: wrap;
+		gap: 3px;
+		min-height: 22px;
+		margin-bottom: 0;
+		padding: 2px 3px;
+		font-size: 11px;
+		white-space: nowrap;
+
+		> * {
+			flex: none;
+		}
+		output {
+			font-size: 11px;
+		}
+	}
+	.lit-btn {
+		padding: 0 7px;
+		font-size: 11px;
+	}
+	output {
+		min-width: 3ch;
+		font: 12px main.$mono;
+	}
+}
+// what the frame puts on every program's toolbar, and on the toy's, which plays
+// its pass the same way (_mixtral.scss)
+.exe, .toy {
+	// Run, the button the window is for, in bold as a default button was
+	.exe-run {
+		min-width: 64px;
+		font-weight: bold;
+	}
+	select {
+		height: 20px;
+		padding: 0 1px;
+		background: #ffffff;
+		@include exe-sunken;
+		border-radius: 0;
+		font: inherit;
+		color: #000000;
+	}
+	// greyed, as a disabled button's words are
+	select:disabled {
+		background: main.$face;
+		color: main.$shade;
+	}
+}
+.exe-lbl {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding-left: 2px;
+	color: $exe-mute;
+}
+// every slider as Windows 98's trackbar: a sunken groove, a raised thumb
+.exe input[type="range"] {
+	-webkit-appearance: none;
+	appearance: none;
+	width: 110px;
+	height: 18px;
+	margin: 0;
+	background: none;
+	cursor: pointer;
+
+	&::-webkit-slider-runnable-track {
+		height: 2px;
+		background: #ffffff;
+		border: 1px solid;
+		border-color: main.$shade #ffffff #ffffff main.$shade;
+		box-shadow: inset 1px 1px 0 #404040;
+	}
+	&::-moz-range-track {
+		height: 2px;
+		background: #ffffff;
+		border: 1px solid;
+		border-color: main.$shade #ffffff #ffffff main.$shade;
+	}
+	&::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: 9px;
+		height: 16px;
+		margin-top: -8px;
+		background: main.$face;
+		@include main.bevel;
+	}
+	&::-moz-range-thumb {
+		box-sizing: border-box;
+		width: 9px;
+		height: 16px;
+		border-radius: 0;
+		background: main.$face;
+		@include main.bevel;
+	}
+	&:focus-visible {
+		outline: 1px dotted #000000;
+		outline-offset: 1px;
+	}
+}
+
+// the panes side by side, each canvas filling its own
+.exe-body {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	grid-auto-flow: column;
+	grid-auto-columns: minmax(0, 1fr);
+	gap: 4px;
+
+	.lit-pane {
+		overflow: hidden;
+	}
+	canvas {
+		display: block;
+		width: 100%;
+		height: 100%;
+	}
+}
+
+.exe-read {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 18px;
+	padding: 3px 6px;
+
+	> div {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+	}
+	dt {
+		color: $exe-mute;
+	}
+	dd {
+		font: 700 12px main.$mono;
+		font-variant-numeric: tabular-nums;
+	}
+	// a word among a reading's numbers reads as its label does
+	dd span {
+		font: 12px main.$ui;
+		color: $exe-mute;
+	}
+}
+// a walk's colour, beside its readings
+.exe-sw {
+	display: inline-block;
+	width: 9px;
+	height: 9px;
+	margin-right: 5px;
+	border: 1px solid rgba(0, 0, 0, 0.35);
+}
+.exe-note {
+	padding: 0 6px 3px;
+	color: #303030;
+	font-size: 11.5px;
+	line-height: 1.45;
+}
+// a window that takes the keys, Space and the arrows, shows when it has them
+// from the keyboard
+.exe[tabindex] {
+	outline: none;
+
+	&:focus-visible {
+		outline: 1px dotted #000000;
+		outline-offset: -1px;
+	}
+}
+
+// ---- a run played on a clock: a player's four buttons, scheduler.exe's,
+// optimiser.exe's and device.exe's, and the time field a seek bar, scheduler.exe's
+// and device.exe's ----
+// the transport: the toolbar's buttons, square, a 12-pixel glyph each, greyed
+// and embossed where it cannot go; a second set, as device.exe's stepping into
+// and out of the forward pass, a little apart
+.exe-buttons {
+	display: flex;
+	gap: 2px;
+
+	.lit-btn {
+		width: 22px;
+		padding: 0;
+	}
+	svg {
+		display: block;
+		width: 12px;
+		height: 12px;
+		fill: currentColor;
+	}
+	.lit-btn:disabled svg {
+		filter: drop-shadow(1px 1px 0 #ffffff);
+	}
+	& + & {
+		margin-left: 3px;
+	}
+}
+// a program's views, at the right end of the toolbar's first row, where the
+// papers' window keeps its Page, Timeline and Lineage; View lists them too
+// (menubar.js)
+.exe-views {
+	display: flex;
+	gap: 3px;
+	margin-left: auto;
+}
+// where the run is, in a sunken field as a player keeps its timecode: a seek
+// bar, filled to the clock with a navy line at its foot, ticked where the
+// program marks a moment (--ticks, its script's); each program sets it as
+// wide as its longest time, so that it never pushes the controls along
+.exe-at {
+	padding: 2px 5px;
+	@include exe-sunken;
+	--at: 0px;
+	background: var(--ticks,) linear-gradient(main.$navy, main.$navy) 0 100% / var(--at) 2px no-repeat,
+		linear-gradient(#dcdff0, #dcdff0) 0 0 / var(--at) 100% no-repeat, #ffffff;
+	font: 11px main.$mono;
+	white-space: nowrap;
+	cursor: ew-resize;
+	user-select: none;
+	touch-action: none;
+}

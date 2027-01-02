@@ -1,0 +1,58 @@
+// The toolbar, its buttons and the sunken pane, which every program draws itself
+// with, as WinHelp had them
+@use "main";
+
+.lit-tool {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 3px 4px;
+	border-bottom: 1px solid main.$shade;
+	box-shadow: 0 1px 0 #ffffff;
+	margin-bottom: 3px;
+}
+
+.lit-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 22px;
+	padding: 0 8px;
+	background: main.$face;
+	border: 2px solid;
+	border-color: #ffffff #000000 #000000 #ffffff;
+	font: 12px main.$ui;
+	color: #000000;
+	cursor: pointer;
+
+	&:active, &.on {
+		@include main.pressed;
+	}
+	&.on {
+		background: main.$on;
+	}
+	&[disabled] {
+		color: main.$shade;
+		text-shadow: 1px 1px 0 #ffffff;
+		cursor: default;
+	}
+}
+
+.lit-sep {
+	width: 0;
+	height: 20px;
+	border-left: 1px solid main.$shade;
+	border-right: 1px solid #ffffff;
+	margin: 0 2px;
+}
+
+.lit-pane {
+	background: var(--paper, #fbfafb);
+	// same sunken frame as the explorer's tree and file panes
+	@include main.bevel(false, ridge groove groove ridge);
+	box-sizing: border-box;
+	min-width: 0;
+	overflow: auto;
+}

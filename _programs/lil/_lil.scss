@@ -1,0 +1,11 @@
+@use "main";
+@use "exe" as *;
+
+// ---- lil.exe: the walks in one pane, each walk's records under it ----
+.lil-win {
+	width: 660px;
+
+	.post_content {
+		height: 420px;
+	}
+}

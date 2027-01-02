@@ -1,7 +1,7 @@
 // Phones: window dragging, resizing, the taskbar and hover cards have no
 // touch equivalent, so below this width the windows stop being windows and
 // become the page. Layout only — the three scripts that would fight it
-// (001.js, tag-filter.js, xref.js) test the same breakpoint at event
+// (windows.js, launch.js, xref.js) test the same breakpoint at event
 // time through phone() in assets/js/phone.js.
 @use "main";
 

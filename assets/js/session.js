@@ -20,7 +20,7 @@
 
 	// Inline styles only: an untouched window has none and should be
 	// placed by the usual rules rather than pinned to a stale guess; a
-	// maximized one is saved as the spot 001.js keeps in data-premax
+	// maximized one is saved as the spot windows.js keeps in data-premax
 	function geomOf(el) {
 		var s = el.dataset.premax ? JSON.parse(el.dataset.premax) : el.style;
 		if (!s.left && !s.top && !s.width && !s.height) return null;
@@ -133,7 +133,7 @@
 				front = wrapper;
 			}
 			// A link, bookmark or typed URL lands on top. On F5 it already is
-			// the saved front, since 001.js keeps the address on that window.
+			// the saved front, since windows.js keeps the address on that window.
 			if (asked) front = asked;
 			// raising it titles the tab after it, not after the last post reopened
 			if (front) front.dispatchEvent(new MouseEvent('mousedown'));

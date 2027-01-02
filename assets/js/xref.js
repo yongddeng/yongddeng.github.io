@@ -51,7 +51,7 @@
     typesetMath(body, scrollToSection);
   }
 
-  // Re-runnable: SPA navigation (tag-filter.js loadPost) swaps in fresh
+  // Re-runnable: SPA navigation (launch.js loadPost) swaps in fresh
   // post content, so this must be callable again, not run-once. Walks
   // every open post window; each is set up exactly once.
   function initXrefs() {

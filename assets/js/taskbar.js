@@ -75,7 +75,7 @@
 	document.addEventListener('content:swapped', syncWindows);
 	document.addEventListener('window:focused', syncWindows);
 
-	// content:swapped so that 001.js hands the focus to the window behind;
+	// content:swapped so that windows.js hands the focus to the window behind;
 	// a maximized one is restored first, so it reopens at its own size
 	document.getElementById('desktop-close').addEventListener('click', function () {
 		if (wrapper.dataset.premax) wrapper.querySelector('.btn_max').click();

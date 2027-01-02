@@ -39,7 +39,7 @@
 	}
 
 	// The outline is built lazily on first open, one entry per h2/h3.
-	// A post may fill it first with entries of its own (literature.js
+	// A post may fill it first with entries of its own (papers.js
 	// lists its views); a non-empty dropdown is left alone. A window with
 	// views, a program's or the toy's, lists those instead.
 	function buildOutline(win) {

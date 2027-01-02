@@ -1,0 +1,47 @@
+---
+layout: default
+title: "305. mixtral"
+permalink: /20230101/toy
+tags: cs300
+icon: joystick.png
+winclass: toy-win
+date: 2023-01-05
+---
+
+<div class="toy" tabindex="0" role="region" aria-label="305. mixtral: Space plays the pass and pauses it, the left and right arrows step, Home and End go to Setup and the last token’s last step, and ? lights the parts with a What's This? card">
+<div class="lit-tool">
+<button type="button" class="lit-btn exe-run" data-act="run" title="Play the pass, token after token (Space); again to pause">&#9654; Run</button>
+<span class="exe-buttons">
+<button type="button" class="lit-btn" data-act="start" title="Go to Setup, before the first token’s first step (Home)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM7 2v8L3 6zM11 2v8L7 6z"/></svg></button>
+<button type="button" class="lit-btn" data-act="back" title="Back a step (←)"><svg viewBox="0 0 12 12"><path d="M8 2v8L2 6zM9 2h1.5v8H9z"/></svg></button>
+<button type="button" class="lit-btn" data-act="next" title="On a step (→)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
+<button type="button" class="lit-btn" data-act="end" title="Go to the last token’s last step (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
+</span>
+<span class="exe-at" data-out="at" title="The step the token is at in its pass, filled as far: press or drag to go to another"></span>
+<label class="exe-lbl" title="How fast Run scrolls the pass: at ×1, a little over a second a step in cubes, longer in RoPE and the experts, and nearly three in matrices">speed <select data-in="speed"></select></label>
+<span class="lit-sep"></span>
+<span class="toy-lbl">token</span><span class="toy-toks" data-wt="tokens"></span>
+<span class="exe-views" role="group" aria-label="View" data-wt="views">
+<button type="button" class="lit-btn on" data-view="cubes">cubes</button>
+<button type="button" class="lit-btn" data-view="matrices">matrices</button>
+</span>
+</div>
+<div class="toy-body">
+<div class="lit-pane toy-scroll" data-wt="cubes" tabindex="0" aria-label="Scroll here to move the token through the layer"><div class="toy-stage"><canvas class="toy-solid" aria-hidden="true"></canvas><canvas class="toy-cube" aria-label="One Mixtral decoder layer, as tensors of cubes or as the matrices of a step at a time. One token’s row moves through it as the pane scrolls."></canvas><div class="toy-over"><div class="toy-names"></div><div class="toy-work"></div></div><div class="toy-tip" hidden></div></div><div class="toy-spacer"></div></div>
+<div class="lit-pane toy-side" data-wt="maths">
+<nav class="toy-map" aria-label="Steps"></nav>
+<article class="toy-page"></article>
+</div>
+</div>
+<div class="exe-notes" hidden>
+<p data-note="cubes" data-for="cubes">One Mixtral decoder layer as tensors of cubes, top to bottom: x, attention with a lane a head, h, the router’s table over the eight experts, y, and the LM head. Each part has a box of its own in the wall, and the residual stream is the pipe beside them. Scrolling this pane, or Run, moves one token’s row down through them: every product, cut and sum plays forward on the way down and backward on the way up. A weight is a line, as strong as input × weight, attention’s weights and the router’s shares are tables of their numbers, and the next word’s probabilities are bars. A drag turns them.</p>
+<p data-note="cubes" data-for="matrices" hidden>The step worked as matrices of the toy’s own numbers. Scrolling this pane, or Run, works each step. A product goes a row at a time: the row in gold is scaled by the number beside it and added to every column of the result at once, as a GPU does it. At rest, the row and the column in gold make the entry in navy; a click on any entry shows how it was made.</p>
+<p data-note="maths">The maths of the step the token is at, as a page of a textbook: its prerequisites, its notation and its equations, then an example in the numbers of the token on the left. Some steps have a figure too, drawn to scale. The map at the top goes to any step, and Setup lists every symbol.</p>
+<p data-note="tokens">The sentence’s six tokens, which Run takes through the layer one after another; a click runs another, its numbers on both sides.</p>
+<p data-note="views">Two views of the same step: the tensors as cubes, or the arithmetic as matrices, in numbers.</p>
+</div>
+</div>
+<p class="toy-phone">The toy needs a wide screen.</p>
+<script type="application/json">{{ site.data.mixtral | jsonify }}</script>
+<script src="/d/exe.js" defer></script>
+<script src="/d/mixtral.js" defer></script>

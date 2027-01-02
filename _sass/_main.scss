@@ -375,7 +375,7 @@ body {
 	padding: 2px 4px 3px 4px;
 	position: relative;
 	// Title bars are grey by default; only the focused window's goes navy
-	// (the .active-win class is managed by 001.js)
+	// (the .active-win class is managed by windows.js)
 	background: linear-gradient(to right, #808080, #b5b5b5);
 
 	h1 {
@@ -408,7 +408,7 @@ body {
 .default_title .btn {
 	cursor: pointer;
 }
-// Maximize stands apart from Close, and while maximized (001.js sets
+// Maximize stands apart from Close, and while maximized (windows.js sets
 // data-premax) shows Restore's two windows
 .default_title, .post_title {
 	.btn_max {
@@ -953,7 +953,7 @@ input[type="radio"] {
 		height: 100%;
 	}
 }
-// Win95 error box (tag-filter.js showError)
+// Win95 error box (launch.js showError)
 .err-win {
 	position: fixed;
 	left: 50%;
@@ -1221,7 +1221,7 @@ $det-date: 88px;   // 2026-01-01
 }
 // A window never outgrows the screen: the wide ones (device 1040, help 860)
 // shrink to the desktop above the taskbar, as Maximize sizes them. Not a
-// maximized one, which 001.js marks with data-premax, nor on a phone, where
+// maximized one, which windows.js marks with data-premax, nor on a phone, where
 // a window is the page (_mobile.scss). 80: the taskbar and a new window's top
 @media only screen and (min-width: 701px) {
 	.content:not([data-premax]) {

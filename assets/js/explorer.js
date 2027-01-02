@@ -24,7 +24,7 @@
 	// URL, and carries its own icon, type, size and date
 	const N = {};
 	const add = (id, o) => { N[id] = Object.assign({ id: id, kids: [] }, o); };
-	const tags = Array.from(new Set(posts.map(p => p.tags[0]).filter(Boolean))).sort();
+	const tags = Array.from(new Set([...posts, ...programs].map(p => p.tags[0]).filter(Boolean))).sort();
 	add('mc', { name: 'My Computer', kind: 'root', addr: 'My Computer', kids: ['C', 'D'] });
 	add('C', { name: '(C:)', kind: 'drive', addr: 'C:\\', up: 'mc', kids: tags });
 	add('D', { name: '(D:)', kind: 'drive', addr: 'D:\\', up: 'mc' });
@@ -32,7 +32,7 @@
 	// Each place's own order, which its list keeps until Arrange picks another:
 	// a folder's posts and programs by their numbers, the latest first, as
 	// searchIndex holds the posts and the desktop's folder windows
-	// (tag-filter.js) list them; (D:)'s programs by their dates
+	// (launch.js) list them; (D:)'s programs by their dates
 	const byName = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 	posts.forEach(p => {
 		add(p.url, { name: p.title, kind: 'file', up: p.tags[0], post: p, url: p.url, icon: p.icon, type: p.type, size: p.size, created: p.xp.created });
@@ -40,7 +40,7 @@
 	});
 	programs.forEach(x => {
 		const up = N[x.tags[0]] ? x.tags[0] : 'D';
-		add(x.url, { name: x.name, kind: 'exe', up: up, exe: x, url: x.url, icon: x.icon, large: x.large, type: 'Application', size: x.size, created: x.created });
+		add(x.url, { name: x.name, kind: 'exe', up: up, exe: x, url: x.url, icon: x.icon, large: x.large, type: x.type, size: x.size, created: x.created });
 		N[up].kids.push(x.url);
 	});
 	tags.forEach(t => N[t].kids.sort((a, b) => byName(N[b].name, N[a].name)));
@@ -58,10 +58,8 @@
 	const listsPosts = n => n.kind === 'folder';
 
 	// what a place holds, all the way down: its posts and programs, and so its
-	// size; and of those, its posts and its programs
+	// size
 	const leaves = n => (isBox(n) ? n.kids.flatMap(k => leaves(N[k])) : [n]);
-	const files = n => leaves(n).filter(m => m.kind === 'file').map(m => m.post);
-	const exes = n => leaves(n).filter(m => m.kind === 'exe');
 	const kbOf = n => leaves(n).reduce((a, m) => a + kb(m.size), 0);
 	// when a place was created: its own date, or a folder's first post's or
 	// program's, each dated by its number in the folder's series
@@ -73,10 +71,11 @@
 	// sentence, or what a post that opens on controls holds
 	const leadOf = p => p.xp.about || p.xp.lead;
 	// "12 notes, 201 to 212"
-	function span(ps) {
-		const kind = ps.every(p => p.xp.about) ? 'program' : ps.some(p => p.xp.about) ? 'file' : 'note';
-		const ns = ps.map(p => p.title.slice(0, 3)).sort();
-		return many(ps.length, kind) + ', ' + (ns.length === 1 ? ns[0] : ns[0] + ' to ' + ns[ns.length - 1]);
+	function span(ms) {
+		const plays = m => m.kind === 'exe' || m.post.xp.about;
+		const kind = ms.every(plays) ? 'program' : ms.some(plays) ? 'file' : 'note';
+		const ns = ms.map(m => m.name.slice(0, 3)).sort();
+		return many(ms.length, kind) + ', ' + (ns.length === 1 ? ns[0] : ns[0] + ' to ' + ns[ns.length - 1]);
 	}
 
 	// an element marked data-tex stays unshown until it is typeset (math.html)
@@ -328,9 +327,8 @@
 			return (lead ? '<p class="ld"' + (hasTex(lead) ? ' data-tex' : '') + '>' + esc(lead) + '</p>' : '')
 				+ '<div class="k">Created: ' + n.created + ' · Size: ' + n.size + '</div>';
 		}
-		// a folder, its posts and then its programs, by their Type; the drives have none
-		const apps = exes(n).length;
-		return '<div>' + esc(span(files(n)) + (apps ? ' · ' + many(apps, 'application') : '')) + '</div><div class="k">Created: ' + madeOf(n) + '</div>';
+		// a folder, all it holds by number; the drives have none
+		return '<div>' + esc(span(leaves(n))) + '</div><div class="k">Created: ' + madeOf(n) + '</div>';
 	}
 	pane.addEventListener('mousemove', e => {
 		if (phone()) return;

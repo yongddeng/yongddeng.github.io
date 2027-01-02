@@ -1,6 +1,6 @@
 /* The figures' own look, every iframe's, maths.html's and the cs600 posts':
    the desktop's type, and Windows 98's controls as the programs draw them
-   (_sass/_programs.scss). A figure is a page of its own, so the stylesheet's
+   (_programs/shared/_exe.scss). A figure is a page of its own, so the stylesheet's
    tokens are restated here */
 :root {
 	--face: #bfb8bf;

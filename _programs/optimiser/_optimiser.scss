@@ -1,0 +1,264 @@
+@use "main";
+@use "exe" as *;
+
+// ---- optimiser.exe: two rows of toolbar, then the scene over a table of the
+// optimisers, with a page of the maths down the right ----
+.opt-win {
+	width: 988px;
+}
+.opt {
+	--air: #e9e7e2; // round the ground in the scene, which optimiser.js draws with
+
+	.exe-body {
+		grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 380px;
+	}
+	.opt-page {
+		grid-area: 1 / 2 / 3 / 3;
+
+		.exe-sw { margin-right: 7px; }
+		.exe-symbols td:last-child { white-space: nowrap; }
+	}
+	.exe-lbl input[type="range"] {
+		width: 48px;
+	}
+	// the words' buttons narrower than the players', so that the rows hold
+	// them all
+	.lit-tool > .lit-btn {
+		padding: 0 4px;
+	}
+	// as wide as “step 1,500 of 1,500”
+	.exe-at {
+		min-width: 19ch;
+	}
+}
+
+// the scene: a drag turns it, which on a touch screen is not a scroll, and a
+// press looks closer at a lane or starts the runs on the surface. Over it its
+// heading, the labels in it, the lines' names along its foot and the way back
+.opt-scene {
+	font: 11px/15px main.$serif; // the figures' face, as 302's and 304's
+	position: relative;
+	background: var(--air);
+
+	canvas {
+		cursor: grab;
+		touch-action: none;
+
+		&:active { cursor: grabbing; }
+	}
+	&[data-wt="global"] canvas:not(:active) { cursor: crosshair; }
+	[hidden] { display: none; }
+	p {
+		position: absolute;
+		left: 10px;
+		margin: 0;
+		pointer-events: none;
+	}
+}
+.opt-head {
+	top: 6px;
+	right: 10px;
+	display: flex;
+	justify-content: space-between;
+	color: #5c564e;
+
+	b {
+		font-weight: bold;
+		font-size: 12px;
+		color: #1c1e21;
+	}
+	// the way back is at its right
+	.closer & { flex-direction: column; }
+}
+.opt-scene .opt-back {
+	position: absolute;
+	inset: 7px 7px auto auto;
+}
+.opt-scene:not(.closer) .opt-back { display: none; }
+.opt-tags {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+
+	span {
+		white-space: pre;
+	}
+	> span {
+		position: absolute;
+		top: 0;
+		left: 0;
+		padding: 0 3px;
+		background: rgba(245, 243, 239, 0.72);
+		font-size: 10.5px;
+		font-weight: bold;
+	}
+}
+.opt-key {
+	bottom: 7px;
+	display: flex;
+	gap: 16px;
+
+	b { font-weight: normal; }
+	i {
+		display: inline-block;
+		width: 14px;
+		height: 3px;
+		margin-right: 5px;
+		vertical-align: 3px;
+	}
+}
+.opt-none {
+	top: 45%;
+	right: 10px;
+	text-align: center;
+}
+// the page's two charts: the loss, and the sweep at its foot
+.opt-fig {
+	height: 124px;
+	margin: 10px -4px 8px;
+	cursor: crosshair;
+}
+.opt-rates {
+	height: 170px;
+	margin-bottom: 0;
+}
+// the table: a row an optimiser, its name, its readings, and its η and knobs,
+// at 11px, the size of the toolbar and the scene's labels
+.opt .opt-table {
+	display: block;
+	padding: 2px 5px 3px;
+	background: #f1efeb;
+	@include main.bevel(false);
+	cursor: default;
+
+	&::after {
+		content: "";
+		display: block;
+		border-top: 1px solid #25282c;
+	}
+}
+.opt :is(.opt-row, .opt-cols) {
+	display: grid;
+	grid-template-columns: 86px 52px 50px repeat(4, minmax(0, 1fr));
+	gap: 7px;
+	align-items: center;
+	padding: 0 4px;
+	border: 1px solid transparent;
+	border-width: 0 1px;
+	font-size: 11px;
+	line-height: 17px;
+	white-space: nowrap;
+
+	dd,
+	dd span {
+		font: 11px/17px main.$ui;
+		color: #000000;
+	}
+	[data-out] { text-align: right; }
+	dd[data-out="gap"] { font-weight: 700; }
+}
+.opt .opt-row {
+	cursor: pointer;
+
+	&.off {
+		opacity: 0.45;
+	}
+	// the one whose step is on the page
+	&.chosen {
+		background: #dfdbd2;
+		border-color: #a39d92;
+	}
+}
+// its rules, as the page's tables have them
+.opt .opt-cols {
+	border-width: 1px;
+	border-top-color: #25282c;
+	border-bottom-color: #a39d92;
+}
+// the name shows or hides its runs, by a checkbox as Windows 98 drew one
+.opt-name {
+	display: inline-flex;
+	align-items: center;
+	padding: 0;
+	border: 0;
+	background: none;
+	font: 11px/13px main.$ui;
+	color: #000000;
+	cursor: pointer;
+
+	&::before {
+		content: "\2713";
+		box-sizing: border-box;
+		width: 13px;
+		height: 13px;
+		margin-right: 5px;
+		font: bold 10px/9px main.$ui;
+		text-align: center;
+		background: #ffffff;
+		@include main.bevel(false);
+		box-shadow: inset 1px 1px 0 #404040;
+	}
+	.opt-row.off &::before {
+		content: "";
+	}
+}
+.opt .opt-knob {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	height: 17px;
+
+	> span:first-child:not(.opt-track) {
+		width: 14px;
+	}
+	input[type="range"] {
+		position: relative;
+		z-index: 1;
+		display: block;
+		width: 100%;
+		height: 13px;
+
+		&::-webkit-slider-thumb {
+			width: 7px;
+			height: 11px;
+			margin-top: -5.5px;
+		}
+		&::-moz-range-thumb {
+			width: 7px;
+			height: 11px;
+		}
+	}
+	output {
+		min-width: 30px;
+		font-size: 11px;
+	}
+}
+// a trackbar with a tick under it for each value, as Windows 98 drew them,
+// PyTorch's default the long one, like the unity mark on a mixer's fader;
+// each tick under the thumb's middle there, the thumb 7px wide
+.opt-track {
+	flex: 1;
+	min-width: 0;
+	position: relative;
+}
+.opt-ticks {
+	position: absolute;
+	left: 3px;
+	right: 3px;
+	bottom: -2px;
+	display: flex;
+	justify-content: space-between;
+	align-items: flex-start;
+	height: 5px;
+	pointer-events: none;
+
+	i {
+		width: 1px;
+		height: 2px;
+		background: #000000;
+	}
+	.torch {
+		height: 5px;
+	}
+}

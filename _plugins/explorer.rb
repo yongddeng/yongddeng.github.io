@@ -64,17 +64,17 @@ module Explorer
 
   # The programs open on controls rather than prose, so say in a sentence what they hold
   def about(site, post)
-    case post.data["title"][0, 3]
-    when "305"
-      toy = site.data["toy"]
+    case post.basename_without_ext
+    when "mixtral"
+      toy = site.data["mixtral"]
       "One decoder layer worked through in #{toy["steps"].size} steps, from the embedding to the LM head."
-    when "306"
-      d = site.data["decoder_block"]
+    when "decoders"
+      d = site.data["decoders"]
       "#{d["models"].size} decoder models compared in #{d["parts"].size} parts, with a diff between any two."
-    when "307"
-      d = site.data["ml_literature"]
+    when "papers"
+      d = site.data["papers"]
       "#{d["papers"].size} papers from #{d["venues"].size} venues, laid out by year and by what each builds on."
-    when "699"
+    when /videos/
       rows = post.data["rows"]
       "#{rows.sum { |r| (r["videos"] || []).size }} clips for #{rows.first["n"]} to #{rows.last["n"]}, a row a topic in the order of the series."
     end
@@ -93,15 +93,17 @@ Jekyll::Hooks.register :site, :post_read do |site|
     }
   end
 
-  # A program is its page and its script, assets/js/<name>.js, so the script
-  # is its Size; a note number that names no post fails the build
-  site.collections["programs"].docs.each do |x|
-    note = site.posts.docs.find { |p| p.data["title"].start_with?("#{x.data["note"]}.") }
-    raise "#{x.relative_path}: note #{x.data["note"]} names no post" unless note
-    script = "assets/js/#{x.basename_without_ext}.js"
+  # A program is its page and its script, beside it, so the script is its
+  # Size; a note number that names no post or program fails the build
+  programs = site.collections["programs"].docs
+  programs.each do |x|
+    name = x.basename_without_ext
+    note = (site.posts.docs + programs).find { |p| p.data["title"].start_with?("#{x.data["note"]}.") }
+    raise "#{x.relative_path}: note #{x.data["note"]} names no post or program" if x.data["note"] && !note
+    x.data["description"] ||= Explorer.about(site, x)
     x.data["explorer"] = {
-      "note" => { "title" => note.data["title"], "url" => note.url },
-      "size" => "#{(File.size(File.join(site.source, script)) / 1024.0).ceil}KB",
+      "note" => note && { "title" => note.data["title"], "url" => note.url },
+      "size" => "#{(File.size(File.join(site.source, "_programs/#{name}/#{name}.js")) / 1024.0).ceil}KB",
       "created" => Explorer.created(x),
     }
   end

@@ -27,6 +27,7 @@ defaults:
 sass:
   style: :compressed
   sourcemap: never
+  load_paths: [_sass, _programs, _programs/shared]
 
 # Markdown
 markdown: kramdown

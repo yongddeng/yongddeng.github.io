@@ -21,11 +21,11 @@
 	}
 
 	// Pressing the same verb twice undoes it: the first arrange keeps
-	// each window's inline style, and what 001.js set to maximize it, the
+	// each window's inline style, and what windows.js set to maximize it, the
 	// second puts them back
 	var undo = null;
 
-	// A window's maximized state as 001.js keeps it: the spot to go back to
+	// A window's maximized state as windows.js keeps it: the spot to go back to
 	// in data-premax, and its text's width. Arranged, a window has neither
 	function setMax(win, premax, textWidth) {
 		var cont = win.querySelector('.post_content');

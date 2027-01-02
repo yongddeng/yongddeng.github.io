@@ -101,13 +101,13 @@
 	}
 
 	function generalPane() {
-		var postCount = window.searchIndex.length;
+		var posts = window.searchIndex.length, programs = window.programs.length;
 		return '<div class="set-sysrow">'
 			+ '<img src="/assets/img/mycomputer-32.png" alt="" />'
 			+ '<div class="set-kv">'
 			+ '<b>System:</b> Hikikomori<br>'
 			+ '<b>Registered to:</b> Sung Kim<br>'
-			+ '<b>Disk:</b> ' + postCount + ' posts installed'
+			+ '<b>Disk:</b> ' + posts + ' posts and ' + programs + ' programs installed'
 			+ '</div></div>';
 	}
 

@@ -1,0 +1,65 @@
+@use "main";
+@use "exe" as *;
+
+// ---- autograd.exe: the network and its graph in one scene, with the script and its maths down the right, for both
+// views. Orange is a gradient, as autograd.js's INK has it ----
+$grd-down: #de3412;
+.grd-win {
+	width: 939px;
+	@include main.pane-window($exe-short);
+}
+.grd {
+	// the page of maths as wide as optimiser.exe's
+	.exe-body {
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 380px;
+	}
+	.grd-page .exe-symbols td:first-child { width: 54px; }
+	// a drag turns the floors, which on a touch screen is not a scroll, and a click goes to a part
+	.grd-scene canvas {
+		cursor: grab;
+		touch-action: none;
+
+		&:active { cursor: grabbing; }
+	}
+	.exe-lbl input[type="range"] { width: 96px; }
+	// as wide as “step 200 of 200”
+	.exe-at { min-width: 17ch; }
+}
+.grd-loss {
+	height: 112px;
+	margin: 4px -4px 8px;
+}
+// a part of the script, a line a row with its number, in the colours of PyTorch's documentation: the line that runs is lit,
+// and in it the operation whose node is made, in ink, or runs, in orange
+.grd-script {
+	margin: 4px 0 7px;
+	padding: 4px 0;
+	overflow: hidden;
+	background: #f3f4f5;
+	border: 1px solid #e1e4e8;
+	font: 10.5px/16px main.$mono;
+	color: #222832;
+	white-space: pre;
+
+	> div { cursor: pointer; }
+	span {
+		display: inline-block;
+		width: 17px;
+		margin-right: 8px;
+		text-align: right;
+		color: #6c6c6d;
+	}
+	b { font-weight: normal; color: #6730c5; }
+	em { font-style: normal; color: #7f4707; }
+	s { text-decoration: none; color: #6c6c6d; }
+	i { font-style: normal; }
+	.on {
+		background: #fbe9e4;
+		box-shadow: inset 2px 0 $grd-down;
+
+		> span { font-weight: bold; color: $grd-down; }
+	}
+	.made, .made :is(b, em) { background: #222832; color: #ffffff; }
+	.ran { background: #fbe6e1; box-shadow: 0 0 0 1px #f2ae9f; }
+	.ran, .ran em { color: $grd-down; }
+}

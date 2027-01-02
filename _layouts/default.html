@@ -9,7 +9,7 @@
 	<meta name="description" content="{{ page_desc | escape }}">
 	<link rel="canonical" href="{{ page.url | replace: 'index.html', '' | absolute_url }}">
 	<title>{{ page.title | default: site.name }}</title>
-	<link rel="stylesheet" type="text/css" href="/assets/css/001.css">
+	<link rel="stylesheet" type="text/css" href="/assets/css/site.css">
 	<link rel="shortcut icon" href="/assets/img/favicon.ico" type="image/x-icon">
 	<link rel="icon" href="/assets/img/favicon.ico" type="image/x-icon">
 	<script src="/assets/js/phone.js"></script>
@@ -62,8 +62,8 @@
 		</div>
 		<div class="drive-chips">
 			{% assign filed = site.programs | where_exp: "x", "x.tags.size > 0" %}<a href="/">All<small>{{ site.posts | size | plus: filed.size }}</small></a>
-			{% assign sorted_tags = site.tags | sort %}
-			{% for tag in sorted_tags %}{% assign apps = site.programs | where_exp: "x", "x.tags contains tag[0]" %}<a href="/?tag={{ tag[0] }}">{{ tag[0] }}<small>{{ tag[1] | size | plus: apps.size }}</small></a>{% endfor %}
+			{% assign sorted_tags = site.posts | concat: site.programs | map: "tags" | join: "," | split: "," | uniq | sort %}
+			{% for tag in sorted_tags %}{% assign apps = site.programs | where_exp: "x", "x.tags contains tag" %}<a href="/?tag={{ tag }}">{{ tag }}<small>{{ site.tags[tag] | size | plus: apps.size }}</small></a>{% endfor %}
 		</div>
 		<ul class="topbar">
 			<li class="tb-menu"><span class="tb-label">File</span>
@@ -110,7 +110,7 @@
 			<div class="post_list" tabindex="0">
 				<div class="det-head"><span class="dh-name">Name</span><span class="dh-size">Size</span><span class="dh-type">Type</span><span class="dh-date">Date</span></div>
 				{% comment %} The list a reader without JavaScript gets; explorer.js draws over it {% endcomment %}
-				{% assign listed = site.tags[page.tag] | default: site.posts %}
+				{% assign listed = site.posts %}{% if page.tag %}{% assign none = "" | split: "," %}{% assign notes = site.tags[page.tag] | default: none %}{% assign listed = site.programs | where_exp: "x", "x.tags contains page.tag" | reverse | concat: notes %}{% endif %}
 				<ul>
 					{% for post in listed %}
 					{% include post-item.html post=post %}
@@ -124,7 +124,7 @@
 		// unless the URL names a folder. A saved session decides for itself,
 		// so the restore never flashes.
 		(function () {
-			// 001.js turns the address to "/" once My Computer is in front, so
+			// windows.js turns the address to "/" once My Computer is in front, so
 			// the folder ?tag= names is kept on the window for explorer.js
 			var wrapper = document.querySelector('.wrapper');
 			var tag = new URLSearchParams(location.search).get('tag');
@@ -228,7 +228,7 @@
     {% endif %}
 	<script>
 		// Every post's listing, for My Computer (explorer.js), the folder
-		// windows (tag-filter.js) and the § cards (xref.js): metadata, and
+		// windows (launch.js) and the § cards (xref.js): metadata, and
 		// the facts _plugins/explorer.rb reads off each post
 		window.searchIndex = [
 			{% for post in site.posts %}
@@ -252,6 +252,7 @@
 			{% for x in site.programs %}
 			{
 				name: {{ x.title | jsonify }},
+				type: {{ site.data.types[x.icon] | default: 'Application' | jsonify }},
 				url: {{ x.url | jsonify }},
 				icon: {{ x.icon | jsonify }},
 				large: {{ x.large | jsonify }},
@@ -264,8 +265,8 @@
 			{% endfor %}
 		];
 	</script>
-	<script src="/assets/js/001.js"></script>
-	<script src="/assets/js/tag-filter.js"></script>
+	<script src="/assets/js/windows.js"></script>
+	<script src="/assets/js/launch.js"></script>
 	<script src="/assets/js/explorer.js"></script>
 	<script src="/assets/js/sheet.js"></script>
 	<script src="/assets/js/xref.js"></script>

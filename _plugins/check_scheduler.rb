@@ -1,4 +1,4 @@
-# scheduler.exe: fail the build on a chat in _data/scheduler_chats.yml that
+# scheduler.exe: fail the build on a chat in _data/scheduler.yml that
 # scheduler.js would misread, which would otherwise show as a garbled answer or
 # blank the window with a script error in the browser. How a chat is
 # written is the YAML's head; this holds a chat to it, and to what scheduler.js
@@ -6,11 +6,11 @@
 # for, and sizes ({n}, {a}, …) its rule names; no "</", which would end the
 # page's script early; and a chat in English for every length an answer can be.
 Jekyll::Hooks.register :site, :post_read do |site|
-  chats = site.data["scheduler_chats"]
-  raise "scheduler_chats.yml: no chats" unless chats.is_a?(Array) && !chats.empty?
+  chats = site.data["scheduler"]
+  raise "scheduler.yml: no chats" unless chats.is_a?(Array) && !chats.empty?
   # scheduler.js shares the chats out by its LANGS and makes their items by its
   # MAKERS, each rule naming the sizes its vars give, its count {n} if none
-  js = File.read(File.join(site.source, "assets/js/scheduler.js"))
+  js = File.read(File.join(site.source, "_programs/scheduler/scheduler.js"))
   langs = js[/^\tconst LANGS = (.*?\]);$/m, 1]&.scan(/'([a-z]{2})'/)&.flatten
   raise "check_scheduler.rb: no LANGS in scheduler.js" if langs.nil? || langs.empty?
   table = js[/^\tconst MAKERS = \{\n(.*?)^\t\};/m, 1]
@@ -23,7 +23,7 @@ Jekyll::Hooks.register :site, :post_read do |site|
   raise "check_scheduler.rb: no rules in scheduler.js's MAKERS" if makers.empty?
   strings = ->(v) { v.is_a?(String) ? [v] : v.is_a?(Array) ? v.flat_map(&strings) : [] }
   chats.each_with_index do |c, i|
-    at = "scheduler_chats.yml: chat #{i + 1} (#{c["ask"].to_s[0, 40]})"
+    at = "scheduler.yml: chat #{i + 1} (#{c["ask"].to_s[0, 40]})"
     stray = c.keys - %w[lang ask paste make answer]
     raise "#{at} has #{stray.join(', ')}, which scheduler.js doesn't read" unless stray.empty?
     %w[lang ask answer].each { |k| raise "#{at} is missing #{k}" if c[k].nil? }
@@ -53,7 +53,7 @@ Jekyll::Hooks.register :site, :post_read do |site|
   # length from OUTPUT's least, and past its language's chats scheduler.js has only
   # English's. Primes, a token an item, come to any length past their own words,
   # so English keeps a chat of them whose ask and words fit those least
-  engine = File.read(File.join(site.source, "assets/js/serve-engine.js"))
+  engine = File.read(File.join(site.source, "_programs/scheduler/serve-engine.js"))
   prompt, output = %w[PROMPT OUTPUT].map { |k| engine[/\b#{k} = \[[^\]]*?, (\d+), \d+\]/, 1]&.to_i }
   raise "check_scheduler.rb: no PROMPT or OUTPUT in serve-engine.js" unless prompt && output
   tokens = ->(text) { text.scan(/\s*\S+/).flat_map { |word| word.split(/(?<=[,;])(?=\S)/) }.size }
@@ -61,5 +61,5 @@ Jekyll::Hooks.register :site, :post_read do |site|
   fits = chats.any? do |c|
     c["lang"] == "en" && c["make"] == "primes" && (tokens.(c["ask"]) * 1.4).ceil <= prompt && fewest.(c) < output
   end
-  raise "scheduler_chats.yml: no English primes chat short enough to come to every answer's length" unless fits
+  raise "scheduler.yml: no English primes chat short enough to come to every answer's length" unless fits
 end

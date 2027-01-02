@@ -1,0 +1,232 @@
+@use "main";
+@use "exe" as *;
+
+// ---- position.exe: seven shapes in 3D, or a sheet of figures in their place,
+// down the left; a page of the maths down the right, in the toy's face (_mixtral.scss) ----
+.pos-win {
+	width: 988px;
+}
+.pos {
+	--air: #fbfafb; // round the shapes, as the page beside them
+
+	// as wide as “position 26 of 26”
+	.exe-at {
+		min-width: 17ch;
+	}
+	// Δ, which the shapes alone have; its parts sit in the toolbar's own row
+	.pos-apart {
+		display: contents;
+
+		input { width: 80px; }
+	}
+	// the page of maths as wide as 305's
+	.exe-body {
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr) 403px;
+	}
+	:is(.pos-open, .pos-sheet) {
+		position: relative;
+		grid-area: 1 / 1;
+	}
+	// one or the other, and both on the way from one to the other
+	&:not([data-view="shapes"], .diving) .pos-open,
+	&[data-view="shapes"] .pos-sheet,
+	[hidden] {
+		display: none;
+	}
+	&[data-view="scores"] .pos-sheet {
+		cursor: pointer;
+	}
+}
+// a method whose score sees only the distance, one whose score does not, and
+// one with no position at all; the script's INK
+.pos-kept { color: #23518f; }
+.pos-broken { color: #b83227; }
+.pos-none { color: $exe-mute; }
+
+// the shapes: a drag turns them, which on a touch screen is not a scroll, and a
+// press goes into one. Over them their heading and names, how to read one, and
+// what the inks are along the foot, which wait while one is faced
+.pos-open {
+	background: var(--air);
+	font: 11px/15px main.$serif;
+	color: #5c564e;
+
+	canvas {
+		cursor: pointer;
+		touch-action: none;
+
+		&:active { cursor: grabbing; }
+	}
+	b {
+		font-weight: bold;
+	}
+	p {
+		position: absolute;
+		left: 10px;
+		pointer-events: none;
+	}
+	&.faced :is(.pos-text, .pos-tags, .pos-how, .pos-key),
+	.diving & .pos-head {
+		visibility: hidden;
+	}
+}
+.pos-head {
+	top: 6px;
+	display: flex;
+	gap: 9px;
+
+	b { font-size: 12px; color: #1c1e21; }
+}
+:is(.pos-text, .pos-tags) {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+.pos-tags {
+	overflow: hidden;
+
+	> * {
+		position: absolute;
+		top: 0;
+		left: 0;
+		white-space: nowrap;
+	}
+	> b { font-size: 12px; }
+}
+.pos .pos-how {
+	left: auto;
+	right: 22px;
+	bottom: 52px;
+	width: 302px;
+	line-height: 16px;
+	color: $exe-mute;
+
+	b { display: block; margin-bottom: 2px; color: #1c1e21; }
+}
+.pos-key {
+	bottom: 7px;
+	display: flex;
+	gap: 14px;
+
+	b { font-weight: normal; color: #1c1e21; }
+	span::before {
+		content: "";
+		display: inline-block;
+		width: 14px;
+		height: 5px;
+		margin-right: 5px;
+		background: currentColor;
+		vertical-align: 1px;
+	}
+}
+.pos-lost {
+	top: 45%;
+	right: 10px;
+	text-align: center;
+}
+// a shape's map on its way to its place on the sheet, which the script scales it to
+.pos .pos-flown {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100px;
+	height: 100px;
+	transform-origin: 0 0;
+	pointer-events: none;
+	image-rendering: pixelated;
+}
+
+// its page of the maths
+.pos .pos-page {
+	canvas { margin: 3px 0 5px; }
+	.pos-map { height: 140px; }
+	// a name that opens its fold
+	[data-opens] {
+		padding: 0;
+		border: 0;
+		background: none;
+		font: inherit;
+		color: inherit;
+		text-decoration: underline;
+		text-underline-offset: 2px;
+		cursor: pointer;
+	}
+	.pos-kin {
+		th, td { padding-inline: 3px; white-space: nowrap; }
+		td { height: 20px; padding-block: 0; line-height: 1; vertical-align: middle; }
+		th:first-child { width: 80px; }
+		:is(th, td):not(:first-child) { text-align: left; }
+		:is(th, td):first-child { padding-left: 0; }
+		:is(th, td):last-child { padding-right: 0; }
+	}
+	// the marks a strip a row, touching, so that the axis's lines run down them all
+	.pos-spread {
+		table-layout: fixed;
+
+		// the four properties, then the marks and the two numbers
+		:is(th, td):nth-child(n + 2):nth-child(-n + 5) { width: 23px; padding-inline: 0; text-align: center; font-weight: normal; }
+		:is(th, td):nth-child(n + 7) { width: 40px; padding-inline: 2px; text-align: right; }
+		canvas { display: block; height: 20px; margin: 0; }
+	}
+}
+
+// On a phone the window is the page: the panes stack, each as tall as a share
+// of its width, and the note's link stays in the program, as its last line
+@media only screen and (max-width: 700px) {
+	.exe-win .post_content {
+		height: auto;
+		background: main.$face;
+		padding: 8px 6px 24px;
+	}
+	.exe-body {
+		grid-auto-flow: row;
+
+		.lit-pane {
+			aspect-ratio: 4 / 3;
+		}
+	}
+	.lil .exe-body .lit-pane {
+		aspect-ratio: 5 / 4;
+	}
+	.opt .exe-body, .ini .exe-body, .grd .exe-body, .pos .exe-body {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: none;
+
+		> :first-child {
+			grid-row: auto;
+		}
+	}
+	// the readings beside the name, and the sliders under them
+	.opt .opt-row {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+	.opt .opt-cols { display: none; }
+	.pos :is(.pos-open, .pos-sheet) {
+		aspect-ratio: auto;
+		height: 440px;
+	}
+	.opt .opt-page {
+		grid-area: auto;
+		aspect-ratio: auto;
+	}
+	.pos .pos-page {
+		aspect-ratio: auto;
+	}
+	// the building as wide as it is drawn for, scrolled across, and the page under it
+	.grd .grd-page {
+		grid-area: auto;
+		aspect-ratio: auto;
+	}
+	.grd .exe-body .grd-scene {
+		grid-row: auto;
+		aspect-ratio: auto;
+		height: 500px;
+		overflow-x: auto;
+
+		canvas { min-width: 580px; }
+	}
+	.exe :is(.exe-for, .exe-ref) {
+		padding: 4px 6px 0;
+		color: main.$navy;
+	}
+}

@@ -1,0 +1,726 @@
+# 305. mixtral — the maths beside the cubes or the matrices, a page a step, set as a textbook sets it: the
+# prerequisites and the notation, then each line of the step as a sentence and an equation, then an example,
+# a figure on the steps that have one, remarks and an aside. The figure, whose caption is `picture`, and the
+# example are worked out in the browser (_programs/mixtral/mixtral.js) in the current token's numbers. TeX between
+# $…$ is typeset by KaTeX and **…** is bold. Checked at build time by _plugins/check_mixtral.rb.
+
+# a chapter each: its name, in the toolbar's words (nav) where they are shorter, the equation it comes
+# to, the prerequisites filed under it, which number them, and its steps, counted from 0
+components:
+  - id: toy
+    n: 0
+    name: The toy
+    nav: Toy
+    intro: >-
+      Scroll inside the left pane to move one token through a Mixtral layer. A hat marks a normalised row and a prime a rotated one. The
+      superscript $(n)$ selects a head and $[e]$ an expert, and $\odot$ is the entrywise product.
+      Vectors are rows, counted from 0. The number after a symbol is the step that computes it.
+    pre: [params, layer]
+    steps: []
+  - id: emb
+    n: 1
+    name: Embedding
+    nav: Embedding
+    pre: [lookup]
+    steps: [0]
+  - id: att
+    n: 2
+    name: Attention
+    nav: Attention
+    eq: h_t = x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_{\le t})\big).
+    pre: [lin, rms, soft, attn, mh, gqa, rope, res]
+    steps: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  - id: moe
+    n: 3
+    name: Mixture of experts
+    nav: Experts
+    eq: y_t = h_t + \operatorname{MoE}\big(\operatorname{RMSNorm}(h_t)\big).
+    pre: [mlp, silu, glu, moe]
+    steps: [11, 12, 13, 14, 15, 16]
+  - id: head
+    n: 4
+    name: LM head
+    nav: LM head
+    eq: p_t = \operatorname{softmax}\big(\operatorname{RMSNorm}(y_t)\, W_U\big).
+    pre: [unemb, dec, xent]
+    steps: [17, 18, 19]
+
+# the sizes as TeX macros, the toy's and Mixtral's. \sz{x_t}{1 \times \nd} sets one under a symbol, and
+# the page's switch says whose. mixtral.js adds \nt, the rows cached, the token's \picks and \pick, and the
+# sentence's \ids
+sizes:
+  nd: [8, '4,096']
+  nH: [4, 32]
+  nK: [2, 8]
+  nh: [4, 128]
+  nHd: [16, '4,096']
+  nKd: [8, '1,024']
+  nN: [8, 8]
+  nf: [3, '14,336']
+  nV: [16, '32,000']
+  lastH: [3, 31]
+
+# every symbol, defined once: Setup lists them all, and a step those it names. step is the one that
+# computes it, and a group with values: true holds numbers, which a step shows
+notation:
+  - group: Indices
+    rows:
+      - { id: t, sym: 't', means: 'position of the token', toy: '0 to 5', mixtral: '0, 1, …' }
+      - { id: j, sym: 'j', means: 'a position, $j \le t$', toy: '0 to $t$', mixtral: '0 to $t$' }
+      - { id: 'n', sym: 'n', means: 'a query head', toy: '0 to 3', mixtral: '0 to 31' }
+      - { id: nb, sym: '\bar n', means: 'key-value head of $n$', toy: '0 to 1', mixtral: '0 to 7' }
+      - { id: e, sym: 'e', means: 'an expert', toy: '0 to 7', mixtral: '0 to 7' }
+      - { id: w, sym: 'w', means: 'a vocabulary token', toy: '0 to 15', mixtral: '0 to 31,999' }
+      - { id: i, sym: 'i', means: 'an entry of a row', toy: '0 to 7', mixtral: '0 to 4,095' }
+      - { id: pair, sym: 'i', means: 'a pair of entries', toy: '0 to 1', mixtral: '0 to 63' }
+  - group: Sizes
+    values: true
+    rows:
+      - { id: d, sym: 'd', means: 'width of the stream', toy: '8', mixtral: '4,096' }
+      - { id: H, sym: 'H', means: 'query heads', toy: '4', mixtral: '32' }
+      - { id: Hkv, sym: 'H_{kv}', means: 'key-value heads', toy: '2', mixtral: '8' }
+      - { id: dh, sym: 'd_h', means: 'width of a head', toy: '4', mixtral: '128' }
+      - { id: N, sym: 'N', means: 'experts', toy: '8', mixtral: '8' }
+      - { id: dff, sym: 'd_{ff}', means: 'width of an expert', toy: '3', mixtral: '14,336' }
+      - { id: V, sym: '|V|', means: 'vocabulary size', toy: '16', mixtral: '32,000' }
+      - { id: L, sym: 'L', means: 'layers', toy: '1', mixtral: '32' }
+      - { id: T, sym: 'T', means: 'tokens in the context', toy: '6', mixtral: 'up to 32,768' }
+  - group: Constants
+    rows:
+      - { id: eps, sym: '\varepsilon', means: 'a small constant', toy: '$10^{-5}$', mixtral: '$10^{-5}$' }
+      - { id: theta, sym: '\theta_i', means: 'angle rate of pair $i$', toy: '1, 0.001', mixtral: '1 to 1.2 × 10⁻⁶' }
+  - group: Weights
+    rows:
+      - { id: E, sym: 'E', means: 'embedding matrix', toy: '16 × 8', mixtral: '32,000 × 4,096' }
+      - { id: g1, sym: '\gamma_1', means: 'learned gain', toy: '1 × 8', mixtral: '1 × 4,096' }
+      - { id: Wq, sym: 'W_q', means: 'query matrix', toy: '8 × 16', mixtral: '4,096 × 4,096' }
+      - { id: Wkv, sym: 'W_k, W_v', means: 'key, value matrices', toy: '8 × 8', mixtral: '4,096 × 1,024' }
+      - { id: Wo, sym: 'W_o', means: 'output matrix', toy: '16 × 8', mixtral: '4,096 × 4,096' }
+      - { id: g2, sym: '\gamma_2', means: 'learned gain', toy: '1 × 8', mixtral: '1 × 4,096' }
+      - { id: Wg, sym: 'W_g', means: 'router matrix', toy: '8 × 8', mixtral: '4,096 × 8' }
+      - { id: W13, sym: 'W^{[e]}_1, W^{[e]}_3', means: 'gate, value matrices', toy: '8 × 3', mixtral: '4,096 × 14,336' }
+      - { id: W2, sym: 'W^{[e]}_2', means: 'output matrix of $e$', toy: '3 × 8', mixtral: '14,336 × 4,096' }
+      - { id: gf, sym: '\gamma_f', means: 'final gain', toy: '1 × 8', mixtral: '1 × 4,096' }
+      - { id: WU, sym: 'W_U', means: 'unembedding matrix', toy: '8 × 16', mixtral: '4,096 × 32,000' }
+  - group: Attention
+    rows:
+      - { id: wt, sym: 'w_t', means: 'index of the token', toy: '1', mixtral: '1' }
+      - { id: x, sym: 'x_t', means: 'residual stream', toy: '1 × 8', mixtral: '1 × 4,096', step: 0 }
+      - { id: xh, sym: '\hat x_t', means: '$x_t$ normalised', toy: '1 × 8', mixtral: '1 × 4,096', step: 1 }
+      - { id: q, sym: 'q_t', means: 'queries, a row a head', toy: '4 × 4', mixtral: '32 × 128', step: 2 }
+      - { id: k, sym: 'k_t', means: 'keys, a row a head', toy: '2 × 4', mixtral: '8 × 128', step: 2 }
+      - { id: v, sym: 'v_t', means: 'values, a row a head', toy: '2 × 4', mixtral: '8 × 128', step: 2 }
+      - { id: u, sym: 'u', means: 'a head of $q_t$ or $k_t$', toy: '1 × 4', mixtral: '1 × 128' }
+      - { id: ab, sym: 'a, b', means: 'pair $i$ of $u$', toy: '1', mixtral: '1' }
+      - { id: ab2, sym: 'a'', b''', means: 'the pair, rotated', toy: '1', mixtral: '1' }
+      - { id: qr, sym: 'q''_t', means: 'queries, rotated', toy: '4 × 4', mixtral: '32 × 128', step: 3 }
+      - { id: kr, sym: 'k''_t', means: 'keys, rotated', toy: '2 × 4', mixtral: '8 × 128', step: 3 }
+      - { id: old, sym: 'K''_{<t}, V_{<t}', means: 'cache before $t$', toy: '$t$ × 2 × 4', mixtral: '$t$ × 8 × 128' }
+      - { id: K, sym: 'K''_{\le t}, V_{\le t}', means: 'cache up to $t$', toy: '$(t{+}1)$ × 2 × 4', mixtral: '$(t{+}1)$ × 8 × 128', step: 4 }
+      - { id: Kn, sym: 'K''^{(\bar n)}, V^{(\bar n)}', means: 'cache for head $n$', toy: '$(t{+}1)$ × 4', mixtral: '$(t{+}1)$ × 128', step: 5 }
+      - { id: qn, sym: 'q''^{(n)}_t', means: 'query of head $n$', toy: '1 × 4', mixtral: '1 × 128', step: 3 }
+      - { id: kj, sym: 'k''^{(\bar n)}_j', means: 'key of $j$ in $\bar n$', toy: '1 × 4', mixtral: '1 × 128', step: 5 }
+      - { id: vj, sym: 'v^{(\bar n)}_j', means: 'value of $j$ in $\bar n$', toy: '1 × 4', mixtral: '1 × 128', step: 5 }
+      - { id: s, sym: 's_t', means: 'scores, a row a head', toy: '4 × $(t{+}1)$', mixtral: '32 × $(t{+}1)$', step: 6 }
+      - { id: a, sym: 'a_t', means: 'weights, a row a head', toy: '4 × $(t{+}1)$', mixtral: '32 × $(t{+}1)$', step: 7 }
+      - { id: o, sym: 'o_t', means: 'outputs, a row a head', toy: '4 × 4', mixtral: '32 × 128', step: 8 }
+      - { id: oW, sym: 'o_t W_o', means: 'output of attention', toy: '1 × 8', mixtral: '1 × 4,096', step: 9 }
+  - group: Mixture of experts
+    rows:
+      - { id: h, sym: 'h_t', means: 'stream after attention', toy: '1 × 8', mixtral: '1 × 4,096', step: 10 }
+      - { id: hh, sym: '\hat h_t', means: '$h_t$ normalised', toy: '1 × 8', mixtral: '1 × 4,096', step: 11 }
+      - { id: r, sym: 'r_t', means: 'router scores', toy: '1 × 8', mixtral: '1 × 8', step: 12 }
+      - { id: top, sym: '\operatorname{top}_2(r_t)', means: 'experts selected', toy: '2', mixtral: '2', step: 12 }
+      - { id: G, sym: 'G_t', means: 'mixture weights', toy: '1 × 2', mixtral: '1 × 2', step: 12 }
+      - { id: g, sym: 'g^{[e]}_t', means: 'gate of $e$', toy: '1 × 3', mixtral: '1 × 14,336', step: 13 }
+      - { id: uu, sym: 'u^{[e]}_t', means: 'value of $e$', toy: '1 × 3', mixtral: '1 × 14,336', step: 13 }
+      - { id: m, sym: 'm^{[e]}_t', means: 'activation of $e$', toy: '1 × 3', mixtral: '1 × 14,336', step: 14 }
+      - { id: f, sym: 'f_t', means: 'output of the experts', toy: '1 × 8', mixtral: '1 × 4,096', step: 15 }
+      - { id: 'y', sym: 'y_t', means: 'stream after experts', toy: '1 × 8', mixtral: '1 × 4,096', step: 16 }
+  - group: LM head
+    rows:
+      - { id: z, sym: 'z_t', means: '$y_t$ normalised', toy: '1 × 8', mixtral: '1 × 4,096', step: 17 }
+      - { id: l, sym: '\ell_t', means: 'logits', toy: '1 × 16', mixtral: '1 × 32,000', step: 18 }
+      - { id: p, sym: 'p_t', means: 'probabilities', toy: '1 × 16', mixtral: '1 × 32,000', step: 19 }
+      - { id: wn, sym: '\hat w_{t+1}', means: 'token selected', toy: '1', mixtral: '1', step: 19 }
+
+# what each component assumes, filed under the component that first needs it: the defining
+# line (def), shown folded; then points, and a table of the toy against Mixtral (scale)
+prerequisites:
+  - id: params
+    title: Parameters
+    def: >-
+      \begin{aligned} W_q &\in \mathbb{R}^{d\times H d_h}, \quad W_k, W_v \in \mathbb{R}^{d\times H_{kv} d_h}, \quad W_o \in \mathbb{R}^{H d_h\times d}, \quad \gamma_1 \in \mathbb{R}^{d} \\ W_g &\in \mathbb{R}^{d\times N}, \quad W^{[e]}_1, W^{[e]}_3 \in \mathbb{R}^{d\times d_{ff}}, \quad W^{[e]}_2 \in \mathbb{R}^{d_{ff}\times d}, \quad \gamma_2 \in \mathbb{R}^{d} \\[5pt] E &\in \mathbb{R}^{|V|\times d}, \quad W_U \in \mathbb{R}^{d\times |V|}, \quad \gamma_f \in \mathbb{R}^{d} \end{aligned}
+    points:
+      - >-
+        **Per layer:** the first line for attention and the second for the experts, with its
+        own $W_1, W_2, W_3$ for each of the $N$ experts. **Once:** the last line.
+      - >-
+        **Wide heads.** In Mixtral $H d_h = d$, so $W_q$ and $W_o$ are square. The toy’s heads
+        of 4 make them 8 × 16 and 16 × 8, so that RoPE has two pairs to turn.
+      - >-
+        **Values.** No biases. The toy draws each weight at random and rounds it to one
+        decimal, and every gain $\gamma$ is 1.
+  - id: layer
+    title: The model in four lines
+    def: >-
+      \begin{aligned} x_t &= E_{w_t} && \text{1 Embedding} \\ h_t &= x_t + \operatorname{GQA}\big(\operatorname{RMSNorm}(x_{\le t})\big) && \text{2 Attention} \\ y_t &= h_t + \operatorname{MoE}\big(\operatorname{RMSNorm}(h_t)\big) && \text{3 Experts} \\ p_t &= \operatorname{softmax}\big(\operatorname{RMSNorm}(y_t)\, W_U\big) && \text{4 LM head} \end{aligned}
+    points:
+      - >-
+        **One layer** is the middle two lines. Mixtral 8x7B stacks 32, each with its own
+        weights, and $y_t$ of one is $x_t$ of the next. The toy has one.
+      - >-
+        **Two swaps.** It is LLaMA’s layer with grouped-query attention for multi-head, and a
+        mixture of experts for the one FFN.
+  - id: lookup
+    title: Tokens and the embedding table
+    def: \mathbf{1}_w E = E_w, \qquad \mathbf{1}_w \in \{0,1\}^{1\times |V|},\ (\mathbf{1}_w)_v = [\,v = w\,]
+    points:
+      - >-
+        **Vocabulary.** A fixed list of tokens. Mixtral’s has 32,000 sub-word pieces, into
+        which a byte-pair encoder cuts the text; here one word is one token.
+      - >-
+        **A lookup.** A one-hot row times $E$ picks out row $w$, so code indexes the table
+        instead of multiplying.
+  - id: lin
+    title: Linear maps
+    def: (uW)_j = \textstyle\sum_{i} u_i\, W_{i,j}, \qquad u \in \mathbb{R}^{1\times m},\ W \in \mathbb{R}^{m\times n}
+    points:
+      - >-
+        **Cost.** Each output entry is the dot product of $u$ with one column of $W$: $m \cdot n$
+        multiplications in all.
+      - >-
+        **No bias** anywhere in Mixtral: $uW$, not $uW + b$.
+  - id: rms
+    title: RMSNorm
+    cite: Zhang and Sennrich, 2019
+    def: \operatorname{RMSNorm}(u) = \frac{u}{\operatorname{rms}(u)} \odot \gamma, \qquad \operatorname{rms}(u) = \sqrt{\tfrac{1}{d}\textstyle\sum_{i} u_i^2 + \varepsilon}
+    points:
+      - >-
+        **Rescales only.** Unlike LayerNorm it subtracts no mean and adds no bias: one
+        reduction, not two.
+      - >-
+        **Unit scale.** Before the gain, the row comes out with root mean square 1, up to
+        $\varepsilon = 10^{-5}$, whatever its size going in.
+  - id: soft
+    title: Softmax
+    def: \operatorname{softmax}(z)_j = \frac{e^{z_j}}{\sum_k e^{z_k}}
+    points:
+      - >-
+        **A distribution.** Every output is positive, and they sum to 1.
+      - >-
+        **Shift-free.** Adding one constant to every $z_j$ changes nothing, so code subtracts
+        $\max_k z_k$ first and never overflows.
+  - id: attn
+    title: Scaled dot-product attention, causal
+    cite: Vaswani et al., 2017
+    def: \operatorname{Attn}(q_t) = \operatorname{softmax}\Big(\frac{q_t\, K^{\top}_{\le t}}{\sqrt{d_h}}\Big)\, V_{\le t}
+    points:
+      - >-
+        **One query, one head.** $K_{\le t}$ and $V_{\le t}$ stack the key and value rows of
+        positions $0, \dots, t$.
+      - >-
+        **Why $\sqrt{d_h}$.** If the entries of $q$ and $k$ are independent, of mean 0 and variance 1,
+        $q \cdot k$ has variance $d_h$; dividing brings it back to 1, so the softmax does not saturate.
+      - >-
+        **Causal.** Rows after $t$ are never read. When generating they don’t exist yet, and the
+        rows before $t$ come from the cache instead of being recomputed.
+  - id: mh
+    title: Multiple heads
+    def: \operatorname{MHA}(\hat x_t) = \big[\operatorname{Attn}^{(0)}, \dots, \operatorname{Attn}^{(H-1)}\big]\, W_o, \qquad q^{(n)}_t \in \mathbb{R}^{1\times d_h}
+    points:
+      - >-
+        **Own slices.** Head $n$ attends with its own $q^{(n)}$, $k^{(n)}$ and $v^{(n)}$, so it
+        can look at other tokens than the other heads do.
+      - >-
+        **A free split.** Folding a row into heads is a reshape and costs nothing. $W_o$ is the
+        only place the heads mix.
+  - id: gqa
+    title: Grouped-query attention
+    cite: Ainslie et al., 2023
+    def: \operatorname{head}_n = \operatorname{Attn}\big(q^{(n)}_t;\ K^{(\bar n)}, V^{(\bar n)}\big), \qquad \bar n = \big\lfloor n \big/ (H / H_{kv}) \big\rfloor
+    points:
+      - >-
+        **Shared keys and values.** Queries keep all $H$ heads, but each group of $H / H_{kv}$
+        query heads reads one key head and one value head. Their queries differ, so they still
+        score and blend in their own ways.
+      - >-
+        **The saving.** $W_k$, $W_v$ and the cache shrink to $H_{kv} d_h$ wide, by a factor of
+        $H / H_{kv}$: 4 in Mixtral, with 32 query heads on 8, and 2 here.
+      - >-
+        **As a copy.** $[K^{(0)}, K^{(0)}, K^{(1)}, K^{(1)}] = [K^{(0)}, K^{(1)}]\,C$, with $C$ made
+        of identity blocks; code makes the copies just before the scores.
+      - >-
+        **The two ends.** $H_{kv} = H$ is multi-head attention again, and $H_{kv} = 1$ is
+        multi-query (Shazeer, 2019).
+  - id: rope
+    title: RoPE
+    cite: Su et al., 2021
+    def: >-
+      \begin{aligned} R_t &= \operatorname{diag}\big(R(t\theta_0),\ R(t\theta_1),\ \dots\big), \qquad R(\phi) = \begin{pmatrix} \cos\phi & \sin\phi \\ -\sin\phi & \cos\phi \end{pmatrix} \\ \theta_i &= 1{,}000{,}000^{-2i/d_h} \end{aligned}
+    points:
+      - >-
+        **Pairs.** Entries $2i$ and $2i+1$ of a head are pair $i$, and $R_t$ turns it by
+        $t\theta_i$ radians. A toy head has two pairs, $\theta = (1,\ 0.001)$; Mixtral’s has 64,
+        from 1 down to $1.2\times 10^{-6}$.
+      - >-
+        **Base $10^6$,** up from LLaMA’s $10^4$, slows the slow pairs for Mixtral’s longer
+        context.
+      - >-
+        **Pair layout.** Mistral’s reference code pairs neighbours, as here. Hugging Face pairs
+        $i$ with $i + d_h/2$, and permutes the columns of $W_q$ and $W_k$ to match.
+  - id: res
+    title: Residual stream, pre-norm
+    cite: He et al., 2016
+    def: h = x + F\big(\operatorname{RMSNorm}(x)\big)
+    points:
+      - >-
+        **A clean path.** A sublayer $F$ reads a normalised copy of the row and adds its result
+        back. $x$ itself passes untouched through all 32 layers.
+      - >-
+        **Pre-norm,** as GPT-2 did. The original Transformer normalised after the add.
+  - id: mlp
+    title: The two-layer MLP
+    cite: Vaswani et al., 2017
+    def: \operatorname{FFN}(u) = \sigma(uW_1 + b_1)\, W_2 + b_2
+    points:
+      - >-
+        **Neurons.** Each column of $W_1$ is one: a dot product, then a nonlinearity $\sigma$.
+        $W_2$ writes the neurons back to width $d$.
+      - >-
+        **Position-wise.** Every token gets the same weights, and no token sees another. The
+        original Transformer used ReLU and $d_{ff} = 4d$.
+  - id: silu
+    title: SiLU
+    cite: Elfwing et al., 2018
+    def: \operatorname{SiLU}(z) = z\,\sigma(z) = \frac{z}{1+e^{-z}}
+    points:
+      - >-
+        **Shape.** Close to $z$ for large $z$, close to 0 for very negative $z$, smooth in
+        between. Its minimum is −0.28, at $z \approx -1.28$. Also called Swish.
+  - id: glu
+    title: "Gating: SwiGLU"
+    cite: Shazeer, 2020
+    def: \operatorname{FFN}(u) = \big(\operatorname{SiLU}(uW_1) \odot uW_3\big)\, W_2
+    points:
+      - >-
+        **Gate and value.** $\operatorname{SiLU}(uW_1)$ sets how far each neuron opens, and
+        $uW_3$ is what it lets through: a gated linear unit (Dauphin et al., 2017).
+      - >-
+        **In Mixtral** every expert is one, with $d_{ff} = 14{,}336 = 3.5d$, the width of Mistral
+        7B’s one FFN, and no biases.
+  - id: moe
+    title: Sparse mixture of experts
+    cite: Shazeer et al., 2017; Jiang et al., 2024
+    def: >-
+      \begin{aligned} r &= u\, W_g, \qquad G = \operatorname{softmax}\big((r_e)_{e \in \operatorname{top}_k(r)}\big) \\ \operatorname{MoE}(u) &= \textstyle\sum_{e \in \operatorname{top}_k(r)} G_e\, \operatorname{FFN}^{[e]}(u) \end{aligned}
+    points:
+      - >-
+        **Route.** The one FFN becomes $N$ experts, and a router $W_g$ scores all $N$ for each
+        token. Only the $k$ best run, and the softmax is over their scores alone, as if the rest
+        were $-\infty$.
+      - >-
+        **Same weights, other order.** Hugging Face’s code softmaxes all $N$ scores, keeps the
+        top $k$ and divides them by their sum. That gives the same $G$.
+      - >-
+        **Per token, per layer.** Which experts run is decided afresh for each; attention, the
+        norms and the embeddings stay shared.
+    scale:
+      - ['experts, run a token', '8, 2', '8, 2']
+      - ['expert weights a layer', '576 of 1,040', '1.41 B of 1.45 B']
+      - ['weights a token runs, a layer', '608', '394 M']
+      - ['the whole model', '–', '46.7 B, 12.9 B run']
+  - id: unemb
+    title: Unembedding
+    def: \ell = z\, W_U, \qquad \ell_w = z \cdot (W_U)_{:,w}
+    points:
+      - >-
+        **One logit a token** in the vocabulary: how well $z$ lines up with that token’s
+        column.
+      - >-
+        **Its own norm.** A final RMSNorm with its own gain $\gamma_f$ comes first. Mixtral keeps
+        $W_U$ separate from $E$.
+  - id: dec
+    title: Picking the next token
+    def: \hat w = \arg\max_w\, p_w \quad\text{(greedy)}, \qquad w \sim \operatorname{softmax}(\ell/\tau) \quad\text{(sampling)}
+    points:
+      - >-
+        **Greedy** takes the top token, as the page does. **Sampling** draws from the
+        distribution, and a temperature $\tau$ below 1 sharpens it.
+      - >-
+        **Fed back.** The pick is appended to the sentence and becomes the next position.
+  - id: xent
+    title: Cross-entropy
+    def: \mathcal{L}_t = -\log p_{t,\,w_{t+1}}, \qquad \mathcal{L} = \tfrac{1}{T-1}\textstyle\sum_{t=0}^{T-2} \mathcal{L}_t
+    points:
+      - >-
+        **Every position predicts.** One pass over a sentence of $T$ tokens gives $T-1$
+        predictions, and training raises the probability of the token that came next.
+      - >-
+        **The baseline.** A uniform guess scores $\log |V|$: 2.77 here, 10.4 for Mixtral.
+# the forward pass, one entry per step the cubes play: its short title, for the status bar and the
+# map, and its name on the page; the prerequisites it uses; the notation it opens with; its lines, each
+# a sentence and an equation; remarks; and an aside, something worth knowing beside the maths
+steps:
+  - title: Tokenise and embed
+    name: Tokenisation and embedding
+    uses: [lookup]
+    notation: [t, wt, V, E, x]
+    lines:
+      - say: >-
+          The text is cut into letters, with ▁ for a space. Of all neighbours $(a, b),$ the pair whose
+          merge was learned first is joined, where $\rho$ is the place of a merge in the list,
+        eq: (a, b)^\ast = \arg\min_{(a, b)}\, \rho(a, b),
+      - say: >-
+          until no pair in the list is left. Each piece is a token, and is replaced by its index in the
+          vocabulary, here in alphabetical order,
+        eq: (w_0, \dots, w_5) = (\ids).
+      - say: Each token is then represented by a learned row of $E,$
+        eq: \sz{x_t}{1 \times \nd} = E_{w_t}, \qquad \sz{E}{\nV \times \nd}.
+    remarks:
+      - >-
+        The merges are learned from a corpus by joining the most frequent pair first. In the toy each
+        word is one token, whereas a word that Mixtral’s vocabulary of 32,000 does not keep whole
+        comes out as several.
+      - >-
+        The toy computes layer 1 of 32, where $x$ is the token embedding. In every later layer
+        $x$ is the output $y$ of the layer before.
+    aside: >-
+      An average 20-year-old native speaker of American English recognises about 42,000 dictionary
+      words (Brysbaert et al., 2016). Mixtral writes any text with 32,000 pieces.
+  - title: RMSNorm
+    name: RMS normalisation
+    uses: [rms, res]
+    notation: [t, x, g1, d, i, eps, xh]
+    lines:
+      - say: The row is rescaled by its root mean square,
+        eq: \operatorname{rms}(x_t) = \sqrt{\tfrac1d \textstyle\sum_{i} x_{t,i}^2 + \varepsilon}.
+      - say: Division by it, then the learned gain, gives
+        eq: \sz{\hat x_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(x_t)}\; \sz{x_t}{1 \times \nd} \odot \sz{\gamma_1}{1 \times \nd}.
+    picture: >-
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
+    remarks:
+      - >-
+        Normalisation is applied on the branch alone, the arrangement called pre-norm. The
+        residual stream itself carries $x_t$ unchanged.
+    aside: >-
+      Mixtral’s 65 gain vectors hold 266,240 weights between them, fewer than 6 in every million of
+      the model’s.
+  - title: q, k and v
+    name: Query, key and value projections
+    uses: [lin, mh, gqa]
+    notation: [t, xh, Wq, Wkv, dh, q, k, v]
+    lines:
+      - say: Three linear maps give the query, key and value,
+        eq: \begin{aligned} \sz{q_t}{1 \times \nHd} &= \sz{\hat x_t}{1 \times \nd}\;\, \sz{W_q}{\nd \times \nHd}, \\[2pt] \sz{k_t}{1 \times \nKd} &= \sz{\hat x_t}{1 \times \nd}\;\, \sz{W_k}{\nd \times \nKd}, \quad \sz{v_t}{1 \times \nKd} = \sz{\hat x_t}{1 \times \nd}\;\, \sz{W_v}{\nd \times \nKd}. \end{aligned}
+      - say: Each is split into blocks of width $d_h,$ one per head,
+        eq: \sz{q_t}{\nH \times \nh} = \big[q^{(0)}, \dots, q^{(\lastH)}\big], \qquad \sz{k_t}{\nK \times \nh}, \quad \sz{v_t}{\nK \times \nh}.
+    remarks:
+      - >-
+        The partition into heads is a change of view and involves no arithmetic.
+    aside: >-
+      One layer’s $W_q,$ $W_k$ and $W_v$ hold 25 million weights, a fifth of the whole of GPT-2
+      small.
+  - title: RoPE
+    name: Rotary position embedding
+    uses: [rope]
+    notation: [t, j, q, k, u, pair, ab, theta, dh, ab2, qr, kr]
+    lines:
+      - say: Rotation encodes $t$ in the queries and the keys. The entries of a head $u$ are taken in pairs,
+        eq: (a, b) = (u_{2i},\ u_{2i+1}).
+      - say: Pair $i$ is rotated through the angle $t\theta_i,$ where $\theta_i = 1{,}000{,}000^{-2i/d_h},$
+        eq: \sz{(a'\ \ b')}{1 \times 2} = \sz{(a\ \ b)}{1 \times 2}\, \sz{\begin{pmatrix} \cos t\theta_i & \sin t\theta_i \\ -\sin t\theta_i & \cos t\theta_i \end{pmatrix}}{2 \times 2}.
+      - say: The rotations compose, $R_a R_b = R_{a+b},$ and $R_j^{\top} = R_{-j}.$ So position enters a score through the offset $t - j$ alone,
+        eq: q'_t\, k'^{\top}_j = (q_t R_t)(k_j R_j)^{\top} = q_t\, R_t R_{-j}\, k_j^{\top} = q_t\, R_{t-j}\, k_j^{\top}.
+    picture: >-
+      Five of the 64 pairs in a Mixtral head at growing positions, each about ten times slower than
+      the one before. A number beside a clock counts its turns. The toy’s two pairs run at the first
+      and the fourth of these speeds.
+    remarks:
+      - >-
+        Only queries and keys enter the scores, so only they are rotated.
+      - >-
+        The original Transformer adds a position vector $\pi_t$ to the embedding instead. With
+        $M = W_q W_k^{\top}$ the score is then, up to scale, $(x_t + \pi_t)\, M\, (x_j + \pi_j)^{\top},$
+        which expands to four terms. Two of them mix content with position, and
+        $\pi_t M \pi_j^{\top}$ in general depends on $t$ and $j$ separately. RoPE rotates after the
+        projections, so no learned matrix stands between $R_t$ and $R_j^{\top}.$
+    aside: >-
+      In Mixtral the fastest pair of a head completes a turn every 6 tokens, and the slowest one
+      only every 5 million, about 150 times its longest context.
+  - title: Write the cache
+    name: Key-value cache
+    uses: [attn, gqa]
+    notation: [t, kr, v, old, K]
+    lines:
+      - say: The rotated key joins the cache, for later tokens,
+        eq: \sz{K'_{\le t}}{\nt \times \nK \times \nh} = \begin{bmatrix} K'_{<t} \\ k'_t \end{bmatrix}, \qquad \sz{k'_t}{\nK \times \nh},
+      - say: and so does the value,
+        eq: \sz{V_{\le t}}{\nt \times \nK \times \nh} = \begin{bmatrix} V_{<t} \\ v_t \end{bmatrix}, \qquad \sz{v_t}{\nK \times \nh}.
+    remarks:
+      - >-
+        The cache is append-only. Row $t$ is never modified once written, and is read at every
+        later position.
+    aside: >-
+      A token leaves 65,536 numbers in Mixtral’s 32 caches, or 128 KiB at 16 bits. A full context of
+      32,768 tokens takes 4 GiB.
+  - title: Repeat K and V
+    name: Key-value repetition
+    uses: [gqa, attn]
+    notation: [t, K, H, Hkv, 'n', nb, Kn]
+    lines:
+      - say: Each key head is repeated for the heads that share it,
+        eq: \sz{\big[K'^{(\bar n)}\big]_{n=0}^{\lastH}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{K'_{\le t}}{\nt \times \nK \times \nh}, \quad \bar n = \lfloor n H_{kv} / H \rfloor,
+      - say: and each value head likewise,
+        eq: \sz{\big[V^{(\bar n)}\big]_{n=0}^{\lastH}}{\nt \times \nH \times \nh} \;\leftarrow\; \sz{V_{\le t}}{\nt \times \nK \times \nh}.
+    remarks:
+      - >-
+        The copies exist for the current pass only. The cache stores $H_{kv}$ heads rather than
+        $H,$ and this is the saving of grouped-query attention.
+      - >-
+        Fused kernels index the shared head instead of copying it.
+    aside: >-
+      Were no key or value head shared, the cache of a full context would take 16 GiB instead of 4.
+  - title: Scores
+    name: Scaled dot-product scores
+    uses: [attn, gqa, rope]
+    notation: [t, 'n', nb, j, qn, kj, dh, s]
+    lines:
+      - say: Each query is compared with every key up to $t,$
+        eq: \sz{q'^{(n)}_t}{1 \times \nh} \cdot \sz{k'^{(\bar n)}_j}{1 \times \nh}, \qquad j = 0, \dots, t.
+      - say: Division by $\sqrt{d_h}$ offsets the growth of the variance,
+        eq: s^{(n)}_{t,j} = q'^{(n)}_t \cdot k'^{(\bar n)}_j \big/ \sqrt{d_h}, \qquad \sz{s_t}{\nH \times \nt}.
+    picture: >-
+      A score is the shadow of a key on the query. Each key is at its true angle to the query, as
+      long as makes the axis read the score.
+    remarks:
+      - >-
+        The scores of head $n$ form a matrix $S^{(n)}$ with a row for each query and a column for
+        each key, of which this step makes row $t.$
+      - >-
+        The cache holds no row beyond $t,$ so decoding one token at a time requires no mask. When
+        a whole sequence is processed at once, the scores with $j > t$ are set to $-\infty.$
+    aside: >-
+      In 128 dimensions, the width of a Mixtral head, two random directions are within 5° of a right
+      angle about two times in three.
+  - title: Softmax
+    name: Attention weights
+    uses: [soft, attn]
+    notation: [t, 'n', j, s, a]
+    lines:
+      - say: The scores of each head are made positive,
+        eq: e^{s^{(n)}_{t,j}},
+      - say: and normalised over the positions $j \le t,$
+        eq: a^{(n)}_{t,j} = e^{s^{(n)}_{t,j}} \big/ \textstyle\sum_{i \le t} e^{s^{(n)}_{t,i}}, \qquad \sz{a_t}{\nH \times \nt}.
+    picture: >-
+      The scores are lifted onto $e^s,$ the heights laid end to end, and the whole scaled to 1.
+    remarks:
+      - >-
+        Row $t$ of $A^{(n)}$ holds $t + 1$ weights, so the rows of successive positions form a lower
+        triangle.
+    aside: >-
+      John Bridle gave softmax its name around 1990. It is a smooth version of arg max, not of max,
+      so the name is slightly wrong.
+  - title: Blend the values
+    name: Head outputs
+    uses: [attn, gqa]
+    notation: [t, 'n', nb, j, a, vj, o]
+    lines:
+      - say: Each value is scaled by its attention weight,
+        eq: a^{(n)}_{t,j}\, \sz{v^{(\bar n)}_j}{1 \times \nh},
+      - say: and their sum is the output of head $n,$
+        eq: \sz{o^{(n)}_t}{1 \times \nh} = \textstyle\sum_{j \le t} a^{(n)}_{t,j}\, \sz{v^{(\bar n)}_j}{1 \times \nh}.
+    picture: >-
+      The output is the centre of mass of the values, each a disc whose area is its weight. In gold,
+      the weighted values are added tip to tail.
+    remarks:
+      - >-
+        Query heads that share a value head combine the same rows with different weights.
+    aside: >-
+      Nadaraya and Watson predicted a value by this same weighted average in 1964, half a century
+      before attention.
+  - title: Wo
+    name: Output projection
+    uses: [mh, lin]
+    notation: [t, o, Wo, oW]
+    lines:
+      - say: The outputs of the heads are concatenated,
+        eq: \sz{o_t}{1 \times \nHd} = \big[\,\sz{o^{(0)}_t}{1 \times \nh}, \dots, \sz{o^{(\lastH)}_t}{1 \times \nh}\,\big],
+      - say: and combined by the output matrix,
+        eq: \sz{o_t W_o}{1 \times \nd} = \sz{o_t}{1 \times \nHd}\;\, \sz{W_o}{\nHd \times \nd}.
+    remarks:
+      - >-
+        This is the first operation in the block to combine the heads. Every entry of $o_t W_o$
+        depends on all $H d_h$ entries of $o_t.$
+    aside: >-
+      Michel et al. (2019) removed a large share of the heads from trained models with little loss,
+      and some layers kept only one.
+  - title: Add to the residual
+    name: Residual connection
+    uses: [res]
+    notation: [t, x, oW, h]
+    lines:
+      - say: The output of attention is added to the stream,
+        eq: \sz{h_t}{1 \times \nd} = \sz{x_t}{1 \times \nd} + \sz{o_t W_o}{1 \times \nd}.
+    picture: >-
+      The stream is moved by an arrow and not replaced, in the plane the two arrows span.
+    remarks:
+      - >-
+        The sum $h_t$ is the input to the second half of the layer.
+    aside: >-
+      Residual connections let He et al. (2015) train 152 layers, and an ensemble of such networks
+      won that year’s ImageNet contest with a top-5 error of 3.57%.
+  - title: RMSNorm again
+    name: RMS normalisation
+    uses: [rms, res]
+    notation: [t, h, g2, d, i, eps, hh]
+    lines:
+      - say: The row is rescaled by its root mean square,
+        eq: \operatorname{rms}(h_t) = \sqrt{\tfrac1d \textstyle\sum_{i} h_{t,i}^2 + \varepsilon}.
+      - say: Division by it, then the learned gain, gives
+        eq: \sz{\hat h_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(h_t)}\; \sz{h_t}{1 \times \nd} \odot \sz{\gamma_2}{1 \times \nd}.
+    picture: >-
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
+    remarks:
+      - >-
+        The router and every expert read the same row $\hat h_t,$ whereas the residual stream
+        carries $h_t$ unchanged.
+    aside: >-
+      By leaving out LayerNorm’s mean, RMSNorm cut the running time of the models it was first tried
+      on by 7% to 64%.
+  - title: Route
+    name: Routing
+    uses: [lin, moe, soft]
+    notation: [t, hh, Wg, r, top, G]
+    lines:
+      - say: The router scores each of the eight experts,
+        eq: \sz{r_t}{1 \times \nN} = \sz{\hat h_t}{1 \times \nd}\;\, \sz{W_g}{\nd \times \nN}.
+      - say: The two largest scores select the experts,
+        eq: \operatorname{top}_2(r_t) = \{\picks\},
+      - say: and their softmax gives the mixture weights,
+        eq: \sz{G_t}{1 \times 2} = \operatorname{softmax}\big((r_{t,e})_{e \in \operatorname{top}_2(r_t)}\big).
+    remarks:
+      - >-
+        The router here is random, so its choices carry no meaning. Training usually adds a
+        load-balancing loss, as in the Switch Transformer, so that tokens spread across the
+        experts.
+    aside: >-
+      Mixtral’s authors looked for experts that specialise by topic and found no obvious pattern
+      (Jiang et al., 2024).
+  - title: Gate and up
+    name: Gate and value projections
+    uses: [lin, mlp, glu, moe]
+    notation: [t, hh, top, e, W13, g, uu]
+    lines:
+      - say: Only the selected experts are evaluated,
+        eq: e \in \{\picks\}.
+      - say: Each forms a gate and a value from the row,
+        eq: \begin{aligned} \sz{g^{[e]}_t}{1 \times \nf} &= \sz{\hat h_t}{1 \times \nd}\;\, \sz{W^{[e]}_1}{\nd \times \nf}, \\[2pt] \sz{u^{[e]}_t}{1 \times \nf} &= \sz{\hat h_t}{1 \times \nd}\;\, \sz{W^{[e]}_3}{\nd \times \nf}. \end{aligned}
+    remarks:
+      - >-
+        The matrices of the six experts that are not selected are never read.
+    aside: >-
+      One Mixtral expert holds 176 million weights, more than the whole of GPT-2 small. Each of its
+      32 layers has eight.
+  - title: SwiGLU
+    name: SwiGLU activation
+    uses: [silu, glu]
+    notation: [t, e, g, uu, m]
+    lines:
+      - say: The gate passes through a sigmoid linear unit,
+        eq: \operatorname{SiLU}(g) = g \big/ (1 + e^{-g}),
+      - say: and multiplies the value entrywise,
+        eq: \sz{m^{[e]}_t}{1 \times \nf} = \operatorname{SiLU}\big(\sz{g^{[e]}_t}{1 \times \nf}\big) \odot \sz{u^{[e]}_t}{1 \times \nf}.
+    picture: >-
+      The gate is bent by SiLU and then scales the value, so the activation is an area, red if
+      negative.
+    remarks:
+      - >-
+        The sigmoid linear unit is bounded below by about $-0.28.$ A neuron with a negative gate
+        therefore passes at most $0.28$ of its value in magnitude, and one with a strongly
+        negative gate almost none.
+    aside: >-
+      Shazeer (2020) offers no explanation of why gating helps, and credits it to “divine
+      benevolence”.
+  - title: Down, then mix
+    name: Mixture of the experts
+    uses: [lin, mlp, moe]
+    notation: [t, e, top, m, W2, G, f]
+    lines:
+      - say: Each expert maps back to the width of the stream,
+        eq: \sz{m^{[e]}_t}{1 \times \nf}\;\, \sz{W^{[e]}_2}{\nf \times \nd}.
+      - say: The output is their weighted sum,
+        eq: \sz{f_t}{1 \times \nd} = \textstyle\sum_{e \in \operatorname{top}_2(r_t)} G^{[e]}_t\, \sz{m^{[e]}_t W^{[e]}_2}{1 \times \nd}.
+    remarks:
+      - >-
+        The columns of $W^{[e]}_1$ determine what an expert responds to, and the rows of
+        $W^{[e]}_2$ determine what it writes to the residual stream.
+    aside: >-
+      Two experts of eight can be chosen in 28 ways. Over 32 layers that makes about $2 \times
+      10^{46}$ routes through Mixtral.
+  - title: Add to the residual
+    name: Residual connection
+    uses: [res]
+    notation: [t, h, f, 'y']
+    lines:
+      - say: The output of the mixture is added to the stream,
+        eq: \sz{y_t}{1 \times \nd} = \sz{h_t}{1 \times \nd} + \sz{f_t}{1 \times \nd}.
+    picture: >-
+      The stream is moved by an arrow and not replaced, in the plane the two arrows span.
+    remarks:
+      - >-
+        The row $y_t$ is the output of the layer, and the input $x_t$ of the next. Of the
+        quantities computed here, only the cached keys and values are kept.
+    aside: >-
+      By the last of Mixtral’s 32 layers, a token’s row is its embedding plus 64 such additions.
+  - title: Final RMSNorm
+    name: Final normalisation
+    uses: [rms]
+    notation: [t, 'y', gf, d, i, eps, z]
+    lines:
+      - say: The row is rescaled by its root mean square,
+        eq: \operatorname{rms}(y_t) = \sqrt{\tfrac1d \textstyle\sum_{i} y_{t,i}^2 + \varepsilon}.
+      - say: Division by it, then the learned gain, gives
+        eq: \sz{z_t}{1 \times \nd} = \frac{1}{\operatorname{rms}(y_t)}\; \sz{y_t}{1 \times \nd} \odot \sz{\gamma_f}{1 \times \nd}.
+    picture: >-
+      Before the gain, the vector slides to length $\sqrt d$ and keeps its direction.
+    remarks:
+      - >-
+        This normalisation is applied once, after the last layer.
+      - >-
+        In training, logits are computed at every position. In generation, only those at the
+        newest position are needed.
+  - title: Logits
+    name: Logits
+    uses: [unemb, lin]
+    notation: [t, z, WU, w, l]
+    lines:
+      - say: The logit of $w$ is the inner product with its column,
+        eq: \ell_{t,w} = \sz{z_t}{1 \times \nd} \cdot \sz{(W_U)_{:,w}}{\nd \times 1}, \qquad \sz{\ell_t}{1 \times \nV}.
+    remarks:
+      - >-
+        The columns of $W_U$ may be read as directions. A token scores highly when the residual
+        stream is aligned with its column.
+    aside: >-
+      $W_U$ alone holds 131 million weights in Mixtral, more than the whole of GPT-2 small.
+  - title: Softmax, then pick
+    name: Next-token distribution
+    uses: [soft, dec, xent]
+    notation: [t, l, w, p, wn]
+    lines:
+      - say: The softmax turns the logits into probabilities,
+        eq: p_{t,w} = e^{\ell_{t,w}} \big/ \textstyle\sum_{i} e^{\ell_{t,i}}, \qquad \sz{p_t}{1 \times \nV}.
+      - say: Greedy decoding selects the most probable token,
+        eq: \hat w_{t+1} = \arg\max_w\, p_{t,w} = \pick.
+    picture: >-
+      The logits are lifted onto $e^s,$ the heights laid end to end, and the whole scaled to 1.
+    remarks:
+      - >-
+        The weights are random, so the choice carries no meaning, although the operations are
+        those of the trained model.
+      - >-
+        In practice the next token is usually sampled, with a temperature and top-$p$ truncation,
+        rather than taken as the mode.
+    aside: >-
+      In 1951 Shannon had people guess a text letter by letter, and put English at 0.6 to 1.3 bits a
+      letter. This step plays the same game.

@@ -1,0 +1,126 @@
+---
+title: device.exe
+date: 2026-01-01
+note: "601"
+icon: device-16.png
+large: device-48.png
+winclass: exe-win trn-win
+description: A Llama trained and served a line at a time in a debugger, beside the machine it runs on, an H100 server or a Mac Studio, opened up in 3D.
+---
+
+{% comment %} What the two machines' toolbars share: Run and the transport, and the switch between them {% endcomment %}
+{% capture transport %}<button type="button" class="lit-btn exe-run" data-act="run" title="Run on through the lines, as the debugger’s Continue does, to the last or to an error (Space or F5); again to pause">&#9654; Run</button>
+<span class="exe-buttons">
+<button type="button" class="lit-btn" data-act="start" title="Go to the first line (Home)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM7 2v8L3 6zM11 2v8L7 6z"/></svg></button>
+<button type="button" class="lit-btn" data-act="back" title="Step back (←)"><svg viewBox="0 0 12 12"><path d="M8 2v8L2 6zM9 2h1.5v8H9z"/></svg></button>
+<button type="button" class="lit-btn" data-act="next" title="Step over, the next line (→ or F10)"><svg viewBox="0 0 12 12"><path d="M1.5 2H3v8H1.5zM4 2v8l6-4z"/></svg></button>
+<button type="button" class="lit-btn" data-act="end" title="Go to the last line (End)"><svg viewBox="0 0 12 12"><path d="M1 2v8l4-4zM5 2v8l4-4zM9 2h1.5v8H9z"/></svg></button>
+</span>
+{% endcapture %}
+{% capture machines %}<span class="trn-machines">
+<button type="button" class="lit-btn" data-machine="h100" title="PyTorch on two H100s: train.py, train_dist.py and serve.py"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.948 8.798v-1.43a6.7 6.7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851c-.398 0-.787-.062-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6.016 6.016 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964c-.37 0-.733-.035-1.095-.097v1.325c.3.035.61.062.91.062 3.957 0 6.82-2.023 9.593-4.408.459.371 2.34 1.263 2.73 1.652-2.633 2.208-8.772 3.984-12.253 3.984-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936z"/></svg>H100 server</button>
+<button type="button" class="lit-btn" data-machine="mac" title="MLX on an M5 Max: train_mlx.py"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/></svg>Mac Studio</button>
+</span>{% endcapture %}
+<div class="exe trn" tabindex="0" aria-label="device.exe: Space or F5 runs on through the lines and pauses, the right arrow or F10 runs the next line, the left arrow steps back, F11 steps into the forward pass and Shift+F11 out of it, Home and End go to the first and last line; in serve.py the arrows step through the engine’s steps and F11 steps into engine.step() and the scheduler; T hides the timeline, M the Memory panel, E explains the line; and ? lights the parts with a What's This? card">
+<div class="lit-tool">
+{{ transport }}<span class="exe-buttons">
+<button type="button" class="lit-btn" data-act="into" title="Step into the forward pass, a line of the model at a time (F11)" disabled><svg viewBox="0 0 12 12"><path d="M5.25 1h1.5v3.5H9L6 7.75 3 4.5h2.25z"/><circle cx="6" cy="10" r="1.5"/></svg></button>
+<button type="button" class="lit-btn" data-act="out" title="Step out, back to train.py (Shift+F11)" disabled><svg viewBox="0 0 12 12"><path d="M6 1l3 3.25H6.75V7.5h-1.5V4.25H3z"/><circle cx="6" cy="10" r="1.5"/></svg></button>
+</span>
+<span class="exe-at" data-out="at" title="The line in play, filled as far as the run has come: press or drag to go to a line"></span>
+<label class="exe-lbl" title="How fast Run plays: in train.py, the time it gives each line; in serve.py, seconds of its run a second, an answer at ×1 streaming as fast as its user would see it">speed <select data-in="speed"></select></label>
+<span class="trn-data"><span class="lit-sep"></span><span class="exe-lbl">data</span>
+<button type="button" class="lit-btn on" data-path="loader" aria-pressed="true" title="A DataLoader: worker processes read the file into DRAM, a thread pins each batch, and the GPU copies it over PCIe every step">DataLoader</button>
+<button type="button" class="lit-btn" data-path="gds" aria-pressed="false" title="GPUDirect Storage: the whole token file read once from the SSD straight into HBM, never through DRAM; each step slices it there">GPUDirect Storage</button></span>
+{{ machines }}
+</div>
+<div class="trn-body">
+<section class="trn-ide" aria-label="The editor, the line about to run highlighted as a debugger highlights it, and what is in memory after it">
+<nav class="trn-tabs"><span class="on" data-tab="train" title="One device, run with python">train.py</span><span data-tab="dist" title="Both GPUs, run with torchrun --nproc_per_node=2">train_dist.py</span><span data-tab="serve" title="Thirty chats served on both GPUs: static batches to begin with, then vLLM’s engine as a newer scheduler is picked">serve.py</span><span data-tab="in1" hidden></span><span data-tab="in2" hidden></span></nav>
+<p class="trn-path" data-out="path"></p>
+<div class="trn-text" data-wt="code"><ol class="trn-code"></ol></div>
+<section class="trn-panel shut" data-wt="memory">
+<header><button type="button" class="trn-fold" data-act="fold" aria-expanded="false" title="Show or hide the Memory panel (M)"><i></i><span>Memory</span></button><small>after this line, estimated</small></header>
+<div class="trn-mem">
+<p class="trn-read"><b data-out="hbm-now"></b><span data-out="hbm-of"></span></p>
+<div class="trn-plot"><canvas class="trn-area" role="img" aria-label="The device’s memory in use after every line of the run, stacked by kind"></canvas></div>
+<ul class="trn-key"></ul>
+<ul class="trn-rest"></ul>
+<div class="trn-mtip" hidden></div>
+</div>
+</section>
+<footer class="trn-status"><span data-out="where"></span><span data-out="lncol"></span></footer>
+</section>
+<div class="trn-right">
+<div class="trn-view">
+<canvas class="trn-gl" data-wt="machine" role="img" aria-label="The machine in 3D: an H100 server, its case lifting off, from its boards down to one SM, the bytes the line moves lit on their way"></canvas>
+<div class="trn-tags" aria-hidden="true"><svg class="trn-wires"></svg></div>
+<div class="trn-over">
+<section class="trn-hud" data-wt="line">
+<p class="trn-what"><i data-out="swatch"></i><b data-out="short"></b><span data-out="time"></span><button type="button" class="trn-more" data-act="explain" aria-expanded="false" title="What this line does (E)"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M2 0l4 4-4 4z"/></svg>Explain</button></p>
+<div class="trn-why">
+<p class="trn-cpu" data-out="cpu"></p>
+<p class="trn-held" data-out="held"></p>
+<div class="trn-meter" style="--role: var(--lit-tc)"><span>tensor cores</span><b><i data-out="tc"></i></b><output data-out="tcp"></output></div>
+<div class="trn-meter" style="--role: var(--lit-hbm)"><span>HBM</span><b><i data-out="hbm"></i></b><output data-out="hbmp"></output></div>
+<p class="trn-note" data-out="text"></p>
+</div>
+</section>
+<nav class="trn-crumbs" aria-label="Scale"></nav>
+</div>
+<p class="trn-hint">drag to turn · scroll to zoom</p>
+<p class="trn-legend"></p>
+<section class="trn-time" data-wt="timeline"><canvas class="trn-lanes" role="img" aria-label="When each line runs on the network, the CPU, the SSD, PCIe and the GPU, from the program's start"></canvas><div class="trn-tip" hidden></div></section>
+</div>
+</div>
+</div>
+<div class="exe-notes" hidden>
+<p data-note="code">The script, run a line at a time as a debugger steps it, the highlighted line the one to run next. train.py trains a Llama on one device, the GPU or the CPU, fed by a DataLoader or by GPUDirect Storage; train_dist.py trains it on both GPUs by DDP or FSDP; serve.py serves thirty chats to Llama 3.1 70B over both GPUs with vLLM’s engine. The model, the device, the strategy, the batch size and checkpointing are set in the code as it runs, and F11 steps into the forward pass, or in serve.py into engine.step() and the scheduler.</p>
+<p data-note="memory">Memory, estimated: the device’s memory in use after every line of the run, stacked by kind, to the line where PyTorch would run out of it. In serve.py, the KV cache on each GPU as the step runs. M shows it or hides it.</p>
+<p data-note="machine">The machine in 3D, an H100 server whose case lifts off, from its boards down to one SM, the bytes the line moves lit on their way, the camera going to where they are held, and out along the cable as the model is downloaded. A part marked DMA copies by itself, without the CPU. Beside each memory stands what it holds, a cube a GiB, and at the module the GPU’s own memory opens, its 40 dies filling half a GiB a slab. A drag turns it, the wheel zooms, and the buttons at its foot, hub, the server a model is downloaded from, machine, its case on, and board, module, package, die and SM, take it to one.</p>
+<p data-note="line">What the line does: its name and its time, where its bytes are held, and how busy it keeps the tensor cores and HBM. Explain, or E, says it in words.</p>
+<p data-note="timeline">When each line runs on the network, the CPU, the SSD, PCIe and the GPU, from the program’s start. The CPU runs ahead of the GPU, handing it work to queue, and waits where the script needs a result back from it. T hides it.</p>
+<p data-note="mac-code">train_mlx.py, run a line at a time as a debugger steps it, the highlighted line the one to run next. It fine-tunes Llama 3.2 1B by LoRA in MLX, Apple’s array framework.</p>
+<p data-note="mac-machine">The machine in 3D, a Mac Studio whose case lifts off, its logic board drawn after photographs and the M5 Max on it, its lid off up close. How its dies are laid out inside is a guess. The CPU and the GPU share the memory in the chip, drawn out beside the board a cube a GiB, so nothing is copied between them. A part marked DMA copies by itself. A drag turns it, the wheel zooms, and the buttons at its foot take it to the Hub’s server, the machine, the board or the chip.</p>
+<p data-note="mac-line">What the line does, and whether MLX runs it or only records it. Explain, or E, says it in words.</p>
+<p data-note="mac-timeline">When each line runs on the network, the SSD, the CPU and the GPU. What MLX records without running is drawn open, and mx.eval() has the GPU run all of it. T hides it.</p>
+</div>
+<a class="exe-for" href="{{ page.explorer.note.url }}">{{ page.explorer.note.title }}</a>
+</div>
+<div class="exe trn mac" tabindex="0" aria-label="device.exe on a Mac: Space or F5 runs on through the lines and pauses, the right arrow or F10 runs the next line, the left arrow steps back, Home and End go to the first and last line, T hides the timeline, E explains the line, and ? lights the parts with a What's This? card" hidden>
+<div class="lit-tool">
+{{ transport }}<span class="exe-at" data-out="at" title="The line in play, filled as far as the run has come: press or drag to go to a line"></span>
+<label class="exe-lbl" title="How fast Run plays: the time it gives each line">speed <select data-in="speed"></select></label>
+{{ machines }}
+</div>
+<div class="trn-body">
+<section class="trn-ide" aria-label="The editor, the line about to run highlighted as a debugger highlights it">
+<nav class="trn-tabs"><span class="on" data-tab="mlx" title="On a Mac, in MLX">train_mlx.py</span></nav>
+<p class="trn-path">home<i>›</i>you<i>›</i>train_mlx.py</p>
+<div class="trn-text" data-wt="mac-code"><ol class="trn-code"></ol></div>
+<section class="trn-panel shut"><header><span>Memory</span><small></small></header></section>
+<footer class="trn-status"><span data-out="where"></span><span data-out="lncol"></span></footer>
+</section>
+<div class="trn-right">
+<div class="trn-view">
+<canvas class="trn-gl" data-wt="mac-machine" role="img" aria-label="The machine in 3D: a Mac Studio, its case lifting off, its logic board and the M5 Max on it, the bytes the line moves lit on their way"></canvas>
+<div class="trn-tags" aria-hidden="true"><svg class="trn-wires"></svg></div>
+<div class="trn-over">
+<section class="trn-hud" data-wt="mac-line">
+<p class="trn-what"><i data-out="swatch"></i><b data-out="short"></b><span data-out="time"></span><button type="button" class="trn-more" data-act="explain" aria-expanded="false" title="What this line does (E)"><svg viewBox="0 0 8 8" aria-hidden="true"><path d="M2 0l4 4-4 4z"/></svg>Explain</button></p>
+<div class="trn-why"><p class="trn-note" data-out="text"></p></div>
+</section>
+<nav class="trn-crumbs" aria-label="Scale"></nav>
+</div>
+<p class="trn-hint">drag to turn · scroll to zoom</p>
+<p class="trn-legend"></p>
+<section class="trn-time" data-wt="mac-timeline"><canvas class="trn-lanes" role="img" aria-label="When each line runs on the network, the SSD, the CPU and the GPU, and what MLX only records"></canvas></section>
+</div>
+</div>
+</div>
+</div>
+<script src="/d/exe.js" defer></script>
+<script src="/d/serve-engine.js" defer></script>
+<script src="/d/device-stage.js" defer></script>
+<script src="/d/device-mac.js" defer></script>
+<script src="/d/device.js" defer></script>
